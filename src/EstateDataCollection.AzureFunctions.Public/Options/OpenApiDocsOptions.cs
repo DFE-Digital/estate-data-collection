@@ -4,10 +4,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Options;
 
 public sealed class OpenApiDocsOptions : IOption<OpenApiDocsOptions>
 {
-    public static string SectionName
-    {
-        get { return "OpenApi:Docs"; }
-    }
+    public static string SectionName => "OpenApi:Docs";
 
     /// <summary>
     /// Enables runtime `/api/openapi/{documentName}.json` and `.yaml` endpoints.

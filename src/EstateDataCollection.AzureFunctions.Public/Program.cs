@@ -1,21 +1,27 @@
 using EstateDataCollection.Application;
 using EstateDataCollection.AzureFunctions.Public.Middleware;
 using EstateDataCollection.AzureFunctions.Public.OpenApi;
+using EstateDataCollection.AzureFunctions.Public.Security;
 using EstateDataCollection.Common.Web;
+using EstateDataCollection.Common.Web.Middleware;
+using EstateDataCollection.Common.Web.Security;
 using EstateDataCollection.Domain;
 using EstateDataCollection.Infrastructure;
 using EstateDataCollection.Infrastructure.Monitoring;
 using Microsoft.Azure.Functions.Worker.Builder;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
 builder.UseFunctionsMiddleware();
+builder.UseMiddleware<JwtAuthMiddleware>();
 builder.UseMiddleware<ActorContextMiddleware>();
 
 builder.Services.AddLogging(builder.Configuration, builder.Logging);
 builder.Services.AddFunctions(typeof(Program).Assembly);
+builder.Services.TryAddSingleton<IJwtAuthPolicy, PublicJwtAuthPolicy>();
 builder.Services.AddPublicOpenApiDocs(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddDomain();

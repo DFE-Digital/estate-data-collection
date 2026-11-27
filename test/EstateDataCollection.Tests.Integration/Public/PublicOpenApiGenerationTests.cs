@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using AzureFunctions.Extensions.Swashbuckle;
 using EstateDataCollection.Application;
 using EstateDataCollection.AzureFunctions.Public.OpenApi;
+using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Common.Web;
 using EstateDataCollection.Domain;
@@ -219,6 +220,100 @@ public sealed class PublicOpenApiGenerationTests
         schemasSecurity.Should().HaveCount(2);
         schemasSecurity[0].EnumerateObject().Select(p => p.Name).Should().Equal(FaUApiOpenApiDocumentFilter.SubscriptionKeySchemeId);
         schemasSecurity[1].EnumerateObject().Select(p => p.Name).Should().Contain(
+            [FaUApiOpenApiDocumentFilter.SubscriptionKeySchemeId, FaUApiOpenApiDocumentFilter.OAuth2SchemeId]);
+    }
+
+    [Fact]
+    public async Task SwashBuckleClient_When_Mode_Is_OAuth2_Should_Emit_Standalone_OAuth2_Without_SubscriptionKey()
+    {
+        using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
+        {
+            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.OAuth2),
+            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:PublicAuth:Audience"] = "api://edc-public",
+            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
+            ["Security:PublicAuth:RequiredScopes:0"] = "edc.submit"
+        });
+        using var scope = provider.CreateScope();
+
+        var client = scope.ServiceProvider.GetRequiredService<ISwashBuckleClient>();
+        await using var jsonStream = await client.GetSwaggerJsonDocumentAsync("http://localhost:7071", "v1");
+        using var jsonReader = new StreamReader(jsonStream);
+        using var doc = JsonDocument.Parse(await jsonReader.ReadToEndAsync());
+
+        var root = doc.RootElement;
+        var securitySchemes = root.GetProperty("components").GetProperty("securitySchemes");
+        securitySchemes.TryGetProperty(FaUApiOpenApiDocumentFilter.SubscriptionKeySchemeId, out _).Should().BeFalse();
+        securitySchemes.TryGetProperty(FaUApiOpenApiDocumentFilter.OAuth2SchemeId, out _).Should().BeTrue();
+
+        var schemasSecurity = root.GetProperty("paths")
+            .GetProperty("/schemas")
+            .GetProperty("get")
+            .GetProperty("security")
+            .EnumerateArray()
+            .ToList();
+        schemasSecurity.Should().ContainSingle();
+        schemasSecurity[0].EnumerateObject().Select(p => p.Name).Should().Equal(FaUApiOpenApiDocumentFilter.OAuth2SchemeId);
+    }
+
+    [Fact]
+    public async Task SwashBuckleClient_When_Mode_Is_SubscriptionKeyOrOAuth2_Should_Emit_Standalone_Or_Requirements()
+    {
+        using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
+        {
+            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
+            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:PublicAuth:Audience"] = "api://edc-public",
+            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
+            ["OpenApi:Docs:FaUApiOAuthTokenUrl"] = "https://login.education.gov.uk/oauth2/v2.0/token"
+        });
+        using var scope = provider.CreateScope();
+
+        var client = scope.ServiceProvider.GetRequiredService<ISwashBuckleClient>();
+        await using var jsonStream = await client.GetSwaggerJsonDocumentAsync("http://localhost:7071", "v1");
+        using var jsonReader = new StreamReader(jsonStream);
+        using var doc = JsonDocument.Parse(await jsonReader.ReadToEndAsync());
+
+        var root = doc.RootElement;
+        var schemasSecurity = root.GetProperty("paths")
+            .GetProperty("/schemas")
+            .GetProperty("get")
+            .GetProperty("security")
+            .EnumerateArray()
+            .ToList();
+
+        schemasSecurity.Should().HaveCount(2);
+        schemasSecurity[0].EnumerateObject().Select(p => p.Name).Should().Equal(FaUApiOpenApiDocumentFilter.SubscriptionKeySchemeId);
+        schemasSecurity[1].EnumerateObject().Select(p => p.Name).Should().Equal(FaUApiOpenApiDocumentFilter.OAuth2SchemeId);
+    }
+
+    [Fact]
+    public async Task SwashBuckleClient_When_Mode_Is_OAuth2AndSubscriptionKey_Should_Require_Both_Combined()
+    {
+        using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
+        {
+            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.OAuth2AndSubscriptionKey),
+            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:PublicAuth:Audience"] = "api://edc-public",
+            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration"
+        });
+        using var scope = provider.CreateScope();
+
+        var client = scope.ServiceProvider.GetRequiredService<ISwashBuckleClient>();
+        await using var jsonStream = await client.GetSwaggerJsonDocumentAsync("http://localhost:7071", "v1");
+        using var jsonReader = new StreamReader(jsonStream);
+        using var doc = JsonDocument.Parse(await jsonReader.ReadToEndAsync());
+
+        var root = doc.RootElement;
+        var schemasSecurity = root.GetProperty("paths")
+            .GetProperty("/schemas")
+            .GetProperty("get")
+            .GetProperty("security")
+            .EnumerateArray()
+            .ToList();
+
+        schemasSecurity.Should().ContainSingle();
+        schemasSecurity[0].EnumerateObject().Select(p => p.Name).Should().Contain(
             [FaUApiOpenApiDocumentFilter.SubscriptionKeySchemeId, FaUApiOpenApiDocumentFilter.OAuth2SchemeId]);
     }
 

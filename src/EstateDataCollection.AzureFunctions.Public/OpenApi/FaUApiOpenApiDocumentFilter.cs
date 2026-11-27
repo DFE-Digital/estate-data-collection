@@ -1,6 +1,7 @@
 using System.Reflection;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Extensions;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
@@ -10,14 +11,14 @@ namespace EstateDataCollection.AzureFunctions.Public.OpenApi;
 /// Enriches the generated OpenAPI document for DfE Find and Use an API (FaUAPI) ingestion:
 /// - Configures server URLs (`/api` for direct Function host + optional FaUAPI gateway URL)
 /// - Orders tags and operations in end-to-end integration workflow order (`Schema Discovery` -&gt; `Submissions` -&gt; `Diagnostics`)
-/// - Registers FaUAPI subscription-key (`Ocp-Apim-Subscription-Key`) as the primary security scheme,
-///   with optional OAuth 2.0 `client_credentials` support when configured
+/// - Configures `FaUApiSubscriptionKey` and/or `FaUApiOAuth2` (`client_credentials`) security schemes aligned with <see cref="PublicAuthOptions.Mode"/>
 /// - Leaves `[AllowAnonymous]` operations unauthenticated while marking protected endpoints
 /// - Populates root and tag `externalDocs` links when `OpenApi:Docs:WikiBaseUrl` is configured
 /// - Removes unused `CancellationToken` / `WaitHandle` schemas leaked by Azure Functions method signatures
 /// </summary>
 public sealed class FaUApiOpenApiDocumentFilter(
-    OpenApiDocsOptions docsOptions
+    OpenApiDocsOptions docsOptions,
+    PublicAuthOptions? authOptions = null
 ) : IDocumentFilter
 {
     public const string SubscriptionKeySchemeId = "FaUApiSubscriptionKey";
@@ -72,20 +73,36 @@ public sealed class FaUApiOpenApiDocumentFilter(
                 "Health and diagnostics guide")
         };
 
+        var authMode = authOptions?.Mode ?? PublicAuthMode.Disabled;
+        var includeSubscriptionKey = authMode != PublicAuthMode.OAuth2;
+        var modeEnablesOAuth2 = authMode is PublicAuthMode.OAuth2
+            or PublicAuthMode.SubscriptionKeyOrOAuth2
+            or PublicAuthMode.OAuth2AndSubscriptionKey;
+
+        var includeOAuth2 = authMode == PublicAuthMode.OAuth2 ||
+                            docsOptions.IncludeOAuth2SecurityScheme == true ||
+                            (docsOptions.IncludeOAuth2SecurityScheme is null &&
+                             (modeEnablesOAuth2 ||
+                              !string.IsNullOrWhiteSpace(docsOptions.FaUApiOAuthTokenUrl) ||
+                              !string.IsNullOrWhiteSpace(docsOptions.FaUApiOAuthScope)));
+
         swaggerDoc.Components ??= new OpenApiComponents();
         swaggerDoc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
 
-        swaggerDoc.Components.SecuritySchemes[SubscriptionKeySchemeId] = new OpenApiSecurityScheme
+        if (includeSubscriptionKey)
         {
-            Type = SecuritySchemeType.ApiKey,
-            Name = "Ocp-Apim-Subscription-Key",
-            In = ParameterLocation.Header,
-            Description = "DfE Find and Use an API (FaUAPI) subscription key identifying the calling surveyor/organisation."
-        };
+            var headerName = string.IsNullOrWhiteSpace(authOptions?.SubscriptionKeyHeader)
+                ? "Ocp-Apim-Subscription-Key"
+                : authOptions.SubscriptionKeyHeader.Trim();
 
-        var includeOAuth2 = docsOptions.IncludeOAuth2SecurityScheme ??
-                            (!string.IsNullOrWhiteSpace(docsOptions.FaUApiOAuthTokenUrl) ||
-                             !string.IsNullOrWhiteSpace(docsOptions.FaUApiOAuthScope));
+            swaggerDoc.Components.SecuritySchemes[SubscriptionKeySchemeId] = new OpenApiSecurityScheme
+            {
+                Type = SecuritySchemeType.ApiKey,
+                Name = headerName,
+                In = ParameterLocation.Header,
+                Description = "DfE Find and Use an API (FaUAPI) subscription key identifying the calling surveyor/organisation."
+            };
+        }
 
         var scopes = new Dictionary<string, string>();
         if (includeOAuth2)
@@ -99,10 +116,18 @@ public sealed class FaUApiOpenApiDocumentFilter(
                 scopes[docsOptions.FaUApiOAuthScope.Trim()] = "Access Estate Data Collection Public API";
             }
 
+            if (authOptions?.RequiredScopes is { Length: > 0 })
+            {
+                foreach (var scope in authOptions.RequiredScopes.Where(s => !string.IsNullOrWhiteSpace(s)))
+                {
+                    scopes.TryAdd(scope.Trim(), "Access Estate Data Collection Public API");
+                }
+            }
+
             swaggerDoc.Components.SecuritySchemes[OAuth2SchemeId] = new OpenApiSecurityScheme
             {
                 Type = SecuritySchemeType.OAuth2,
-                Description = "DfE FaUAPI Native OAuth 2.0 Application-flow (client_credentials).",
+                Description = "DfE FaUAPI / Microsoft Entra ID OAuth 2.0 Application-flow (client_credentials).",
                 Flows = new OpenApiOAuthFlows
                 {
                     ClientCredentials = new OpenApiOAuthFlow
@@ -172,31 +197,34 @@ public sealed class FaUApiOpenApiDocumentFilter(
                 operation.Security ??= [];
                 operation.Security.Clear();
 
-                if (includeOAuth2 && docsOptions.RequireOAuth2WithSubscriptionKey)
+                var oAuthRow = CreateSecurityReference(swaggerDoc, OAuth2SchemeId, [.. scopes.Keys]);
+                var subscriptionRow = CreateSecurityReference(swaggerDoc, SubscriptionKeySchemeId);
+                
+                if (authMode == PublicAuthMode.OAuth2)
+                {
+                    // Standalone OAuth 2.0 Bearer JWT
+                    operation.Security.Add(CreateSecurityRequirement(oAuthRow));
+                }
+                else if (authMode == PublicAuthMode.OAuth2AndSubscriptionKey ||
+                         (includeOAuth2 && docsOptions.RequireOAuth2WithSubscriptionKey))
                 {
                     // Combined security requirement (AND): Subscription key + OAuth 2.0 Bearer token
-                    operation.Security.Add(new OpenApiSecurityRequirement
-                    {
-                        [new OpenApiSecuritySchemeReference(SubscriptionKeySchemeId, swaggerDoc)] = [],
-                        [new OpenApiSecuritySchemeReference(OAuth2SchemeId, swaggerDoc)] = scopes.Keys.ToList()
-                    });
+                    operation.Security.Add(CreateSecurityRequirement(subscriptionRow, oAuthRow));
+                }
+                else if (authMode == PublicAuthMode.SubscriptionKeyOrOAuth2)
+                {
+                    // Dual-mode alternatives (OR): Subscription key OR OAuth 2.0 Bearer token
+                    operation.Security.Add(CreateSecurityRequirement(subscriptionRow));
+                    operation.Security.Add(CreateSecurityRequirement(oAuthRow));
                 }
                 else
                 {
-                    // Subscription key standalone works immediately
-                    operation.Security.Add(new OpenApiSecurityRequirement
-                    {
-                        [new OpenApiSecuritySchemeReference(SubscriptionKeySchemeId, swaggerDoc)] = []
-                    });
+                    // Legacy / GatewaySubscriptionKey default: SubscriptionKey standalone, with optional combined OAuth2 alternative
+                    operation.Security.Add(CreateSecurityRequirement(subscriptionRow));
 
-                    // When OAuth 2.0 is also configured, list (Subscription key + OAuth 2.0) as an alternative requirement (OR)
                     if (includeOAuth2)
                     {
-                        operation.Security.Add(new OpenApiSecurityRequirement
-                        {
-                            [new OpenApiSecuritySchemeReference(SubscriptionKeySchemeId, swaggerDoc)] = [],
-                            [new OpenApiSecuritySchemeReference(OAuth2SchemeId, swaggerDoc)] = scopes.Keys.ToList()
-                        });
+                        operation.Security.Add(CreateSecurityRequirement(subscriptionRow, oAuthRow));
                     }
                 }
             }
@@ -263,5 +291,24 @@ public sealed class FaUApiOpenApiDocumentFilter(
         var method = string.IsNullOrWhiteSpace(httpMethod) ? "GET" : httpMethod.Trim();
         var path = "/" + (relativePath ?? string.Empty).TrimStart('/');
         return $"{method}:{path}";
+    }
+
+    private static OpenApiSecurityRequirement CreateSecurityRequirement(
+        params KeyValuePair<OpenApiSecuritySchemeReference, List<string>>[] items)
+    {
+        var requirement = new OpenApiSecurityRequirement();
+        
+        foreach (var keyValuePair in items)
+        {
+            requirement.Add(keyValuePair);
+        }
+
+        return requirement;
+    }
+
+    private static KeyValuePair<OpenApiSecuritySchemeReference, List<string>> CreateSecurityReference(
+        OpenApiDocument doc, string referenceId, params string[] keys)
+    {
+        return KeyValuePair.Create(new OpenApiSecuritySchemeReference(referenceId, doc), keys.ToList());
     }
 }

@@ -25,6 +25,10 @@ public static class OpenApiServiceCollectionExtensions
             .GetSection(OpenApiDocsOptions.SectionName)
             .Get<OpenApiDocsOptions>() ?? new OpenApiDocsOptions();
 
+        var authOptions = configuration
+            .GetSection(PublicAuthOptions.SectionName)
+            .Get<PublicAuthOptions>() ?? new PublicAuthOptions();
+
         var specVersion = string.Equals(docsOptions.SpecVersion, "3.1", StringComparison.OrdinalIgnoreCase)
             ? OpenApiSpecVersion.OpenApi3_1
             : OpenApiSpecVersion.OpenApi3_0;
@@ -65,7 +69,7 @@ public static class OpenApiServiceCollectionExtensions
                 swagger.OrderActionsBy(ResolveActionSortKey);
                 swagger.SchemaFilter<RecordParameterXmlDocSchemaFilter>(xmlDocPaths);
                 swagger.OperationFilter<CleanFunctionsOperationFilter>(docsOptions);
-                swagger.DocumentFilter<FaUApiOpenApiDocumentFilter>(docsOptions);
+                swagger.DocumentFilter<FaUApiOpenApiDocumentFilter>(docsOptions, authOptions);
                 swagger.CustomSchemaIds(FormatSchemaId);
             };
         }, typeof(Program).Assembly);

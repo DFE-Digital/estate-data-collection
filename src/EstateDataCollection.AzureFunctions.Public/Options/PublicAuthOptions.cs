@@ -8,10 +8,7 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
     private PublicAuthMode? _mode;
     private bool? _enabled;
 
-    public static string SectionName
-    {
-        get { return "Security:PublicAuth"; }
-    }
+    public static string SectionName => "Security:PublicAuth";
 
     /// <summary>
     /// Authentication mode enforced by the Public Functions host.

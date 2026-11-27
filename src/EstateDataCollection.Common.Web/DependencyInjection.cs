@@ -36,6 +36,7 @@ public static class DependencyInjection
 
         services.AddSingleton(new FunctionHostAssemblyMarker(hostAssembly));
         services.TryAddSingleton<IFunctionAuthMetadataResolver, FunctionAuthMetadataResolver>();
+        services.TryAddSingleton<IOidcConfigurationManagerProvider, OidcConfigurationManagerProvider>();
 
         services
             .AddConfigOptions(commonAssembly)

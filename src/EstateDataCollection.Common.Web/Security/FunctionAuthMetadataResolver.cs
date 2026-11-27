@@ -16,8 +16,9 @@ public interface IFunctionAuthMetadataResolver
 }
 
 /// <summary>
-/// Scans registered Function host assemblies once at startup for <c>[AllowAnonymous]</c> and
-/// <see cref="RequireRolesAttribute"/> declarations and caches them for zero-reflection per-request lookup.
+/// Scans registered Function host assemblies once at startup for <c>[AllowAnonymous]</c>,
+/// <see cref="RequireRolesAttribute"/>, and <see cref="RequireScopesAttribute"/> declarations
+/// and caches them for zero-reflection per-request lookup.
 /// </summary>
 public sealed class FunctionAuthMetadataResolver : IFunctionAuthMetadataResolver
 {
@@ -117,7 +118,8 @@ public sealed class FunctionAuthMetadataResolver : IFunctionAuthMetadataResolver
                 functionName,
                 entryPoint,
                 AllowAnonymous: true,
-                RoleRequirements: []);
+                RoleRequirements: [],
+                ScopeRequirements: []);
         }
 
         var roleRequirements = new List<IReadOnlyList<string>>();
@@ -138,10 +140,29 @@ public sealed class FunctionAuthMetadataResolver : IFunctionAuthMetadataResolver
             }
         }
 
+        var scopeRequirements = new List<IReadOnlyList<string>>();
+
+        foreach (var attr in endpointType.GetCustomAttributes<RequireScopesAttribute>(inherit: true))
+        {
+            if (attr.Scopes.Count > 0)
+            {
+                scopeRequirements.Add(attr.Scopes);
+            }
+        }
+
+        foreach (var attr in method.GetCustomAttributes<RequireScopesAttribute>(inherit: false))
+        {
+            if (attr.Scopes.Count > 0)
+            {
+                scopeRequirements.Add(attr.Scopes);
+            }
+        }
+
         return new EndpointAuthMetadata(
             functionName,
             entryPoint,
             AllowAnonymous: false,
-            RoleRequirements: roleRequirements);
+            RoleRequirements: roleRequirements,
+            ScopeRequirements: scopeRequirements);
     }
 }
