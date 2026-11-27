@@ -7,9 +7,9 @@ using Microsoft.AspNetCore.Http;
 namespace EstateDataCollection.AzureFunctions.Admin.Security;
 
 /// <summary>
-/// Parses Azure App Service Authentication (Easy Auth) headers into a <see cref="ClaimsPrincipal"/>,
-/// populates <see cref="IUserContext"/> / <see cref="UserContext"/>, and extracts operator display names
-/// without requiring ASP.NET Core cookie middleware.
+/// Parses Azure App Service Authentication (Easy Auth) <c>X-MS-CLIENT-PRINCIPAL</c> claims payloads
+/// into a <see cref="ClaimsPrincipal"/> and populates <see cref="IUserContext"/> / <see cref="UserContext"/>.
+/// Raw <c>X-MS-CLIENT-PRINCIPAL-NAME</c> headers are never trusted as an identity source.
 /// </summary>
 public static class EasyAuthPrincipalParser
 {
@@ -54,6 +54,7 @@ public static class EasyAuthPrincipalParser
         ClaimTypes.Role,
         "roles",
         "role",
+        "groups",
         "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
     ];
 
@@ -71,15 +72,6 @@ public static class EasyAuthPrincipalParser
             }
         }
 
-        if (headers.TryGetValue(ClientPrincipalNameHeader, out var principalName) &&
-            !string.IsNullOrWhiteSpace(principalName))
-        {
-            var identity = new ClaimsIdentity(
-                [new Claim(ClaimTypes.Name, principalName.ToString().Trim())],
-                authenticationType: "EasyAuthHeader");
-            return new ClaimsPrincipal(identity);
-        }
-
         return null;
     }
 
@@ -94,7 +86,7 @@ public static class EasyAuthPrincipalParser
         }
 
         var userId = FindFirstClaim(principal, UserIdClaimTypes);
-        var tenantId = FindFirstClaim(principal, TenantIdClaimTypes);
+        var tenantId = FindTenantId(principal);
         var email = FindFirstClaim(principal, EmailClaimTypes);
         var displayName = FindFirstClaim(principal, DisplayNameClaimTypes)
                           ?? (string.IsNullOrWhiteSpace(principal.Identity.Name) ? null : principal.Identity.Name);
@@ -111,6 +103,16 @@ public static class EasyAuthPrincipalParser
             email: email,
             authenticationType: principal.Identity.AuthenticationType ?? "aad",
             roles: roles);
+    }
+
+    public static string? FindTenantId(ClaimsPrincipal? principal)
+    {
+        if (principal is null)
+        {
+            return null;
+        }
+
+        return FindFirstClaim(principal, TenantIdClaimTypes);
     }
 
     public static bool HasRole(ClaimsPrincipal? principal, string requiredRole)
@@ -154,23 +156,13 @@ public static class EasyAuthPrincipalParser
     {
         ArgumentNullException.ThrowIfNull(http);
 
-        if (http.Headers.TryGetValue(ClientPrincipalNameHeader, out var principalName) &&
-            !string.IsNullOrWhiteSpace(principalName))
+        var identity = http.HttpContext?.User?.Identity;
+        if (identity?.IsAuthenticated != true)
         {
-            return principalName.ToString().Trim();
+            return null;
         }
 
-        if (http.Headers.TryGetValue(ClientPrincipalHeader, out var encodedPrincipal) &&
-            !string.IsNullOrWhiteSpace(encodedPrincipal))
-        {
-            var decoded = TryExtractDisplayName(encodedPrincipal.ToString());
-            if (!string.IsNullOrWhiteSpace(decoded))
-            {
-                return decoded;
-            }
-        }
-
-        var identityName = http.HttpContext?.User?.Identity?.Name;
+        var identityName = identity.Name;
         return string.IsNullOrWhiteSpace(identityName) ? null : identityName;
     }
 
@@ -237,49 +229,6 @@ public static class EasyAuthPrincipalParser
         {
             return null;
         }
-    }
-
-    private static string? TryExtractDisplayName(string encoded)
-    {
-        try
-        {
-            var bytes = Convert.FromBase64String(encoded.Trim());
-            using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(bytes));
-            var root = doc.RootElement;
-
-            var userDetails = GetOptionalString(root, "userDetails");
-            if (!string.IsNullOrWhiteSpace(userDetails))
-            {
-                return userDetails;
-            }
-
-            if (root.TryGetProperty("claims", out var claims) && claims.ValueKind == JsonValueKind.Array)
-            {
-                var claimPairs = new List<(string? Typ, string? Val)>();
-                foreach (var claim in claims.EnumerateArray())
-                {
-                    claimPairs.Add((GetOptionalString(claim, "typ"), GetOptionalString(claim, "val")));
-                }
-
-                foreach (var targetType in DisplayNameClaimTypes)
-                {
-                    var match = claimPairs.FirstOrDefault(c =>
-                        !string.IsNullOrWhiteSpace(c.Val) &&
-                        string.Equals(c.Typ, targetType, StringComparison.OrdinalIgnoreCase));
-
-                    if (!string.IsNullOrWhiteSpace(match.Val))
-                    {
-                        return match.Val;
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Ignore malformed client principal header
-        }
-
-        return null;
     }
 
     private static string? GetOptionalString(JsonElement element, string propertyName)

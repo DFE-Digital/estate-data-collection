@@ -9,6 +9,9 @@ using EstateDataCollection.AzureFunctions.Admin.Security;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
@@ -17,15 +20,35 @@ namespace EstateDataCollection.Tests.Unit.Admin;
 
 public sealed class AdminAuthMiddlewareTests
 {
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "EstateDataCollection.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
     private static readonly FunctionAuthMetadataResolver AdminMetadataResolver =
         new(typeof(GetDashboardPage).Assembly);
 
-    private static AdminAuthMiddleware CreateMiddleware(AdminAuthOptions? options = null)
+    private static AdminAuthMiddleware CreateMiddleware(
+        AdminAuthOptions? options = null,
+        bool platformEasyAuthEnabled = true,
+        string environmentName = "Production")
     {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["WEBSITE_AUTH_ENABLED"] = platformEasyAuthEnabled ? "True" : "False"
+            })
+            .Build();
+
         return new AdminAuthMiddleware(
-            msOptions.Create(options ?? new AdminAuthOptions { Enabled = true }),
+            msOptions.Create(options ?? new AdminAuthOptions { Mode = AdminAuthMode.EasyAuth }),
             NullLogger<AdminAuthMiddleware>.Instance,
-            AdminMetadataResolver);
+            AdminMetadataResolver,
+            new TestHostEnvironment(environmentName),
+            config);
     }
 
     private static string EncodeEasyAuthPrincipal(
@@ -33,7 +56,8 @@ public sealed class AdminAuthMiddlewareTests
         string[]? roles = null,
         string? oid = null,
         string? tid = null,
-        string? displayName = null)
+        string? displayName = null,
+        string[]? groups = null)
     {
         var claims = new List<object>
         {
@@ -67,6 +91,14 @@ public sealed class AdminAuthMiddlewareTests
             }
         }
 
+        if (groups is not null)
+        {
+            foreach (var group in groups)
+            {
+                claims.Add(new { typ = "groups", val = group });
+            }
+        }
+
         var payload = JsonSerializer.Serialize(new
         {
             auth_typ = "aad",
@@ -80,9 +112,12 @@ public sealed class AdminAuthMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeHttpAsync_When_Disabled_Should_Pass_Through_And_Still_Populate_User_And_UserContext()
+    public async Task InvokeHttpAsync_When_Disabled_With_Trusted_EasyAuth_Should_Pass_Through_And_Populate_UserContext()
     {
-        var middleware = CreateMiddleware(new AdminAuthOptions { Enabled = false });
+        var middleware = CreateMiddleware(
+            new AdminAuthOptions { Mode = AdminAuthMode.Disabled },
+            platformEasyAuthEnabled: true,
+            environmentName: Environments.Development);
         var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
         var userContext = new UserContext();
         var context = new DefaultHttpContext();
@@ -114,6 +149,91 @@ public sealed class AdminAuthMiddlewareTests
         userContext.AuthenticationType.Should().Be("aad");
         userContext.HasRole("Edc.Admin.Operator").Should().BeTrue();
         userContext.AuditUserDisplay.Should().Be("alex.operator@education.gov.uk (oid-alex-123)");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_When_Platform_EasyAuth_Disabled_Should_Ignore_Spoofed_ClientPrincipal_Header()
+    {
+        var middleware = CreateMiddleware(
+            new AdminAuthOptions { Mode = AdminAuthMode.EasyAuth },
+            platformEasyAuthEnabled: false,
+            environmentName: Environments.Production);
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("attacker@evil.example", ["Edc.Admin.Operator"], tid: "tid-dfe-999");
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
+        userContext.IsAuthenticated.Should().BeFalse();
+        EasyAuthPrincipalParser.ResolveDisplayName(context.Request).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_Should_Never_Authenticate_From_ClientPrincipalName_Header_Alone()
+    {
+        var middleware = CreateMiddleware(
+            new AdminAuthOptions { Mode = AdminAuthMode.EasyAuth },
+            platformEasyAuthEnabled: true);
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalNameHeader] = "spoofed.admin@education.gov.uk";
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
+        userContext.IsAuthenticated.Should().BeFalse();
+        EasyAuthPrincipalParser.ResolveDisplayName(context.Request).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_In_Development_With_AllowSyntheticEasyAuthHeaders_Should_Allow_Local_Principal_Header()
+    {
+        var middleware = CreateMiddleware(
+            new AdminAuthOptions
+            {
+                Mode = AdminAuthMode.EasyAuth,
+                AllowSyntheticEasyAuthHeaders = true,
+                AllowedTenantIds = ["tid-dfe-999"]
+            },
+            platformEasyAuthEnabled: false,
+            environmentName: Environments.Development);
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("dev.operator@education.gov.uk", ["Edc.Admin.Operator"], tid: "tid-dfe-999");
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata);
+
+        nextCalled.Should().BeTrue();
+        userContext.IsAuthenticated.Should().BeTrue();
     }
 
     [Fact]
@@ -186,6 +306,34 @@ public sealed class AdminAuthMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeHttpAsync_Wrong_TenantId_Should_Return_403()
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetAdminSchemasEndpoint.EndpointName);
+        var middleware = CreateMiddleware(new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = ["tid-dfe-expected"]
+        });
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("external@other.org", ["Edc.Admin.Automation"], tid: "tid-foreign-999");
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, metadata: metadata);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.ContentType.Should().StartWith("application/problem+json");
+    }
+
+    [Fact]
     public async Task InvokeHttpAsync_Inherited_FunctionPageBase_Role_Missing_Should_Return_403()
     {
         var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
@@ -211,7 +359,11 @@ public sealed class AdminAuthMiddlewareTests
     public async Task InvokeHttpAsync_Page_With_OperatorRole_Should_Allow_And_Set_User_And_UserContext()
     {
         var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
-        var middleware = CreateMiddleware();
+        var middleware = CreateMiddleware(new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = ["tid-dfe-999"]
+        });
         var userContext = new UserContext();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
@@ -235,6 +387,44 @@ public sealed class AdminAuthMiddlewareTests
         userContext.IsAuthenticated.Should().BeTrue();
         userContext.UserId.Should().Be("oid-jane-456");
         userContext.Roles.Should().Contain("Edc.Admin.Operator");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_Page_With_EntraGroupGuid_Claim_Should_Satisfy_RoleMapping()
+    {
+        const string groupGuid = "8a1c9f62-7f5e-4e43-9d9c-001122334455";
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var middleware = CreateMiddleware(new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = ["tid-dfe-999"],
+            RoleMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AdminRoleKeys.Operator] = groupGuid
+            }
+        });
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal(
+                "group.member@education.gov.uk",
+                roles: null,
+                oid: "oid-group-user",
+                tid: "tid-dfe-999",
+                groups: [groupGuid]);
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata);
+
+        nextCalled.Should().BeTrue();
+        userContext.IsAuthenticated.Should().BeTrue();
+        userContext.HasRole(groupGuid).Should().BeTrue();
     }
 
     [Fact]

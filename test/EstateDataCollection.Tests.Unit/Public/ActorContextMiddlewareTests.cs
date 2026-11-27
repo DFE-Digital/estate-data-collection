@@ -7,6 +7,8 @@ using EstateDataCollection.AzureFunctions.Public.Security;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
@@ -15,21 +17,32 @@ namespace EstateDataCollection.Tests.Unit.Public;
 
 public sealed class ActorContextMiddlewareTests
 {
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "EstateDataCollection.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
     private static readonly FunctionAuthMetadataResolver PublicMetadataResolver =
         new(typeof(GetSchemasEndpoint).Assembly);
 
-    private static ActorContextMiddleware CreateMiddleware(PublicAuthOptions? options = null)
+    private static ActorContextMiddleware CreateMiddleware(
+        PublicAuthOptions? options = null,
+        IHostEnvironment? hostEnvironment = null)
     {
         return new ActorContextMiddleware(
-            msOptions.Create(options ?? new PublicAuthOptions { Enabled = true }),
+            msOptions.Create(options ?? new PublicAuthOptions { Mode = PublicAuthMode.SubscriptionKeyOrOAuth2 }),
             NullLogger<ActorContextMiddleware>.Instance,
-            PublicMetadataResolver);
+            PublicMetadataResolver,
+            hostEnvironment);
     }
 
     [Fact]
     public async Task InvokeHttpAsync_When_Disabled_Should_Pass_Through_And_Still_Resolve_FaUApi_Actor()
     {
-        var middleware = CreateMiddleware(new PublicAuthOptions { Enabled = false });
+        var middleware = CreateMiddleware(new PublicAuthOptions { Mode = PublicAuthMode.Disabled });
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/submissions/cdc_survey";
@@ -51,6 +64,7 @@ public sealed class ActorContextMiddlewareTests
         actorContext.SubscriptionId.Should().Be("sub-acme-01");
         actorContext.SubscriptionName.Should().Be("Acme Estate Surveyors");
         actorContext.AuthenticationType.Should().Be("FaUApiSubscriptionKey");
+        actorContext.Metadata["authMechanic"].Should().Be("SubscriptionKey");
         actorContext.AuditActorDisplay.Should().Be("Acme Estate Surveyors (sub-acme-01)");
         actorContext.Metadata.Should().ContainKey("keyFingerprint");
         actorContext.Metadata["keyFingerprint"].Should().StartWith("fauapi-key:");
@@ -88,6 +102,7 @@ public sealed class ActorContextMiddlewareTests
         actorContext.IsAuthenticated.Should().BeTrue();
         actorContext.ActorId.Should().Be(fingerprint);
         actorContext.ActorName.Should().Be("DfE Pilot Surveyor A");
+        actorContext.Metadata["authMechanic"].Should().Be("SubscriptionKey");
         actorContext.AuditActorDisplay.Should().Be($"DfE Pilot Surveyor A ({fingerprint})");
         actorContext.AuditActorDisplay.Should().NotContain(rawKey);
     }
@@ -148,9 +163,16 @@ public sealed class ActorContextMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeHttpAsync_With_Future_OAuth2_ClaimsPrincipal_And_SubscriptionKey_Should_Combine_Context()
+    public async Task InvokeHttpAsync_With_OAuth2_ClaimsPrincipal_And_SubscriptionKey_Should_Prioritise_OAuth_And_Flag_Mechanic()
     {
-        var middleware = CreateMiddleware(new PublicAuthOptions { Enabled = true });
+        var middleware = CreateMiddleware(new PublicAuthOptions
+        {
+            Mode = PublicAuthMode.SubscriptionKeyOrOAuth2,
+            ActorNameMap = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["client-app-9988"] = "Vendor Ingestion App (Mapped)"
+            }
+        });
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/submissions/cdc_survey";
@@ -173,8 +195,86 @@ public sealed class ActorContextMiddlewareTests
         actorContext.IsAuthenticated.Should().BeTrue();
         actorContext.AuthenticationType.Should().Be("FaUApiOAuth2+SubscriptionKey");
         actorContext.ActorId.Should().Be("client-app-9988");
-        actorContext.ActorName.Should().Be("Vendor Surveys Ltd");
+        actorContext.ActorName.Should().Be("Vendor Ingestion App (Mapped)");
         actorContext.SubscriptionId.Should().Be("sub-vendor-42");
+        actorContext.SubscriptionName.Should().Be("Vendor Surveys Ltd");
+        actorContext.Metadata["authMechanic"].Should().Be("OAuth2");
+        actorContext.Metadata["oauthPresent"].Should().Be("true");
+        actorContext.Metadata["subscriptionPresent"].Should().Be("true");
         actorContext.Metadata["oauthClientId"].Should().Be("client-app-9988");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_When_OAuth2Only_Mode_Should_Ignore_Subscription_Headers_And_Reject_401()
+    {
+        var middleware = CreateMiddleware(new PublicAuthOptions { Mode = PublicAuthMode.OAuth2 });
+        var actorContext = new ActorContext();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers["Ocp-Apim-Subscription-Key"] = "spoofed-key";
+        context.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-spoofed";
+        context.Request.Headers["X-FaUAPI-Subscription-Name"] = "Spoofed Org";
+        context.Request.Headers["X-FaUAPI-Client-Id"] = "spoofed-client";
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, actorContext);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        actorContext.IsAuthenticated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_When_OAuth2AndSubscriptionKey_Mode_Without_Both_Factors_Should_Reject_401()
+    {
+        var middleware = CreateMiddleware(new PublicAuthOptions { Mode = PublicAuthMode.OAuth2AndSubscriptionKey });
+        var actorContext = new ActorContext();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("azp", "client-app-only")
+        ], authenticationType: "Bearer"));
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, actorContext);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        actorContext.IsAuthenticated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_In_Production_Should_Ignore_QueryString_SubscriptionKey_By_Default()
+    {
+        var middleware = CreateMiddleware(
+            new PublicAuthOptions { Mode = PublicAuthMode.GatewaySubscriptionKey },
+            new TestHostEnvironment(Environments.Production));
+
+        var actorContext = new ActorContext();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.QueryString = new QueryString("?subscription-key=query-secret-123");
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, actorContext);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
     }
 }

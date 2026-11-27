@@ -13,7 +13,7 @@ using Scalar.Azure.Functions;
 namespace EstateDataCollection.AzureFunctions.Public.Routes;
 
 /// <summary>
-/// Serves the interactive Scalar API Reference UI at `/api/scalar/` in non-Production environments.
+/// Serves the interactive Scalar API Reference UI at `/api/scalar/` in Development by default.
 /// </summary>
 [AllowAnonymous]
 public sealed class GetScalarDocsEndpoint(
@@ -38,7 +38,7 @@ public sealed class GetScalarDocsEndpoint(
     {
         _instrumentation.EndpointInvoked(EndpointName, path ?? "index");
 
-        var isEnabled = options?.Value.EnableScalarUi ?? !(hostEnvironment?.IsProduction() ?? false);
+        var isEnabled = options?.Value.EnableScalarUi ?? (hostEnvironment?.IsDevelopment() ?? false);
         if (!isEnabled || scalar is null)
         {
             http.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;

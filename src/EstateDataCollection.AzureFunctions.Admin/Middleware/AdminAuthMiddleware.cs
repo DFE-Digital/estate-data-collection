@@ -10,7 +10,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,15 +20,17 @@ namespace EstateDataCollection.AzureFunctions.Admin.Middleware;
 
 /// <summary>
 /// Enforces attribute-driven Microsoft Entra ID authentication (<c>[AllowAnonymous]</c> /
-/// <see cref="RequireRolesAttribute"/>) on the consolidated Admin Function App when Easy Auth is enabled,
-/// and populates scoped <see cref="IUserContext"/> from Entra ID credentials.
-/// Function-Key authentication for <c>/api/*</c> remains solely the responsibility of the Azure Functions host
+/// <see cref="RequireRolesAttribute"/>) and tenant validation on the consolidated Admin Function App
+/// when Easy Auth is enabled, and populates scoped <see cref="IUserContext"/> from verified Entra ID credentials.
+/// Function-Key authentication for <c>/api/*</c> remains the responsibility of the Azure Functions host
 /// via <c>[HttpTrigger(AuthorizationLevel.Function)]</c>.
 /// </summary>
 public sealed class AdminAuthMiddleware(
     IOptions<AdminAuthOptions> options,
     ILogger<AdminAuthMiddleware> logger,
-    IFunctionAuthMetadataResolver? metadataResolver = null
+    IFunctionAuthMetadataResolver? metadataResolver = null,
+    IHostEnvironment? hostEnvironment = null,
+    IConfiguration? configuration = null
 ) : IFunctionsWorkerMiddleware
 {
     public async Task Invoke(FunctionContext context, FunctionExecutionDelegate next)
@@ -49,11 +53,11 @@ public sealed class AdminAuthMiddleware(
         UserContext? userContext = null,
         EndpointAuthMetadata? metadata = null)
     {
-        var resolvedUserContext = userContext ?? httpContext.RequestServices?.GetService<UserContext>();
-        PopulateUserFromEasyAuth(httpContext, resolvedUserContext);
-
         var authOptions = options.Value;
-        if (!authOptions.Enabled)
+        var resolvedUserContext = userContext ?? httpContext.RequestServices?.GetService<UserContext>();
+        PopulateUserFromEasyAuth(httpContext, authOptions, resolvedUserContext);
+
+        if (authOptions.Mode == AdminAuthMode.Disabled)
         {
             await ExecuteWithUserTelemetryAsync(resolvedUserContext, next);
             return;
@@ -115,34 +119,72 @@ public sealed class AdminAuthMiddleware(
             return false;
         }
 
+        var allowedTenants = authOptions.AllowedTenantIds
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim())
+            .ToArray();
+
+        if (allowedTenants.Length > 0)
+        {
+            var tenantId = EasyAuthPrincipalParser.FindTenantId(user);
+            var tenantAllowed = !string.IsNullOrWhiteSpace(tenantId) &&
+                                allowedTenants.Any(t => string.Equals(t, tenantId, StringComparison.OrdinalIgnoreCase));
+            if (!tenantAllowed)
+            {
+                logger.LogWarning(
+                    "Rejected Admin caller {User} from unauthorised Entra ID tenant '{TenantId}' on {Path}",
+                    user.Identity?.Name ?? "(unknown)",
+                    tenantId ?? "(missing)",
+                    httpContext.Request.Path);
+
+                await WriteForbiddenAsync(
+                    httpContext,
+                    isApiRequest,
+                    "Caller Microsoft Entra ID tenant is not authorised.");
+                return false;
+            }
+        }
+
         if (!SatisfiesAllRoleRequirements(user, authOptions, authMetadata, out var missingRequirement))
         {
             logger.LogWarning(
-                "Authenticated caller {User} lacks required Entra ID role(s) [{Roles}] on {Path}",
+                "Authenticated caller {User} lacks required Entra ID role(s)/group(s) [{Roles}] on {Path}",
                 user.Identity?.Name ?? "(unknown)",
                 missingRequirement,
                 httpContext.Request.Path);
 
-            if (isApiRequest)
-            {
-                await WriteApiProblemAsync(
-                    httpContext,
-                    StatusCodes.Status403Forbidden,
-                    "Auth.Forbidden",
-                    "Caller lacks the required Entra ID role.");
-            }
-            else
-            {
-                httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await httpContext.Response.WriteAsync(
-                    "Access denied. Your Microsoft Entra ID account does not hold the required Admin role.",
-                    httpContext.RequestAborted);
-            }
-
+            await WriteForbiddenAsync(
+                httpContext,
+                isApiRequest,
+                "Caller lacks the required Entra ID role.",
+                "Access denied. Your Microsoft Entra ID account does not hold the required Admin role.");
             return false;
         }
 
         return true;
+    }
+
+    private static async Task WriteForbiddenAsync(
+        HttpContext httpContext,
+        bool isApiRequest,
+        string apiDetail,
+        string? uiMessage = null)
+    {
+        if (isApiRequest)
+        {
+            await WriteApiProblemAsync(
+                httpContext,
+                StatusCodes.Status403Forbidden,
+                "Auth.Forbidden",
+                apiDetail);
+        }
+        else
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await httpContext.Response.WriteAsync(
+                uiMessage ?? "Access denied.",
+                httpContext.RequestAborted);
+        }
     }
 
     private static bool SatisfiesAllRoleRequirements(
@@ -214,14 +256,27 @@ public sealed class AdminAuthMiddleware(
         await next();
     }
 
-    private static void PopulateUserFromEasyAuth(HttpContext httpContext, UserContext? userContext)
+    private void PopulateUserFromEasyAuth(
+        HttpContext httpContext,
+        AdminAuthOptions authOptions,
+        UserContext? userContext)
     {
         if (httpContext.User?.Identity?.IsAuthenticated != true)
         {
-            var parsed = EasyAuthPrincipalParser.ParseFromHeaders(httpContext.Request.Headers);
-            if (parsed is not null)
+            if (ShouldTrustEasyAuthHeaders(authOptions))
             {
-                httpContext.User = parsed;
+                var parsed = EasyAuthPrincipalParser.ParseFromHeaders(httpContext.Request.Headers);
+                if (parsed is not null)
+                {
+                    httpContext.User = parsed;
+                }
+            }
+            else if (httpContext.Request.Headers.ContainsKey(EasyAuthPrincipalParser.ClientPrincipalHeader) ||
+                     httpContext.Request.Headers.ContainsKey(EasyAuthPrincipalParser.ClientPrincipalNameHeader))
+            {
+                logger.LogWarning(
+                    "Ignored untrusted Easy Auth header(s) on {Path} because WEBSITE_AUTH_ENABLED is not True.",
+                    httpContext.Request.Path);
             }
         }
 
@@ -229,6 +284,24 @@ public sealed class AdminAuthMiddleware(
         {
             EasyAuthPrincipalParser.PopulateUserContext(httpContext.User, userContext);
         }
+    }
+
+    private bool ShouldTrustEasyAuthHeaders(AdminAuthOptions authOptions)
+    {
+        var platformEasyAuthEnabled = string.Equals(
+            configuration?["WEBSITE_AUTH_ENABLED"],
+            bool.TrueString,
+            StringComparison.OrdinalIgnoreCase);
+
+        if (platformEasyAuthEnabled)
+        {
+            return true;
+        }
+
+        var isLocal = hostEnvironment is not null &&
+                      (hostEnvironment.IsDevelopment() || hostEnvironment.IsEnvironment("Testing"));
+
+        return isLocal && authOptions.AllowSyntheticEasyAuthHeaders;
     }
 
     private static bool IsApiRequest(HttpContext httpContext)

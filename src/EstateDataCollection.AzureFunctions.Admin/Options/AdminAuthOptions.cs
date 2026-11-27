@@ -5,20 +5,68 @@ namespace EstateDataCollection.AzureFunctions.Admin.Options;
 
 public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
 {
-    public static string SectionName
+    private AdminAuthMode? _mode;
+    private bool? _enabled;
+
+    public static string SectionName => "Security:AdminAuth";
+
+    /// <summary>
+    /// Authentication mode enforced by the Admin Functions host.
+    /// Defaults to <see cref="AdminAuthMode.Disabled"/> in local Development/Testing;
+    /// non-Development/Testing environments fail startup unless <see cref="AdminAuthMode.EasyAuth"/>
+    /// and valid tenant/platform guards are configured.
+    /// </summary>
+    public AdminAuthMode Mode
     {
-        get { return "Security:AdminAuth"; }
+        get
+        {
+            if (_mode.HasValue)
+            {
+                return _mode.Value;
+            }
+
+            return _enabled == true
+                ? AdminAuthMode.EasyAuth
+                : AdminAuthMode.Disabled;
+        }
+        init => _mode = value;
     }
 
     /// <summary>
-    /// Enables attribute-driven Microsoft Entra ID / Easy Auth enforcement inside the Admin worker.
-    /// Defaults to false so local development (`func start`) and Azurite integration tests run without Easy Auth.
+    /// Legacy boolean toggle retained for backwards-compatible config and tests.
+    /// Setting <c>Enabled = true</c> without specifying <see cref="Mode"/> resolves to
+    /// <see cref="AdminAuthMode.EasyAuth"/>.
     /// </summary>
-    public bool Enabled { get; init; }
+    public bool Enabled
+    {
+        get => _enabled ?? (_mode.HasValue && _mode.Value != AdminAuthMode.Disabled);
+        init => _enabled = value;
+    }
+
+    internal bool HasConflictingLegacyToggle =>
+        _mode == AdminAuthMode.Disabled && _enabled == true;
+
+    /// <summary>
+    /// Allowed Microsoft Entra ID tenant IDs (`tid` claim).
+    /// Non-Development/Testing environments require at least one tenant ID.
+    /// </summary>
+    public string[] AllowedTenantIds { get; init; } = [];
+
+    /// <summary>
+    /// Requires <c>WEBSITE_AUTH_ENABLED=True</c> in non-Development/Testing environments and before trusting
+    /// Easy Auth forwarded headers (`X-MS-CLIENT-PRINCIPAL`). Defaults to true.
+    /// </summary>
+    public bool RequirePlatformEasyAuthEnvVar { get; init; } = true;
+
+    /// <summary>
+    /// Development/Testing-only escape hatch allowing synthetic `X-MS-CLIENT-PRINCIPAL` headers when
+    /// `WEBSITE_AUTH_ENABLED` is not active. Forbidden in non-Development/Testing environments.
+    /// </summary>
+    public bool AllowSyntheticEasyAuthHeaders { get; init; }
 
     /// <summary>
     /// Maps logical role keys declared in <see cref="RequireRolesAttribute"/> (e.g. <c>Operator</c>,
-    /// <c>Automation</c>) to one or more Entra ID App Role names or Group IDs (comma/semicolon-separated).
+    /// <c>Automation</c>) to one or more Entra ID App Role names or Security Group GUIDs (comma/semicolon-separated).
     /// Setting a mapping value to an empty string allows any authenticated Entra ID user for that key.
     /// Any unmapped role name in <see cref="RequireRolesAttribute"/> is matched verbatim against Entra claims.
     /// </summary>

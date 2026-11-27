@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DFE-Digital/FaUAPI-Linked-Imported-APIs-Examples/main/schema.json",
+  "displayName": "Estate Data Collection Public API",
+  "description": "School estate data collection & schemas",
+  "overview": "Public machine-to-machine API for discovering active Education Estates Directorate (EED) survey schemas and submitting validated draft and finalised survey payloads.",
+  "classification": "Across government services",
+  "visibility": "Public",
+  "backendType": "http",
+  "majorVersion": "v1",
+  "publishMode": "Automatic",
+  "schemaType": "openapi",
+  "schemaURL": "https://<PUBLIC_FUNCTION_APP_NAME>.azurewebsites.net/api/openapi/v1.json",
+  "siteUrl": "https://github.com/DFE-Digital/estate-data-collection",
+  "tags": "estates;data-collection;odcs;json-schema",
+  "serviceLevel": "Gold",
+  "technology": ".NET 10;Azure Functions;Azure Blob Storage",
+  "usage": "Submitting organisations and survey software vendors discovering active EDC schemas and submitting validated survey returns.",
+  "releases": [
+    {
+      "tag": "Beta",
+      "isCurrent": true
+    }
+  ],
+  "environments": [
+    {
+      "type": "dev",
+      "serviceUrl": "https://func-edc-pub-dev-uksouth.azurewebsites.net/api"
+    },
+    {
+      "type": "staging",
+      "serviceUrl": "https://func-edc-pub-test-uksouth.azurewebsites.net/api"
+    },
+    {
+      "type": "live",
+      "serviceUrl": "https://func-edc-pub-prod-uksouth.azurewebsites.net/api"
+    }
+  ]
+}

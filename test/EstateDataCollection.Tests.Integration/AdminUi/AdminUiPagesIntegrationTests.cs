@@ -228,7 +228,7 @@ public sealed class AdminUiPagesIntegrationTests(AzuriteFixture fixture)
         submitRedirect.Url.Should().Be($"/manage/schemas/{schemaName}/1/details?notice=submitted");
 
         var dashboardHttp = new HttpRequestBuilder()
-            .WithHeader("X-MS-CLIENT-PRINCIPAL-NAME", "admin.tester@education.gov.uk")
+            .WithAuthenticatedUser("admin.tester@education.gov.uk")
             .Build();
         var dashboardRes = await _harness.Get<GetDashboardPage>().HandleAsync(dashboardHttp, CancellationToken.None);
         var dashboardHtml = dashboardRes.Should().BeOfType<ContentResult>().Subject;

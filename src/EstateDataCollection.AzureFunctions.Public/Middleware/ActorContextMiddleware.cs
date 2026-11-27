@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,14 +17,15 @@ namespace EstateDataCollection.AzureFunctions.Public.Middleware;
 
 /// <summary>
 /// Resolves <see cref="IActorContext"/> on every Public API HTTP invocation from DfE Find and Use an API
-/// (FaUAPI) subscription keys / forwarded APIM metadata headers (and future OAuth 2.0 Bearer tokens),
+/// (FaUAPI) OAuth 2.0 Bearer principals and/or subscription keys / forwarded APIM metadata headers,
 /// enriches logs and OpenTelemetry traces, and enforces actor presence on endpoints not marked
-/// <c>[AllowAnonymous]</c> when <see cref="PublicAuthOptions.Enabled"/> is true.
+/// <c>[AllowAnonymous]</c> when <see cref="PublicAuthOptions.Mode"/> is not <see cref="PublicAuthMode.Disabled"/>.
 /// </summary>
 public sealed class ActorContextMiddleware(
     IOptions<PublicAuthOptions> options,
     ILogger<ActorContextMiddleware> logger,
-    IFunctionAuthMetadataResolver? metadataResolver = null
+    IFunctionAuthMetadataResolver? metadataResolver = null,
+    IHostEnvironment? hostEnvironment = null
 ) : IFunctionsWorkerMiddleware
 {
     public async Task Invoke(FunctionContext context, FunctionExecutionDelegate next)
@@ -48,9 +50,11 @@ public sealed class ActorContextMiddleware(
     {
         var authOptions = options.Value;
         var resolvedTarget = actorContext ?? httpContext.RequestServices?.GetService<ActorContext>();
-        var actor = FaUApiActorResolver.Resolve(httpContext, authOptions, resolvedTarget);
+        var actor = FaUApiActorResolver.Resolve(httpContext, authOptions, resolvedTarget, hostEnvironment);
 
         var isAnonymousEndpoint = (metadata ?? EndpointAuthMetadata.DefaultProtected).AllowAnonymous;
+        var isEnforced = authOptions.Mode != PublicAuthMode.Disabled && authOptions.RequireActorOnAuthenticatedRoutes;
+        var authMechanic = actor.Metadata.GetValueOrDefault("authMechanic");
 
         if (actor.IsAuthenticated)
         {
@@ -59,24 +63,42 @@ public sealed class ActorContextMiddleware(
             {
                 activity.SetTag("actor.id", actor.ActorId);
                 activity.SetTag("actor.auth_type", actor.AuthenticationType);
+                if (!string.IsNullOrWhiteSpace(authMechanic))
+                {
+                    activity.SetTag("actor.auth_mechanic", authMechanic);
+                }
+
                 if (!string.IsNullOrWhiteSpace(actor.SubscriptionId))
                 {
                     activity.SetTag("actor.subscription_id", actor.SubscriptionId);
                 }
             }
         }
-        else if (!isAnonymousEndpoint && authOptions.Enabled && authOptions.RequireActorOnAuthenticatedRoutes)
+        else if (!isAnonymousEndpoint && isEnforced)
         {
             logger.LogWarning(
-                "Rejected unauthenticated Public API request to {Method} {Path}; missing FaUAPI actor credentials.",
+                "Rejected unauthenticated Public API request to {Method} {Path} under mode {AuthMode}; missing FaUAPI actor credentials.",
                 httpContext.Request.Method,
-                httpContext.Request.Path);
+                httpContext.Request.Path,
+                authOptions.Mode);
+
+            var detail = authOptions.Mode switch
+            {
+                PublicAuthMode.OAuth2 =>
+                    "A valid OAuth 2.0 Bearer token is required.",
+                PublicAuthMode.OAuth2AndSubscriptionKey =>
+                    $"Both a valid OAuth 2.0 Bearer token and DfE FaUAPI subscription credentials ({authOptions.SubscriptionKeyHeader}) are required.",
+                PublicAuthMode.GatewaySubscriptionKey =>
+                    $"A valid DfE FaUAPI subscription key ({authOptions.SubscriptionKeyHeader}) is required.",
+                _ =>
+                    $"A valid DfE FaUAPI subscription key ({authOptions.SubscriptionKeyHeader}) or OAuth 2.0 Bearer token is required."
+            };
 
             var problem = new ProblemDetails
             {
                 Status = StatusCodes.Status401Unauthorized,
                 Title = "Auth.Unauthorized",
-                Detail = $"A valid DfE FaUAPI subscription key ({authOptions.SubscriptionKeyHeader}) or OAuth 2.0 Bearer token is required.",
+                Detail = detail,
                 Instance = httpContext.Request.Path
             };
 
@@ -95,6 +117,7 @@ public sealed class ActorContextMiddleware(
                 ["ActorId"] = actor.ActorId,
                 ["ActorName"] = actor.ActorName,
                 ["ActorAuthType"] = actor.AuthenticationType,
+                ["ActorAuthMechanic"] = authMechanic,
                 ["FaUApiSubscriptionId"] = actor.SubscriptionId
             })
             : null;
