@@ -20,6 +20,7 @@ public static class AppRoutes
         public static class Templates
         {
             public const string Dashboard = Prefix;
+            public const string SignedOut = $"{Prefix}/signed-out";
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
@@ -35,6 +36,7 @@ public static class AppRoutes
         }
 
         public const string Dashboard = $"/{Templates.Dashboard}";
+        public const string SignedOut = $"/{Templates.SignedOut}";
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
         public const string Workbench = $"/{Templates.Workbench}";
@@ -222,6 +224,9 @@ public static class AppRoutes
         public static class Templates
         {
             public const string About = "about";
+            public const string OpenApiJson = "openapi/{documentName}.json";
+            public const string OpenApiYaml = "openapi/{documentName}.yaml";
+            public const string ScalarDocs = "scalar/{*path}";
             public const string Schemas = "schemas";
             public const string SchemaByName = "schemas/{schemaName}";
             public const string SchemaVersionDetail = "schemas/{schemaName}/versions/{version:int}";
@@ -233,8 +238,25 @@ public static class AppRoutes
         }
 
         public const string About = $"{Root}/{Templates.About}";
+        public const string ScalarDocs = $"{Root}/scalar";
         public const string Schemas = $"{Root}/{Templates.Schemas}";
         public const string CreateSubmissionTemplate = $"{Root}/submissions/{{schemaName}}";
+
+        public static string OpenApiJson(string documentName = "v1")
+        {
+            return $"{Root}/{Templates.OpenApiJson}".FormatWith(new
+            {
+                documentName = Uri.EscapeDataString(documentName)
+            });
+        }
+
+        public static string OpenApiYaml(string documentName = "v1")
+        {
+            return $"{Root}/{Templates.OpenApiYaml}".FormatWith(new
+            {
+                documentName = Uri.EscapeDataString(documentName)
+            });
+        }
 
         public static string SchemaByName(string schemaName)
         {

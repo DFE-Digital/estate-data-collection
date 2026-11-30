@@ -3,7 +3,10 @@
     "EstateDataCollection.AzureFunctions.Admin": {
       "commandName": "Project",
       "commandLineArgs": "--port 7072",
-      "launchBrowser": false
+      "launchBrowser": false,
+      "environmentVariables": {
+        "AZURE_FUNCTIONS_ENVIRONMENT": "Development"
+      }
     }
   }
 }

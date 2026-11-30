@@ -1,0 +1,301 @@
+using System.Security.Claims;
+using AwesomeAssertions;
+using EstateDataCollection.Application;
+using EstateDataCollection.AzureFunctions.Public.Middleware;
+using EstateDataCollection.AzureFunctions.Public.Options;
+using EstateDataCollection.AzureFunctions.Public.Routes;
+using EstateDataCollection.AzureFunctions.Public.Security;
+using EstateDataCollection.Common.Security;
+using EstateDataCollection.Common.Web;
+using EstateDataCollection.Common.Web.Middleware;
+using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Domain;
+using EstateDataCollection.Infrastructure;
+using EstateDataCollection.Tests.Common.Auth;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace EstateDataCollection.Tests.Integration.Auth;
+
+public sealed class AuthPipelineIntegrationTests
+{
+    private const string PublicAudience = "api://edc-public";
+
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "EstateDataCollection.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private static ServiceProvider BuildPublicPipelineProvider(
+        TestOidcIdentityProvider idp,
+        PublicAuthMode mode,
+        Dictionary<string, string?>? extraConfig = null)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["AzureWebJobsStorage"] = "UseDevelopmentStorage=true",
+            ["BlobSchemaRegistry:ContainerName"] = "schemas",
+            ["BlobSchemaRegistry:DraftContainerName"] = "draft-schemas",
+            ["BlobSubmissionRepository:PayloadContainerName"] = "payloads",
+            ["BlobSubmissionRepository:ProcessedContainerName"] = "processed",
+            ["Security:PublicAuth:Mode"] = mode.ToString(),
+            ["Security:PublicAuth:Issuer"] = idp.Issuer,
+            ["Security:PublicAuth:Audience"] = PublicAudience,
+            ["Security:PublicAuth:OidcDiscoveryUrl"] = idp.DiscoveryUrl
+        };
+
+        if (extraConfig is not null)
+        {
+            foreach (var (key, value) in extraConfig)
+            {
+                values[key] = value;
+            }
+        }
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(values)
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(Environments.Production));
+        services.AddFunctions(typeof(GetSchemasEndpoint).Assembly);
+        services.Replace(ServiceDescriptor.Singleton<IOidcConfigurationManagerProvider>(
+            new OidcConfigurationManagerProvider(idp.MessageHandler)));
+        services.TryAddSingleton<IJwtAuthPolicy, PublicJwtAuthPolicy>();
+        services.AddApplication();
+        services.AddDomain();
+        services.AddInfrastructure(config);
+
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+    }
+
+    private static async Task<(bool EndpointExecuted, ActorContext Actor)> RunPipelineAsync(
+        ServiceProvider provider,
+        HttpContext httpContext,
+        string endpointName)
+    {
+        var metadata = provider.GetRequiredService<IFunctionAuthMetadataResolver>().ResolveByFunctionName(endpointName);
+        var jwtMiddleware = new JwtAuthMiddleware(
+            provider.GetRequiredService<IOidcConfigurationManagerProvider>(),
+            NullLogger<JwtAuthMiddleware>.Instance,
+            provider.GetRequiredService<IJwtAuthPolicy>(),
+            provider.GetRequiredService<IFunctionAuthMetadataResolver>());
+
+        var actorMiddleware = new ActorContextMiddleware(
+            provider.GetRequiredService<IOptions<PublicAuthOptions>>(),
+            NullLogger<ActorContextMiddleware>.Instance,
+            provider.GetRequiredService<IFunctionAuthMetadataResolver>(),
+            provider.GetRequiredService<IHostEnvironment>());
+
+        var actor = new ActorContext();
+        var endpointExecuted = false;
+
+        await jwtMiddleware.InvokeHttpAsync(
+            httpContext,
+            () => actorMiddleware.InvokeHttpAsync(
+                httpContext,
+                () =>
+                {
+                    endpointExecuted = true;
+                    return Task.CompletedTask;
+                },
+                actor,
+                metadata),
+            metadata);
+
+        return (endpointExecuted, actor);
+    }
+
+    [Fact]
+    public async Task SubscriptionKeyOrOAuth2_With_Valid_Rsa_Jwt_And_SubscriptionHeaders_Should_Prioritise_OAuth2_And_Flag_Mechanic()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(
+            idp,
+            PublicAuthMode.SubscriptionKeyOrOAuth2,
+            new Dictionary<string, string?>
+            {
+                ["Security:PublicAuth:RequiredRoles:0"] = "Edc.Public.Consume",
+                ["Security:PublicAuth:ActorNameMap:oauth-app-01"] = "Surveyor Portal (OAuth Mapped)"
+            });
+
+        var token = idp.IssueToken(
+            audience: PublicAudience,
+            claims:
+            [
+                new Claim("azp", "oauth-app-01"),
+                new Claim("name", "Raw Token App Name"),
+                new Claim("roles", "Edc.Public.Consume")
+            ]);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Headers.Authorization = $"Bearer {token}";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-legacy-99";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Legacy Subscription Org";
+        httpContext.Response.Body = new MemoryStream();
+
+        var (executed, actor) = await RunPipelineAsync(provider, httpContext, GetSchemasEndpoint.EndpointName);
+
+        executed.Should().BeTrue();
+        actor.IsAuthenticated.Should().BeTrue();
+        actor.AuthenticationType.Should().Be("FaUApiOAuth2+SubscriptionKey");
+        actor.ActorId.Should().Be("oauth-app-01");
+        actor.ActorName.Should().Be("Surveyor Portal (OAuth Mapped)");
+        actor.Metadata["authMechanic"].Should().Be("OAuth2");
+        actor.Metadata["oauthPresent"].Should().Be("true");
+        actor.Metadata["subscriptionPresent"].Should().Be("true");
+        actor.Metadata["oauthClientId"].Should().Be("oauth-app-01");
+    }
+
+    [Fact]
+    public async Task SubscriptionKeyOrOAuth2_With_SubscriptionHeaders_Only_Should_Authenticate_And_Flag_SubscriptionKey()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.SubscriptionKeyOrOAuth2);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Headers["Ocp-Apim-Subscription-Key"] = "sub-key-secret-value";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-surveyor-77";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Acme Estate Surveyors";
+        httpContext.Response.Body = new MemoryStream();
+
+        var (executed, actor) = await RunPipelineAsync(provider, httpContext, GetSchemasEndpoint.EndpointName);
+
+        executed.Should().BeTrue();
+        actor.IsAuthenticated.Should().BeTrue();
+        actor.AuthenticationType.Should().Be("FaUApiSubscriptionKey");
+        actor.ActorId.Should().Be("sub-surveyor-77");
+        actor.ActorName.Should().Be("Acme Estate Surveyors");
+        actor.Metadata["authMechanic"].Should().Be("SubscriptionKey");
+        actor.Metadata["oauthPresent"].Should().Be("false");
+        actor.Metadata["subscriptionPresent"].Should().Be("true");
+        idp.DiscoveryFetchCount.Should().Be(0); // Subscription-key-only requests do not hit OIDC endpoint
+    }
+
+    [Fact]
+    public async Task SubscriptionKeyOrOAuth2_With_Invalid_Bearer_And_Valid_SubscriptionKey_Should_Return_401_Without_Fallback()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.SubscriptionKeyOrOAuth2);
+
+        var badToken = idp.IssueToken(audience: "api://wrong-audience");
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Headers.Authorization = $"Bearer {badToken}";
+        httpContext.Request.Headers["Ocp-Apim-Subscription-Key"] = "sub-key-secret-value";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-surveyor-77";
+        httpContext.Response.Body = new MemoryStream();
+
+        var (executed, actor) = await RunPipelineAsync(provider, httpContext, GetSchemasEndpoint.EndpointName);
+
+        executed.Should().BeFalse();
+        httpContext.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        actor.IsAuthenticated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OAuth2_Mode_Should_Ignore_Spoofed_Gateway_Headers_And_Flag_OAuth2_Only()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.OAuth2);
+
+        var token = idp.IssueToken(
+            audience: PublicAudience,
+            claims:
+            [
+                new Claim("azp", "pure-oauth-client"),
+                new Claim("name", "Pure OAuth Consumer")
+            ]);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Headers.Authorization = $"Bearer {token}";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "spoofed-sub";
+        httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Spoofed Org";
+        httpContext.Request.Headers["X-FaUAPI-Client-Id"] = "spoofed-client";
+        httpContext.Response.Body = new MemoryStream();
+
+        var (executed, actor) = await RunPipelineAsync(provider, httpContext, GetSchemasEndpoint.EndpointName);
+
+        executed.Should().BeTrue();
+        actor.IsAuthenticated.Should().BeTrue();
+        actor.AuthenticationType.Should().Be("FaUApiOAuth2");
+        actor.ActorId.Should().Be("pure-oauth-client");
+        actor.ActorName.Should().Be("Pure OAuth Consumer");
+        actor.SubscriptionId.Should().BeNull();
+        actor.Metadata["authMechanic"].Should().Be("OAuth2");
+        actor.Metadata["oauthPresent"].Should().Be("true");
+        actor.Metadata["subscriptionPresent"].Should().Be("false");
+    }
+
+    [Fact]
+    public async Task OAuth2AndSubscriptionKey_Mode_Should_Require_Both_Validated_Jwt_And_Subscription_Factor()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.OAuth2AndSubscriptionKey);
+
+        var token = idp.IssueToken(
+            audience: PublicAudience,
+            claims: [new Claim("azp", "dual-factor-client")]);
+
+        // Only OAuth2 without subscription credentials -> rejected 401 by ActorContextMiddleware
+        var singleFactorContext = new DefaultHttpContext();
+        singleFactorContext.Request.Path = "/api/schemas";
+        singleFactorContext.Request.Headers.Authorization = $"Bearer {token}";
+        singleFactorContext.Response.Body = new MemoryStream();
+
+        var (singleExecuted, _) = await RunPipelineAsync(provider, singleFactorContext, GetSchemasEndpoint.EndpointName);
+        singleExecuted.Should().BeFalse();
+        singleFactorContext.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+
+        // Both OAuth2 + Subscription Key -> succeeds with OAuth2 flagged as primary mechanic
+        var dualFactorContext = new DefaultHttpContext();
+        dualFactorContext.Request.Path = "/api/schemas";
+        dualFactorContext.Request.Headers.Authorization = $"Bearer {token}";
+        dualFactorContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-dual-01";
+        dualFactorContext.Response.Body = new MemoryStream();
+
+        var (dualExecuted, dualActor) = await RunPipelineAsync(provider, dualFactorContext, GetSchemasEndpoint.EndpointName);
+        dualExecuted.Should().BeTrue();
+        dualActor.IsAuthenticated.Should().BeTrue();
+        dualActor.AuthenticationType.Should().Be("FaUApiOAuth2+SubscriptionKey");
+        dualActor.Metadata["authMechanic"].Should().Be("OAuth2");
+        dualActor.Metadata["oauthPresent"].Should().Be("true");
+        dualActor.Metadata["subscriptionPresent"].Should().Be("true");
+    }
+
+    [Fact]
+    public async Task AllowAnonymous_Endpoint_Should_Bypass_Both_Jwt_And_Actor_Middlewares()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.OAuth2);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/about";
+
+        var (executed, actor) = await RunPipelineAsync(provider, httpContext, GetVersionAboutEndpoint.EndpointName);
+
+        executed.Should().BeTrue();
+        actor.IsAuthenticated.Should().BeFalse();
+        actor.AuthenticationType.Should().Be("Anonymous");
+    }
+}
