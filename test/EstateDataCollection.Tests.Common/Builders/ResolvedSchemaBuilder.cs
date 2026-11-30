@@ -1,8 +1,8 @@
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Tests.Common.Fixtures;
-using Json.Schema;
 
 namespace EstateDataCollection.Tests.Common.Builders;
 
@@ -42,7 +42,7 @@ public sealed class ResolvedSchemaBuilder
     public ResolvedSchema Build()
     {
         var metadata = _metadata ?? _metadataBuilder.Build();
-        var compiled = JsonSchema.FromText(_schemaJson);
+        var compiled = JsonSchemaCompiler.Compile(_schemaJson);
         return new ResolvedSchema(metadata, compiled, _rules);
     }
 }
