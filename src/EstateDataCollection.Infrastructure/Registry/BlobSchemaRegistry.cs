@@ -7,10 +7,10 @@ using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
-using Json.Schema;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -342,7 +342,7 @@ public sealed class BlobSchemaRegistry(
         }
 
         var schemaJson = (await schemaBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
-        var compiledSchema = JsonSchema.FromText(schemaJson);
+        var compiledSchema = JsonSchemaCompiler.Compile(schemaJson);
 
         SchemaMetadata metadata;
         if (await metaBlob.ExistsAsync(cancellationToken))
