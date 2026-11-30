@@ -20,6 +20,7 @@ public static class AppRoutes
         public static class Templates
         {
             public const string Dashboard = Prefix;
+            public const string SignedOut = $"{Prefix}/signed-out";
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
@@ -35,6 +36,7 @@ public static class AppRoutes
         }
 
         public const string Dashboard = $"/{Templates.Dashboard}";
+        public const string SignedOut = $"/{Templates.SignedOut}";
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
         public const string Workbench = $"/{Templates.Workbench}";

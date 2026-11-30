@@ -4,7 +4,9 @@ public sealed record AdminPageMeta(
     string Title,
     string ActiveNav,
     string? SignedInUser = null,
-    string AppVersion = "")
+    string AppVersion = "",
+    string? SignOutUrl = null,
+    bool ShowServiceNav = true)
 {
     public string DocumentTitle
     {
@@ -14,6 +16,11 @@ public sealed record AdminPageMeta(
     public bool HasSignedInUser
     {
         get { return !string.IsNullOrWhiteSpace(SignedInUser); }
+    }
+
+    public bool HasSignOutUrl
+    {
+        get { return !string.IsNullOrWhiteSpace(SignOutUrl); }
     }
 
     public bool HasAppVersion

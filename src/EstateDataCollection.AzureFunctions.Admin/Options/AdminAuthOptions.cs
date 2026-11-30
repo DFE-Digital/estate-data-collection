@@ -1,4 +1,5 @@
 using EstateDataCollection.Common.Markers;
+using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Security;
 
 namespace EstateDataCollection.AzureFunctions.Admin.Options;
@@ -28,6 +29,9 @@ public sealed class AdminAutomationJwtOptions
 
 public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
 {
+    public const string DefaultLoginPath = "/.auth/login/aad";
+    public const string DefaultLogoutPath = "/.auth/logout";
+
     private AdminAuthMode? _mode;
     private bool? _enabled;
 
@@ -117,7 +121,36 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     /// <summary>
     /// App Service Easy Auth login callback entry point used for browser redirects on interactive GET/HEAD requests.
     /// </summary>
-    public string LoginPath { get; init; } = "/.auth/login/aad";
+    public string LoginPath { get; init; } = DefaultLoginPath;
+
+    /// <summary>
+    /// App Service Easy Auth logout entry point used for Sign out links in the Admin UI.
+    /// </summary>
+    public string LogoutPath { get; init; } = DefaultLogoutPath;
+
+    public string BuildLoginUrl(string? postLoginRedirectUri = null)
+    {
+        var loginBase = string.IsNullOrWhiteSpace(LoginPath)
+            ? DefaultLoginPath
+            : LoginPath.Trim().TrimEnd('/');
+
+        return string.IsNullOrWhiteSpace(postLoginRedirectUri)
+            ? loginBase
+            : $"{loginBase}?post_login_redirect_uri={Uri.EscapeDataString(postLoginRedirectUri)}";
+    }
+
+    public string BuildLogoutUrl(string? postLogoutRedirectUri = null)
+    {
+        var logoutBase = string.IsNullOrWhiteSpace(LogoutPath)
+            ? DefaultLogoutPath
+            : LogoutPath.Trim().TrimEnd('/');
+
+        var target = string.IsNullOrWhiteSpace(postLogoutRedirectUri)
+            ? AppRoutes.AdminUi.SignedOut
+            : postLogoutRedirectUri;
+
+        return $"{logoutBase}?post_logout_redirect_uri={Uri.EscapeDataString(target)}";
+    }
 
     public (bool AllowAnyAuthenticated, IReadOnlyList<string> AcceptedRoles) ResolveAcceptedRoles(string roleOrKey)
     {

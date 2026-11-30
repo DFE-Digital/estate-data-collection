@@ -27,7 +27,8 @@
     "Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl": "",
     "Security:AdminAuth:RoleMappings:Operator": "Edc.Admin.Operator",
     "Security:AdminAuth:RoleMappings:Automation": "Edc.Admin.Automation",
-    "Security:AdminAuth:LoginPath": "/.auth/login/aad"
+    "Security:AdminAuth:LoginPath": "/.auth/login/aad",
+    "Security:AdminAuth:LogoutPath": "/.auth/logout"
   },
   "Host": {
     "LocalHttpPort": 7072

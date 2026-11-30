@@ -27,38 +27,46 @@
             <div class="dfe-header__meta">
                 @if (Model.HasSignedInUser)
                 {
-                    <span>@Model.SignedInUser</span>
+                    <span class="dfe-header__user">@Model.SignedInUser</span>
+                    @if (Model.HasSignOutUrl)
+                    {
+                        <span class="dfe-header__meta-divider" aria-hidden="true"></span>
+                        <a href="@Model.SignOutUrl" class="dfe-header__sign-out">Sign out</a>
+                    }
                 }
             </div>
         </div>
     </header>
 
-    <nav class="dfe-service-nav" aria-label="Service navigation">
-        <div class="govuk-width-container dfe-width-container">
-            <ul class="dfe-service-nav__list">
-                <li>
-                    <a href="@AppRoutes.AdminUi.Dashboard" class="@Model.SchemasNavLinkCssClass">
-                        Schemas &amp; Lifecycle
-                    </a>
-                </li>
-                <li>
-                    <a href="@AppRoutes.AdminUi.Workbench" class="@Model.WorkbenchNavLinkCssClass">
-                        Contract Workbench
-                    </a>
-                </li>
-                <li>
-                    <a href="@AppRoutes.AdminUi.Statistics" class="@Model.StatisticsNavLinkCssClass">
-                        Submission Statistics
-                    </a>
-                </li>
-                <li>
-                    <a href="@AppRoutes.AdminUi.Submissions" class="@Model.SubmissionsNavLinkCssClass">
-                        Submissions
-                    </a>
-                </li>
-            </ul>
-        </div>
-    </nav>
+    @if (Model.ShowServiceNav)
+    {
+        <nav class="dfe-service-nav" aria-label="Service navigation">
+            <div class="govuk-width-container dfe-width-container">
+                <ul class="dfe-service-nav__list">
+                    <li>
+                        <a href="@AppRoutes.AdminUi.Dashboard" class="@Model.SchemasNavLinkCssClass">
+                            Schemas &amp; Lifecycle
+                        </a>
+                    </li>
+                    <li>
+                        <a href="@AppRoutes.AdminUi.Workbench" class="@Model.WorkbenchNavLinkCssClass">
+                            Contract Workbench
+                        </a>
+                    </li>
+                    <li>
+                        <a href="@AppRoutes.AdminUi.Statistics" class="@Model.StatisticsNavLinkCssClass">
+                            Submission Statistics
+                        </a>
+                    </li>
+                    <li>
+                        <a href="@AppRoutes.AdminUi.Submissions" class="@Model.SubmissionsNavLinkCssClass">
+                            Submissions
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </nav>
+    }
 
     <div class="govuk-width-container dfe-width-container">
         <div class="govuk-phase-banner">

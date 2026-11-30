@@ -97,24 +97,29 @@ public sealed class AdminAuthPipelineIntegrationTests
         HttpContext httpContext,
         string endpointName)
     {
-        var metadata = provider.GetRequiredService<IFunctionAuthMetadataResolver>().ResolveByFunctionName(endpointName);
+        using var scope = provider.CreateScope();
+        var scopedServices = scope.ServiceProvider;
+        httpContext.RequestServices ??= scopedServices;
+
+        var metadata = scopedServices.GetRequiredService<IFunctionAuthMetadataResolver>().ResolveByFunctionName(endpointName);
         var headersMiddleware = new AdminSecurityHeadersMiddleware(
-            provider.GetRequiredService<IOptions<AdminAuthOptions>>(),
+            scopedServices.GetRequiredService<IOptions<AdminAuthOptions>>(),
             NullLogger<AdminSecurityHeadersMiddleware>.Instance);
 
         var jwtMiddleware = new JwtAuthMiddleware(
-            provider.GetRequiredService<IOidcConfigurationManagerProvider>(),
+            scopedServices.GetRequiredService<IOidcConfigurationManagerProvider>(),
             NullLogger<JwtAuthMiddleware>.Instance,
-            provider.GetRequiredService<IJwtAuthPolicy>(),
-            provider.GetRequiredService<IFunctionAuthMetadataResolver>());
+            scopedServices.GetRequiredService<IJwtAuthPolicy>(),
+            scopedServices.GetRequiredService<IFunctionAuthMetadataResolver>());
 
         var adminAuthMiddleware = new AdminAuthMiddleware(
-            provider.GetRequiredService<IOptions<AdminAuthOptions>>(),
+            scopedServices.GetRequiredService<IOptions<AdminAuthOptions>>(),
             NullLogger<AdminAuthMiddleware>.Instance,
-            provider.GetRequiredService<IFunctionAuthMetadataResolver>(),
-            provider.GetRequiredService<IHostEnvironment>(),
-            provider.GetRequiredService<IConfiguration>());
+            scopedServices.GetRequiredService<IFunctionAuthMetadataResolver>(),
+            scopedServices.GetRequiredService<IHostEnvironment>(),
+            scopedServices.GetRequiredService<IConfiguration>());
 
+        var renderer = scopedServices.GetRequiredService<RazorComponentRenderer>();
         var user = new UserContext();
         var endpointExecuted = false;
 
@@ -130,7 +135,8 @@ public sealed class AdminAuthPipelineIntegrationTests
                         return Task.CompletedTask;
                     },
                     user,
-                    metadata),
+                    metadata,
+                    renderer),
                 metadata));
 
         return (endpointExecuted, user);
@@ -353,5 +359,52 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         executed.Should().BeFalse();
         context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task AdminUi_SignedOut_Page_Should_Be_Accessible_Anonymously_With_SecurityHeaders()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildAdminPipelineProvider(idp);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage/signed-out";
+        context.Response.Body = new MemoryStream();
+
+        var (executed, user) = await RunPipelineAsync(provider, context, GetSignedOutPage.EndpointName);
+
+        executed.Should().BeTrue();
+        user.IsAuthenticated.Should().BeFalse();
+        context.Response.Headers["Content-Security-Policy"].ToString().Should().Contain("frame-ancestors 'none'");
+        context.Response.Headers["X-Frame-Options"].ToString().Should().Be("DENY");
+    }
+
+    [Fact]
+    public async Task AdminUi_Get_Without_OperatorRole_Should_Render_Branded_403_AccessDeniedPage()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildAdminPipelineProvider(idp);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("staff.without.role@education.gov.uk", ["Some.Other.Role"], "oid-other", AllowedTenantId);
+        context.Response.Body = new MemoryStream();
+
+        var (executed, _) = await RunPipelineAsync(provider, context, GetDashboardPage.EndpointName);
+
+        executed.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.ContentType.Should().Be("text/html; charset=utf-8");
+
+        context.Response.Body.Position = 0;
+        using var reader = new StreamReader(context.Response.Body);
+        var html = await reader.ReadToEndAsync();
+        html.Should().Contain("You do not have permission to access this service");
+        html.Should().Contain("staff.without.role@education.gov.uk");
+        html.Should().Contain("Sign out and switch account");
+        html.Should().Contain("/.auth/logout?post_logout_redirect_uri=%2Fmanage%2Fsigned-out");
     }
 }

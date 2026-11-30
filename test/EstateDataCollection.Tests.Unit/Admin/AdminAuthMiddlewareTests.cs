@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.AzureFunctions.Admin.Middleware;
 using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
@@ -10,6 +11,7 @@ using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -49,6 +51,12 @@ public sealed class AdminAuthMiddlewareTests
             AdminMetadataResolver,
             new TestHostEnvironment(environmentName),
             config);
+    }
+
+    private static RazorComponentRenderer CreateRenderer()
+    {
+        var services = new ServiceCollection().BuildServiceProvider();
+        return new RazorComponentRenderer(services, NullLoggerFactory.Instance);
     }
 
     private static string EncodeEasyAuthPrincipal(
@@ -258,6 +266,27 @@ public sealed class AdminAuthMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeHttpAsync_AllowAnonymous_SignedOut_Page_Should_Bypass_Auth()
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetSignedOutPage.EndpointName);
+        metadata.AllowAnonymous.Should().BeTrue();
+
+        var middleware = CreateMiddleware();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage/signed-out";
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, metadata: metadata);
+
+        nextCalled.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task InvokeHttpAsync_Page_Get_Unauthenticated_Should_Redirect_To_Entra_Login()
     {
         var metadata = AdminMetadataResolver.ResolveByFunctionName(GetSchemaVersionsPage.EndpointName);
@@ -389,6 +418,43 @@ public sealed class AdminAuthMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeHttpAsync_Ui_Wrong_TenantId_With_Renderer_Should_Render_Branded_403_Page()
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var middleware = CreateMiddleware(new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = ["tid-dfe-expected"]
+        });
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("external@other.org", ["Edc.Admin.Operator"], tid: "tid-foreign-999");
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata, CreateRenderer());
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.ContentType.Should().Be("text/html; charset=utf-8");
+
+        context.Response.Body.Position = 0;
+        using var reader = new StreamReader(context.Response.Body);
+        var html = await reader.ReadToEndAsync();
+        html.Should().Contain("You do not have permission to access this service");
+        html.Should().Contain("not in an authorised Department for Education tenant");
+        html.Should().Contain("external@other.org");
+        html.Should().Contain("/.auth/logout?post_logout_redirect_uri=%2Fmanage%2Fsigned-out");
+    }
+
+    [Fact]
     public async Task InvokeHttpAsync_Inherited_FunctionPageBase_Role_Missing_Should_Return_403()
     {
         var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
@@ -408,6 +474,39 @@ public sealed class AdminAuthMiddlewareTests
 
         nextCalled.Should().BeFalse();
         context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_Inherited_FunctionPageBase_Role_Missing_With_Renderer_Should_Render_Branded_403_Page()
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var middleware = CreateMiddleware();
+        var userContext = new UserContext();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("other.staff@education.gov.uk", ["Some.Other.Role"]);
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, userContext, metadata, CreateRenderer());
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        context.Response.ContentType.Should().Be("text/html; charset=utf-8");
+
+        context.Response.Body.Position = 0;
+        using var reader = new StreamReader(context.Response.Body);
+        var html = await reader.ReadToEndAsync();
+        html.Should().Contain("You do not have permission to access this service");
+        html.Should().Contain("does not hold the required Estate Data Collection administrator role");
+        html.Should().Contain("other.staff@education.gov.uk");
+        html.Should().Contain("Sign out and switch account");
     }
 
     [Fact]
@@ -591,5 +690,16 @@ public sealed class AdminAuthMiddlewareTests
 
         pageAllowed.Should().BeTrue();
         literalAllowed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AdminAuthOptions_BuildLoginUrl_And_BuildLogoutUrl_Should_Encode_Redirect_Targets()
+    {
+        var options = new AdminAuthOptions();
+
+        options.BuildLoginUrl("/manage/schemas/cdc?notice=ok")
+            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage%2Fschemas%2Fcdc%3Fnotice%3Dok");
+        options.BuildLogoutUrl()
+            .Should().Be("/.auth/logout?post_logout_redirect_uri=%2Fmanage%2Fsigned-out");
     }
 }

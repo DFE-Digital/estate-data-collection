@@ -1,5 +1,6 @@
 using EstateDataCollection.Admin.UI.Models;
 using EstateDataCollection.Admin.UI.Rendering;
+using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Security;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.AzureFunctions.Admin.PageBase;
 
@@ -35,18 +37,28 @@ public abstract class FunctionPageBase(
     protected AdminPageMeta CreatePageMeta(
         HttpRequest http,
         string title,
-        string activeNav = "schemas")
+        string activeNav = "schemas",
+        bool showServiceNav = true)
     {
         var userContext = http.HttpContext?.RequestServices?.GetService<IUserContext>();
         var signedInUser = userContext is { IsAuthenticated: true }
             ? userContext.DisplayName ?? userContext.Email ?? userContext.UserId
             : EasyAuthPrincipalParser.ResolveDisplayName(http);
 
+        string? signOutUrl = null;
+        if (!string.IsNullOrWhiteSpace(signedInUser))
+        {
+            var authOptions = http.HttpContext?.RequestServices?.GetService<IOptions<AdminAuthOptions>>()?.Value;
+            signOutUrl = (authOptions ?? new AdminAuthOptions()).BuildLogoutUrl();
+        }
+
         return new AdminPageMeta(
             Title: title,
             ActiveNav: activeNav,
             SignedInUser: signedInUser,
-            AppVersion: AppVersionProvider.Version);
+            AppVersion: AppVersionProvider.Version,
+            SignOutUrl: signOutUrl,
+            ShowServiceNav: showServiceNav);
     }
 
     protected async Task<IActionResult> RenderPageAsync<TComponent, TViewModel>(

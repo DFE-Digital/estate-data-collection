@@ -1,7 +1,12 @@
 using System.Diagnostics;
 using System.Security.Claims;
+using EstateDataCollection.Admin.UI.Models;
+using EstateDataCollection.Admin.UI.Models.ViewModels;
+using EstateDataCollection.Admin.UI.Pages;
+using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Security;
+using EstateDataCollection.Common;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Models.Results;
@@ -34,6 +39,8 @@ public sealed class AdminAuthMiddleware(
     IConfiguration? configuration = null
 ) : IFunctionsWorkerMiddleware
 {
+    private const string AccessDeniedHeading = "You do not have permission to access this service";
+
     public async Task Invoke(FunctionContext context, FunctionExecutionDelegate next)
     {
         var httpContext = context.GetHttpContext();
@@ -44,18 +51,21 @@ public sealed class AdminAuthMiddleware(
         }
 
         var userContext = context.InstanceServices.GetService<UserContext>();
+        var renderer = context.InstanceServices.GetService<RazorComponentRenderer>();
         var metadata = metadataResolver?.Resolve(context);
-        await InvokeHttpAsync(httpContext, () => next(context), userContext, metadata);
+        await InvokeHttpAsync(httpContext, () => next(context), userContext, metadata, renderer);
     }
 
     public async Task InvokeHttpAsync(
         HttpContext httpContext,
         Func<Task> next,
         UserContext? userContext = null,
-        EndpointAuthMetadata? metadata = null)
+        EndpointAuthMetadata? metadata = null,
+        RazorComponentRenderer? renderer = null)
     {
         var authOptions = options.Value;
         var resolvedUserContext = userContext ?? httpContext.RequestServices?.GetService<UserContext>();
+        var resolvedRenderer = renderer ?? httpContext.RequestServices?.GetService<RazorComponentRenderer>();
         PopulateUserFromEasyAuth(httpContext, authOptions, resolvedUserContext);
 
         if (authOptions.Mode == AdminAuthMode.Disabled)
@@ -72,7 +82,13 @@ public sealed class AdminAuthMiddleware(
         }
 
         var isApiRequest = IsApiRequest(httpContext);
-        if (!await AuthorisePrincipalAsync(httpContext, authOptions, authMetadata, isApiRequest))
+        if (!await AuthorisePrincipalAsync(
+                httpContext,
+                authOptions,
+                authMetadata,
+                isApiRequest,
+                resolvedUserContext,
+                resolvedRenderer))
         {
             return;
         }
@@ -84,7 +100,9 @@ public sealed class AdminAuthMiddleware(
         HttpContext httpContext,
         AdminAuthOptions authOptions,
         EndpointAuthMetadata authMetadata,
-        bool isApiRequest)
+        bool isApiRequest,
+        UserContext? userContext,
+        RazorComponentRenderer? renderer)
     {
         var user = httpContext.User;
         if (user?.Identity?.IsAuthenticated != true)
@@ -93,12 +111,7 @@ public sealed class AdminAuthMiddleware(
                 (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method)))
             {
                 var returnUrl = SanitiseLocalReturnUrl($"{httpContext.Request.Path}{httpContext.Request.QueryString}");
-                var loginBase = string.IsNullOrWhiteSpace(authOptions.LoginPath)
-                    ? "/.auth/login/aad"
-                    : authOptions.LoginPath.TrimEnd('/');
-                var redirectUrl = string.IsNullOrEmpty(returnUrl)
-                    ? loginBase
-                    : $"{loginBase}?post_login_redirect_uri={Uri.EscapeDataString(returnUrl)}";
+                var redirectUrl = authOptions.BuildLoginUrl(returnUrl);
 
                 httpContext.Response.Redirect(redirectUrl);
                 return false;
@@ -140,8 +153,12 @@ public sealed class AdminAuthMiddleware(
 
                 await WriteForbiddenAsync(
                     httpContext,
+                    authOptions,
                     isApiRequest,
-                    "Caller Microsoft Entra ID tenant is not authorised.");
+                    apiDetail: "Caller Microsoft Entra ID tenant is not authorised.",
+                    uiMessage: "Your Microsoft Entra ID account is not in an authorised Department for Education tenant for this portal.",
+                    userContext: userContext,
+                    renderer: renderer);
                 return false;
             }
         }
@@ -156,9 +173,12 @@ public sealed class AdminAuthMiddleware(
 
             await WriteForbiddenAsync(
                 httpContext,
+                authOptions,
                 isApiRequest,
-                "Caller lacks the required Entra ID role.",
-                "Access denied. Your Microsoft Entra ID account does not hold the required Admin role.");
+                apiDetail: "Caller lacks the required Entra ID role.",
+                uiMessage: "Your Microsoft Entra ID account does not hold the required Estate Data Collection administrator role.",
+                userContext: userContext,
+                renderer: renderer);
             return false;
         }
 
@@ -197,9 +217,12 @@ public sealed class AdminAuthMiddleware(
 
     private static async Task WriteForbiddenAsync(
         HttpContext httpContext,
+        AdminAuthOptions authOptions,
         bool isApiRequest,
         string apiDetail,
-        string? uiMessage = null)
+        string? uiMessage = null,
+        UserContext? userContext = null,
+        RazorComponentRenderer? renderer = null)
     {
         if (isApiRequest)
         {
@@ -208,14 +231,45 @@ public sealed class AdminAuthMiddleware(
                 StatusCodes.Status403Forbidden,
                 "Auth.Forbidden",
                 apiDetail);
+            return;
         }
-        else
+
+        var reason = uiMessage ?? "Access denied.";
+        if (renderer is not null)
         {
+            var signedInAccount = userContext?.Email
+                                  ?? userContext?.DisplayName
+                                  ?? httpContext.User?.Identity?.Name;
+            var signOutUrl = authOptions.BuildLogoutUrl();
+
+            var meta = new AdminPageMeta(
+                Title: "Access denied",
+                ActiveNav: string.Empty,
+                SignedInUser: signedInAccount,
+                AppVersion: AppVersionProvider.Version,
+                SignOutUrl: signOutUrl,
+                ShowServiceNav: false);
+
+            var model = new AccessDeniedViewModel(
+                Page: meta,
+                Heading: AccessDeniedHeading,
+                ReasonSummary: reason,
+                SignedInAccount: signedInAccount,
+                SignOutUrl: signOutUrl);
+
+            var html = await renderer.RenderComponentAsync<AccessDeniedPage>(new Dictionary<string, object?>
+            {
+                ["Model"] = model
+            });
+
             httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await httpContext.Response.WriteAsync(
-                uiMessage ?? "Access denied.",
-                httpContext.RequestAborted);
+            httpContext.Response.ContentType = "text/html; charset=utf-8";
+            await httpContext.Response.WriteAsync(html, httpContext.RequestAborted);
+            return;
         }
+
+        httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await httpContext.Response.WriteAsync(reason, httpContext.RequestAborted);
     }
 
     private static bool SatisfiesAllRoleRequirements(
