@@ -7,6 +7,8 @@ namespace EstateDataCollection.Common.Security;
 public sealed class ActorContext : IActorContext
 {
     private Dictionary<string, string> _metadata = new(StringComparer.Ordinal);
+    private string[] _roles = [];
+    private string[] _scopes = [];
 
     public bool IsAuthenticated { get; private set; }
     public string? ActorId { get; private set; }
@@ -14,6 +16,16 @@ public sealed class ActorContext : IActorContext
     public string? SubscriptionId { get; private set; }
     public string? SubscriptionName { get; private set; }
     public string AuthenticationType { get; private set; } = "Anonymous";
+
+    public IReadOnlyList<string> Roles
+    {
+        get { return _roles; }
+    }
+
+    public IReadOnlyList<string> Scopes
+    {
+        get { return _scopes; }
+    }
 
     public IReadOnlyDictionary<string, string> Metadata
     {
@@ -48,7 +60,9 @@ public sealed class ActorContext : IActorContext
         string? actorName = null,
         string? subscriptionId = null,
         string? subscriptionName = null,
-        IReadOnlyDictionary<string, string>? metadata = null)
+        IReadOnlyDictionary<string, string>? metadata = null,
+        IEnumerable<string>? roles = null,
+        IEnumerable<string>? scopes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actorId);
         ArgumentException.ThrowIfNullOrWhiteSpace(authenticationType);
@@ -59,6 +73,22 @@ public sealed class ActorContext : IActorContext
         ActorName = string.IsNullOrWhiteSpace(actorName) ? null : actorName.Trim();
         SubscriptionId = string.IsNullOrWhiteSpace(subscriptionId) ? null : subscriptionId.Trim();
         SubscriptionName = string.IsNullOrWhiteSpace(subscriptionName) ? null : subscriptionName.Trim();
+        _roles = roles is null
+            ? []
+            : roles
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => r.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(r => r, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        _scopes = scopes is null
+            ? []
+            : scopes
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(s => s, StringComparer.Ordinal)
+                .ToArray();
         _metadata = metadata is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : new Dictionary<string, string>(metadata, StringComparer.Ordinal);
@@ -72,6 +102,8 @@ public sealed class ActorContext : IActorContext
         SubscriptionId = null;
         SubscriptionName = null;
         AuthenticationType = "Anonymous";
+        _roles = [];
+        _scopes = [];
         _metadata = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 }

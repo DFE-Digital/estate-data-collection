@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using AwesomeAssertions;
 using EstateDataCollection.Application;
 using EstateDataCollection.AzureFunctions.Public.Middleware;
@@ -9,11 +10,13 @@ using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web;
 using EstateDataCollection.Common.Web.Middleware;
+using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
 using EstateDataCollection.Domain;
 using EstateDataCollection.Infrastructure;
 using EstateDataCollection.Tests.Common.Auth;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -303,6 +306,96 @@ public sealed class AuthPipelineIntegrationTests
         executed.Should().BeTrue();
         actor.IsAuthenticated.Should().BeFalse();
         actor.AuthenticationType.Should().Be("Anonymous");
+    }
+
+    [Fact]
+    public async Task About_Endpoint_Should_Omit_Actor_Fields_When_Anonymous_And_Include_Flattened_Details_When_Authenticated()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(
+            idp,
+            PublicAuthMode.SubscriptionKeyOrOAuth2,
+            new Dictionary<string, string?>
+            {
+                ["Security:PublicAuth:ActorNameMap:oauth-about-client"] = "Diagnostics Surveyor App"
+            });
+
+        // 1. Anonymous request -> actor fields are null and omitted from JSON
+        var anonContext = new DefaultHttpContext();
+        anonContext.Request.Path = "/api/about";
+        var (anonExecuted, anonActor) = await RunPipelineAsync(provider, anonContext, GetVersionAboutEndpoint.EndpointName);
+        anonExecuted.Should().BeTrue();
+
+        var anonEndpoint = new GetVersionAboutEndpoint(actorContext: anonActor);
+        var anonResult = await anonEndpoint.HandleAsync(anonContext.Request) as ObjectResult;
+        anonResult.Should().NotBeNull();
+        anonResult!.StatusCode.Should().Be(StatusCodes.Status200OK);
+        var anonPayload = anonResult.Value.Should().BeOfType<ApiResponse<GetVersionAboutEndpoint.VersionAboutPayload>>().Subject.Data!;
+        anonPayload.Actor.Should().BeNull();
+        var anonJson = JsonSerializer.Serialize(anonPayload);
+        anonJson.Should().NotContain("ActorId");
+        anonJson.Should().NotContain("AuthenticationType");
+
+        // 2. OAuth2 Bearer request -> flattened actor fields populated with roles/scopes & Cache-Control: no-store
+        var token = idp.IssueToken(
+            audience: PublicAudience,
+            claims:
+            [
+                new Claim("azp", "oauth-about-client"),
+                new Claim("roles", "Edc.Public.Consume"),
+                new Claim("scp", "edc.read edc.submit")
+            ]);
+
+        var oauthContext = new DefaultHttpContext();
+        oauthContext.Request.Path = "/api/about";
+        oauthContext.Request.Headers.Authorization = $"Bearer {token}";
+        var (oauthExecuted, oauthActor) = await RunPipelineAsync(provider, oauthContext, GetVersionAboutEndpoint.EndpointName);
+        oauthExecuted.Should().BeTrue();
+
+        var oauthEndpoint = new GetVersionAboutEndpoint(actorContext: oauthActor);
+        var oauthResult = await oauthEndpoint.HandleAsync(oauthContext.Request) as ObjectResult;
+        var oauthPayload = oauthResult!.Value.Should().BeOfType<ApiResponse<GetVersionAboutEndpoint.VersionAboutPayload>>().Subject.Data!;
+        oauthPayload.Actor.Should().NotBeNull();
+        oauthPayload.Actor.ActorId.Should().Be("oauth-about-client");
+        oauthPayload.Actor.ActorName.Should().Be("Diagnostics Surveyor App");
+        oauthPayload.Actor.AuthenticationType.Should().Be("FaUApiOAuth2");
+        oauthPayload.Actor.AuthMechanic.Should().Be("OAuth2");
+        oauthPayload.Actor.Roles.Should().Equal("Edc.Public.Consume");
+        oauthPayload.Actor.Scopes.Should().Equal("edc.read", "edc.submit");
+        oauthContext.Response.Headers.CacheControl.ToString().Should().Be("no-store");
+
+        // 3. Subscription Key request -> flattened actor fields populated without OAuth roles/scopes
+        var subContext = new DefaultHttpContext();
+        subContext.Request.Path = "/api/about";
+        subContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-about-01";
+        subContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Surveyor Co";
+        var (subExecuted, subActor) = await RunPipelineAsync(provider, subContext, GetVersionAboutEndpoint.EndpointName);
+        subExecuted.Should().BeTrue();
+
+        var subEndpoint = new GetVersionAboutEndpoint(actorContext: subActor);
+        var subResult = await subEndpoint.HandleAsync(subContext.Request) as ObjectResult;
+        var subPayload = subResult!.Value.Should().BeOfType<ApiResponse<GetVersionAboutEndpoint.VersionAboutPayload>>().Subject.Data!;
+        subPayload.Actor.Should().NotBeNull();
+        subPayload.Actor.ActorId.Should().Be("sub-about-01");
+        subPayload.Actor.ActorName.Should().Be("Surveyor Co");
+        subPayload.Actor.AuthenticationType.Should().Be("FaUApiSubscriptionKey");
+        subPayload.Actor.AuthMechanic.Should().Be("SubscriptionKey");
+        subPayload.Actor.SubscriptionId.Should().Be("sub-about-01");
+        subPayload.Actor.SubscriptionName.Should().Be("Surveyor Co");
+        subPayload.Actor.Roles.Should().BeNull();
+        subPayload.Actor.Scopes.Should().BeNull();
+
+        // 4. Invalid Bearer token -> still 200 OK without actor fields
+        var invalidContext = new DefaultHttpContext();
+        invalidContext.Request.Path = "/api/about";
+        invalidContext.Request.Headers.Authorization = $"Bearer {idp.IssueToken(audience: "api://wrong-audience")}";
+        var (invalidExecuted, invalidActor) = await RunPipelineAsync(provider, invalidContext, GetVersionAboutEndpoint.EndpointName);
+        invalidExecuted.Should().BeTrue();
+
+        var invalidEndpoint = new GetVersionAboutEndpoint(actorContext: invalidActor);
+        var invalidResult = await invalidEndpoint.HandleAsync(invalidContext.Request) as ObjectResult;
+        var invalidPayload = invalidResult!.Value.Should().BeOfType<ApiResponse<GetVersionAboutEndpoint.VersionAboutPayload>>().Subject.Data!;
+        invalidPayload.Actor.Should().BeNull();
     }
 
     [Fact]

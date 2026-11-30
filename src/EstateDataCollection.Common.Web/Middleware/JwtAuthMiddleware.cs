@@ -18,6 +18,9 @@ namespace EstateDataCollection.Common.Web.Middleware;
 /// Validates signature (asymmetric algorithms only), <c>iss</c>, <c>aud</c>, lifetime, optional tenant ID (<c>tid</c>),
 /// and delegated scopes (<c>scp</c>/<c>scope</c>) or app roles (<c>roles</c>/<c>role</c>),
 /// populating <see cref="HttpContext.User"/> without logging or exposing raw tokens.
+/// On <c>[AllowAnonymous]</c> endpoints, performs best-effort non-blocking Bearer validation when an
+/// <c>Authorization</c> header is supplied so diagnostic routes (e.g. <c>/api/about</c>) can reflect
+/// verified caller identity without ever rejecting anonymous or invalid requests.
 /// </summary>
 public sealed class JwtAuthMiddleware(
     IOidcConfigurationManagerProvider configurationManagerProvider,
@@ -84,7 +87,10 @@ public sealed class JwtAuthMiddleware(
         EndpointAuthMetadata? metadata = null)
     {
         var authMetadata = metadata ?? EndpointAuthMetadata.DefaultProtected;
-        if (authMetadata.AllowAnonymous)
+        var isAnonymousEndpoint = authMetadata.AllowAnonymous;
+
+        var hasAuthorizationHeader = TryReadAuthorizationHeader(httpContext.Request.Headers, out var rawAuthorization);
+        if (isAnonymousEndpoint && !hasAuthorizationHeader)
         {
             await next();
             return;
@@ -104,7 +110,6 @@ public sealed class JwtAuthMiddleware(
             return;
         }
 
-        var hasAuthorizationHeader = TryReadAuthorizationHeader(httpContext.Request.Headers, out var rawAuthorization);
         if (!hasAuthorizationHeader)
         {
             if (decision.Mode == JwtRequirementMode.Required)
@@ -129,6 +134,17 @@ public sealed class JwtAuthMiddleware(
 
         if (!TryExtractBearerToken(rawAuthorization, out var token))
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogDebug(
+                    "Ignored malformed Authorization header on anonymous endpoint {Method} {Path}.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path);
+
+                await next();
+                return;
+            }
+
             logger.LogWarning(
                 "Rejected request to {Method} {Path}; Authorization header is malformed or does not use the Bearer scheme.",
                 httpContext.Request.Method,
@@ -150,6 +166,17 @@ public sealed class JwtAuthMiddleware(
             validIssuers.Count == 0 ||
             validAudiences.Count == 0)
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogDebug(
+                    "Skipped optional Bearer JWT validation on anonymous endpoint {Method} {Path}; OIDC configuration is incomplete.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path);
+
+                await next();
+                return;
+            }
+
             logger.LogError(
                 "Cannot validate Bearer JWT on {Method} {Path}; OIDC discovery URL, issuer, or audience configuration is incomplete.",
                 httpContext.Request.Method,
@@ -171,6 +198,19 @@ public sealed class JwtAuthMiddleware(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Skipped optional Bearer JWT validation on anonymous endpoint {Method} {Path}; unable to retrieve OIDC metadata from {DiscoveryUrl}.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path,
+                    opts.OidcDiscoveryUrl);
+
+                await next();
+                return;
+            }
+
             logger.LogError(
                 ex,
                 "Failed to retrieve OpenID Connect metadata from {DiscoveryUrl} on {Method} {Path}.",
@@ -200,6 +240,19 @@ public sealed class JwtAuthMiddleware(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Skipped optional Bearer JWT validation on anonymous endpoint {Method} {Path}; unable to refresh OIDC metadata from {DiscoveryUrl}.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path,
+                    opts.OidcDiscoveryUrl);
+
+                await next();
+                return;
+            }
+
             logger.LogError(
                 ex,
                 "Failed to refresh OpenID Connect metadata from {DiscoveryUrl} on {Method} {Path}.",
@@ -217,6 +270,18 @@ public sealed class JwtAuthMiddleware(
 
         if (!validationResult.IsValid || validationResult.ClaimsIdentity is null)
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogDebug(
+                    "Ignored invalid Bearer JWT on anonymous endpoint {Method} {Path}: {FailureType}.",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path,
+                    validationResult.Exception?.GetType().Name ?? "ValidationFailed");
+
+                await next();
+                return;
+            }
+
             logger.LogWarning(
                 "Rejected invalid Bearer JWT on {Method} {Path}: {FailureType}.",
                 httpContext.Request.Method,
@@ -236,6 +301,18 @@ public sealed class JwtAuthMiddleware(
 
         if (!IsTenantAllowed(principal, opts.AllowedTenantIds, out var actualTenantId))
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogDebug(
+                    "Ignored Bearer JWT from unauthorised tenant '{TenantId}' on anonymous endpoint {Method} {Path}.",
+                    actualTenantId ?? "(missing)",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path);
+
+                await next();
+                return;
+            }
+
             logger.LogWarning(
                 "Rejected Bearer JWT from unauthorised tenant '{TenantId}' on {Method} {Path}.",
                 actualTenantId ?? "(missing)",
@@ -252,6 +329,18 @@ public sealed class JwtAuthMiddleware(
 
         if (!HasRequiredPermissions(principal, opts, authMetadata, decision.EnforceEndpointRoleAttributes, out var failureDetail))
         {
+            if (isAnonymousEndpoint)
+            {
+                logger.LogDebug(
+                    "Ignored Bearer JWT with insufficient permissions ({Reason}) on anonymous endpoint {Method} {Path}.",
+                    failureDetail,
+                    httpContext.Request.Method,
+                    httpContext.Request.Path);
+
+                await next();
+                return;
+            }
+
             logger.LogWarning(
                 "Rejected Bearer JWT on {Method} {Path}; insufficient permissions ({Reason}).",
                 httpContext.Request.Method,

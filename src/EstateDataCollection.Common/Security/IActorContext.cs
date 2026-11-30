@@ -36,6 +36,16 @@ public interface IActorContext
     string AuthenticationType { get; }
 
     /// <summary>
+    /// Application roles granted to the authenticated OAuth 2.0 principal, when present.
+    /// </summary>
+    IReadOnlyList<string> Roles { get; }
+
+    /// <summary>
+    /// Delegated OAuth 2.0 scopes granted to the authenticated principal, when present.
+    /// </summary>
+    IReadOnlyList<string> Scopes { get; }
+
+    /// <summary>
     /// Non-secret metadata attributes associated with the actor (safe for telemetry and audit logs).
     /// </summary>
     IReadOnlyDictionary<string, string> Metadata { get; }
