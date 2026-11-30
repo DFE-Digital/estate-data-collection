@@ -531,6 +531,74 @@ public sealed class JwtAuthMiddlewareTests
             EndpointAuthMetadata.Anonymous);
 
         nextCalled.Should().BeTrue();
+        idp.DiscoveryFetchCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_AllowAnonymous_With_Valid_Bearer_Should_Populate_User_Principal()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var configProvider = new OidcConfigurationManagerProvider(idp.MessageHandler);
+        var middleware = CreateMiddleware(
+            configProvider,
+            new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
+
+        var token = idp.IssueToken(claims:
+        [
+            new Claim("azp", "about-probe-client"),
+            new Claim("name", "About Probe Client")
+        ]);
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/about";
+        context.Request.Headers.Authorization = $"Bearer {token}";
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(
+            context,
+            () =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            },
+            EndpointAuthMetadata.Anonymous);
+
+        nextCalled.Should().BeTrue();
+        context.User.Identity?.IsAuthenticated.Should().BeTrue();
+        context.User.FindFirst("azp")?.Value.Should().Be("about-probe-client");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_AllowAnonymous_With_Invalid_Or_Malformed_Bearer_Should_Pass_Through_Anonymously()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var configProvider = new OidcConfigurationManagerProvider(idp.MessageHandler);
+        var middleware = CreateMiddleware(
+            configProvider,
+            new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
+
+        var badAudienceToken = idp.IssueToken(audience: "api://wrong-audience");
+
+        foreach (var header in new[] { $"Bearer {badAudienceToken}", "Basic dXNlcjpwYXNz", "Bearer not-a-jwt" })
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Path = "/api/about";
+            context.Request.Headers.Authorization = header;
+            context.Response.Body = new MemoryStream();
+
+            var nextCalled = false;
+            await middleware.InvokeHttpAsync(
+                context,
+                () =>
+                {
+                    nextCalled = true;
+                    return Task.CompletedTask;
+                },
+                EndpointAuthMetadata.Anonymous);
+
+            nextCalled.Should().BeTrue();
+            context.User.Identity?.IsAuthenticated.Should().BeFalse();
+        }
     }
 
     [Fact]

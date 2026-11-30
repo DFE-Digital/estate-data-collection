@@ -1,13 +1,16 @@
+using System.Text.Json.Serialization;
 using EstateDataCollection.AzureFunctions.Public.OpenApi;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Models.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EstateDataCollection.AzureFunctions.Public.Routes;
 
@@ -19,7 +22,8 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 [OpenApiOrder(90)]
 [OpenApiWiki("Public-API-Health", "Public API health check and version diagnostics guide")]
 public sealed class GetVersionAboutEndpoint(
-    FunctionEndpointInstrumentation? instrumentation = null
+    FunctionEndpointInstrumentation? instrumentation = null,
+    IActorContext? actorContext = null
 ) : FunctionEndpointBase(instrumentation)
 {
     public const string EndpointName = "VersionAbout";
@@ -33,13 +37,22 @@ public sealed class GetVersionAboutEndpoint(
     /// <param name="Sha">Git commit SHA associated with this deployment.</param>
     /// <param name="Environment">Active Azure Functions hosting environment name.</param>
     /// <param name="ServerUtc">Current server UTC timestamp.</param>
+    /// <param name="ActorId">Stable non-secret caller identifier when authenticated; omitted for anonymous callers.</param>
+    /// <param name="ActorName">Friendly caller or consumer organisation name when authenticated and known.</param>
+    /// <param name="AuthenticationType">Authentication scheme resolved for the request when authenticated.</param>
+    /// <param name="AuthMechanic">Primary authentication mechanic (OAuth2 or SubscriptionKey) when authenticated.</param>
+    /// <param name="SubscriptionId">FaUAPI / APIM subscription identifier when present.</param>
+    /// <param name="SubscriptionName">FaUAPI / APIM subscription display name when present.</param>
+    /// <param name="Roles">Application roles granted to the authenticated OAuth 2.0 principal when present.</param>
+    /// <param name="Scopes">Delegated OAuth 2.0 scopes granted to the authenticated principal when present.</param>
     public sealed record VersionAboutPayload(
         string Service,
         string Version,
         string InformativeVersion,
         string Sha,
         string Environment,
-        DateTimeOffset ServerUtc);
+        DateTimeOffset ServerUtc,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActorContextDto? Actor = null);
 
     /// <summary>
     /// Get service health and build version metadata.
@@ -47,6 +60,8 @@ public sealed class GetVersionAboutEndpoint(
     /// <remarks>
     /// Anonymous diagnostic probe returning the running application version, commit SHA, hosting environment, and server UTC time.
     /// Suitable for readiness checks without requiring a FaUAPI subscription key.
+    /// When valid authentication credentials (OAuth 2.0 Bearer token and/or FaUAPI subscription credentials) are supplied,
+    /// non-secret details about the verified caller are included on the response payload.
     /// </remarks>
     /// <param name="req">Incoming HTTP request.</param>
     /// <param name="cancellationToken">Request cancellation token.</param>
@@ -58,20 +73,25 @@ public sealed class GetVersionAboutEndpoint(
         HttpRequest req,
         CancellationToken cancellationToken = default)
     {
-        _ = req;
-
         return ExecuteAsync<VersionAboutPayload>(
             EndpointName,
             _ =>
             {
                 var environment = Environment.GetEnvironmentVariable("AZURE_FUNCTIONS_ENVIRONMENT") ?? "UNDECLARED";
+                var actor = actorContext?.ToDto();
+                if (actor is not null && req.HttpContext is not null)
+                {
+                    req.HttpContext.Response.Headers.CacheControl = "no-store";
+                }
+
                 var payload = new VersionAboutPayload(
                     Service: nameof(EstateDataCollection),
                     Version: AppVersionProvider.Version,
                     InformativeVersion: AppVersionProvider.InformativeVersion,
                     Sha: AppVersionProvider.Sha,
                     Environment: environment,
-                    ServerUtc: DateTimeOffset.UtcNow);
+                    ServerUtc: DateTimeOffset.UtcNow,
+                    Actor: actor);
                 return Task.FromResult(Result<VersionAboutPayload>.Success(payload));
             },
             StatusCodes.Status200OK,

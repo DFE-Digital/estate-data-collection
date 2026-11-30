@@ -37,6 +37,21 @@ public static class FaUApiActorResolver
         ClaimTypes.Name
     ];
 
+    private static readonly string[] OAuthRoleClaimTypes =
+    [
+        "roles",
+        "role",
+        ClaimTypes.Role,
+        "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+    ];
+
+    private static readonly string[] OAuthScopeClaimTypes =
+    [
+        "scp",
+        "scope",
+        "http://schemas.microsoft.com/identity/claims/scope"
+    ];
+
     public static ActorContext Resolve(
         HttpContext httpContext,
         PublicAuthOptions options,
@@ -60,6 +75,12 @@ public static class FaUApiActorResolver
             : null;
         var oauthName = oauthPrincipal is not null
             ? FindFirstClaim(oauthPrincipal, OAuthNameClaimTypes) ?? oauthPrincipal.Identity?.Name
+            : null;
+        var oauthRoles = oauthPrincipal is not null
+            ? ExtractRoles(oauthPrincipal)
+            : null;
+        var oauthScopes = oauthPrincipal is not null
+            ? ExtractScopes(oauthPrincipal)
             : null;
 
         string? subscriptionId = null;
@@ -141,7 +162,9 @@ public static class FaUApiActorResolver
             actorName: resolvedName,
             subscriptionId: subscriptionId,
             subscriptionName: subscriptionName ?? mappedSubscriptionName,
-            metadata: metadata);
+            metadata: metadata,
+            roles: oauthRoles,
+            scopes: oauthScopes);
 
         return actor;
     }
@@ -235,6 +258,22 @@ public static class FaUApiActorResolver
         }
 
         return null;
+    }
+
+    private static IEnumerable<string> ExtractRoles(ClaimsPrincipal principal)
+    {
+        return principal.Claims
+            .Where(c => !string.IsNullOrWhiteSpace(c.Value) &&
+                        OAuthRoleClaimTypes.Any(rt => string.Equals(c.Type, rt, StringComparison.OrdinalIgnoreCase)))
+            .Select(c => c.Value.Trim());
+    }
+
+    private static IEnumerable<string> ExtractScopes(ClaimsPrincipal principal)
+    {
+        return principal.Claims
+            .Where(c => !string.IsNullOrWhiteSpace(c.Value) &&
+                        OAuthScopeClaimTypes.Any(st => string.Equals(c.Type, st, StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
     private static string? FirstNonEmpty(params string?[] values)
