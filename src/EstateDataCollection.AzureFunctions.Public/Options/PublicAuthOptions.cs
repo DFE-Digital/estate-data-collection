@@ -11,9 +11,16 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
     public static string SectionName => "Security:PublicAuth";
 
     /// <summary>
+    /// Opt out of eager startup crashes so the Functions host can always deploy, sync triggers,
+    /// and serve anonymous health/OpenAPI routes while failing closed on protected routes at runtime.
+    /// </summary>
+    public static bool ValidateOnStart => false;
+
+    /// <summary>
     /// Authentication mode enforced by the Public Functions host.
     /// Defaults to <see cref="PublicAuthMode.Disabled"/> in local Development/Testing;
-    /// non-Development/Testing environments fail startup unless a hardened mode is configured.
+    /// non-Development/Testing environments fail closed at runtime with HTTP 503 on protected routes
+    /// unless a hardened mode is configured.
     /// </summary>
     public PublicAuthMode Mode
     {
@@ -149,7 +156,7 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
     public string ClientIdHeader { get; init; } = "X-FaUAPI-Client-Id";
 
     /// <summary>
-    /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (`fauapi-key:&lt;hash&gt;`)
+    /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (<c>fauapi-key:{hash}</c>)
     /// to a friendly surveyor / organisation display name.
     /// Raw keys are never written to audit logs or telemetry.
     /// </summary>

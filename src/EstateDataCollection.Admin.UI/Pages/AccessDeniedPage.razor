@@ -14,16 +14,27 @@
                 </div>
             }
 
-            <h2 class="govuk-heading-m">What you can do</h2>
-            <ul class="govuk-list govuk-list--bullet">
-                <li>
-                    If you need access to manage Estate Data Collection schemas or review submissions, request the
-                    <strong>Admin Operator</strong> role through the Education Estates Directorate access team.
-                </li>
-                <li>
-                    If you signed in with the wrong Microsoft Entra ID account, sign out and sign back in with your authorised DfE account.
-                </li>
-            </ul>
+            @if (Model.ShowAccessRequestGuidance)
+            {
+                <h2 class="govuk-heading-m">What you can do</h2>
+                <ul class="govuk-list govuk-list--bullet">
+                    <li>
+                        If you need access to manage Estate Data Collection schemas or review submissions, request the
+                        <strong>Admin Operator</strong> role through the Education Estates Directorate access team.
+                    </li>
+                    <li>
+                        If you signed in with the wrong Microsoft Entra ID account, sign out and sign back in with your authorised DfE account.
+                    </li>
+                </ul>
+            }
+            else
+            {
+                <h2 class="govuk-heading-m">What needs to happen</h2>
+                <p class="govuk-body">
+                    Contact the platform or infrastructure team to configure the required authentication settings for this environment.
+                    Full diagnostic details have been recorded in the application logs.
+                </p>
+            }
 
             @if (Model.HasSignOutUrl)
             {

@@ -1,3 +1,4 @@
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -6,13 +7,28 @@ using Microsoft.Extensions.Options;
 namespace EstateDataCollection.AzureFunctions.Admin.Options;
 
 /// <summary>
-/// Fail-closed startup validator for <see cref="AdminAuthOptions"/>.
+/// Runtime fail-closed validator for <see cref="AdminAuthOptions"/>.
+/// Evaluated at startup for diagnostic logging (non-crashing) and enforced on protected requests at runtime.
 /// </summary>
 public sealed class AdminAuthOptionsValidator(
     IHostEnvironment? hostEnvironment = null,
     IConfiguration? configuration = null
-) : IValidateOptions<AdminAuthOptions>
+) : IValidateOptions<AdminAuthOptions>, IRuntimeOptionsValidator<AdminAuthOptions>
 {
+    public bool TryValidate(AdminAuthOptions options, out IReadOnlyList<string> failures)
+    {
+        var result = Validate(name: null, options);
+        if (result.Failed)
+        {
+            failures = result.Failures?.ToArray()
+                       ?? [result.FailureMessage ?? "Admin authentication configuration is invalid."];
+            return false;
+        }
+
+        failures = [];
+        return true;
+    }
+
     public ValidateOptionsResult Validate(string? name, AdminAuthOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

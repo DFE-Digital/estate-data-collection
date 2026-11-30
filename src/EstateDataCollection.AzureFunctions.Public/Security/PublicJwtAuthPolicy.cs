@@ -1,4 +1,5 @@
 using EstateDataCollection.AzureFunctions.Public.Options;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
@@ -9,11 +10,19 @@ namespace EstateDataCollection.AzureFunctions.Public.Security;
 /// Maps <see cref="PublicAuthOptions.Mode"/> and OIDC settings to <see cref="JwtAuthPolicyDecision"/>
 /// for <see cref="Common.Web.Middleware.JwtAuthMiddleware"/>.
 /// </summary>
-public sealed class PublicJwtAuthPolicy(IOptions<PublicAuthOptions> options) : IJwtAuthPolicy
+public sealed class PublicJwtAuthPolicy(
+    IOptions<PublicAuthOptions> options,
+    IRuntimeOptionsValidator<PublicAuthOptions>? optionsValidator = null
+) : IJwtAuthPolicy
 {
     public JwtAuthPolicyDecision Evaluate(HttpContext httpContext, EndpointAuthMetadata metadata)
     {
         var authOptions = options.Value;
+        if (optionsValidator is not null && !optionsValidator.TryValidate(authOptions, out _))
+        {
+            // Defer to ActorContextMiddleware so protected routes return a uniform 503 Auth.ConfigurationError.
+            return JwtAuthPolicyDecision.Skip;
+        }
 
         var mode = authOptions.Mode switch
         {

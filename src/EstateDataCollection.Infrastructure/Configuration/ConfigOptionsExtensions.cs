@@ -2,6 +2,7 @@ using System.Reflection;
 using EstateDataCollection.Common.Markers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Configuration;
@@ -26,6 +27,30 @@ public static class ConfigOptionsExtensions
             register.MakeGenericMethod(descriptor.ServiceType).Invoke(null, [services]);
         }
 
+        var runtimeValidators = new ServiceCollection();
+        runtimeValidators.Scan(scan => scan
+            .FromAssemblies(assemblies)
+            .AddClasses(c => c.AssignableTo(typeof(IRuntimeOptionsValidator<>)), publicOnly: false)
+            .AsImplementedInterfaces());
+
+        var registerRuntimeLogger = typeof(ConfigOptionsExtensions)
+            .GetMethod(nameof(RegisterRuntimeValidationLogger), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        var runtimeValidatorImplTypes = new HashSet<Type>();
+        foreach (var descriptor in runtimeValidators)
+        {
+            if (descriptor.ServiceType.IsGenericType &&
+                descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IRuntimeOptionsValidator<>) &&
+                descriptor.ImplementationType is not null)
+            {
+                runtimeValidatorImplTypes.Add(descriptor.ImplementationType);
+                services.TryAddSingleton(descriptor.ServiceType, descriptor.ImplementationType);
+
+                var optionsType = descriptor.ServiceType.GetGenericArguments()[0];
+                registerRuntimeLogger.MakeGenericMethod(optionsType).Invoke(null, [services]);
+            }
+        }
+
         var validators = new ServiceCollection();
         validators.Scan(scan => scan
             .FromAssemblies(assemblies)
@@ -36,7 +61,8 @@ public static class ConfigOptionsExtensions
         {
             if (descriptor.ServiceType.IsGenericType &&
                 descriptor.ServiceType.GetGenericTypeDefinition() == typeof(IValidateOptions<>) &&
-                descriptor.ImplementationType is not null)
+                descriptor.ImplementationType is not null &&
+                !runtimeValidatorImplTypes.Contains(descriptor.ImplementationType))
             {
                 services.TryAddEnumerable(ServiceDescriptor.Singleton(descriptor.ServiceType, descriptor.ImplementationType));
             }
@@ -48,9 +74,19 @@ public static class ConfigOptionsExtensions
     private static void Register<T>(IServiceCollection services)
         where T : class, IOption<T>
     {
-        services.AddOptions<T>()
-            .BindConfiguration(T.SectionName) 
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
+        var builder = services.AddOptions<T>()
+            .BindConfiguration(T.SectionName)
+            .ValidateDataAnnotations();
+
+        if (T.ValidateOnStart)
+        {
+            builder.ValidateOnStart();
+        }
+    }
+
+    private static void RegisterRuntimeValidationLogger<T>(IServiceCollection services)
+        where T : class
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, RuntimeOptionsValidationLogger<T>>());
     }
 }

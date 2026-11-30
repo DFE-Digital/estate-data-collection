@@ -5,6 +5,7 @@ using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Routes;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Web;
 using EstateDataCollection.Domain;
 using EstateDataCollection.Infrastructure;
@@ -77,14 +78,25 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
     }
 
     [Fact]
-    public void PublicHost_In_Production_Without_AuthConfig_Should_Fail_ValidateOnStart()
+    public async Task PublicHost_In_Production_Without_AuthConfig_Should_Start_Cleanly_And_Fail_Runtime_Validation()
     {
         using var provider = BuildHostServiceProvider(typeof(GetSchemasEndpoint), Environments.Production);
 
-        var act = () => provider.GetRequiredService<IStartupValidator>().Validate();
+        var validateStartup = () => provider.GetRequiredService<IStartupValidator>().Validate();
+        validateStartup.Should().NotThrow();
 
-        act.Should().Throw<OptionsValidationException>()
-            .WithMessage("*Security:PublicAuth:Mode cannot be Disabled*");
+        foreach (var hostedService in provider.GetServices<IHostedService>())
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+
+        var auth = provider.GetRequiredService<IOptions<PublicAuthOptions>>().Value;
+        var validator = provider.GetRequiredService<IRuntimeOptionsValidator<PublicAuthOptions>>();
+
+        var isValid = validator.TryValidate(auth, out var failures);
+        isValid.Should().BeFalse();
+        failures.Should().Contain(f => f.Contains("Security:PublicAuth:Mode cannot be Disabled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -124,20 +136,34 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
 
         var auth = provider.GetRequiredService<IOptions<PublicAuthOptions>>().Value;
         var docs = provider.GetRequiredService<IOptions<OpenApiDocsOptions>>().Value;
+        var validator = provider.GetRequiredService<IRuntimeOptionsValidator<PublicAuthOptions>>();
 
+        validator.TryValidate(auth, out var failures).Should().BeTrue();
+        failures.Should().BeEmpty();
         auth.Mode.Should().Be(PublicAuthMode.SubscriptionKeyOrOAuth2);
         docs.EnableScalarUi.Should().BeFalse();
     }
 
     [Fact]
-    public void AdminHost_In_Production_Without_EasyAuth_And_TenantConfig_Should_Fail_ValidateOnStart()
+    public async Task AdminHost_In_Production_Without_EasyAuth_And_TenantConfig_Should_Start_Cleanly_And_Fail_Runtime_Validation()
     {
         using var provider = BuildHostServiceProvider(typeof(GetAdminSchemasEndpoint), Environments.Production);
 
-        var act = () => provider.GetRequiredService<IStartupValidator>().Validate();
+        var validateStartup = () => provider.GetRequiredService<IStartupValidator>().Validate();
+        validateStartup.Should().NotThrow();
 
-        act.Should().Throw<OptionsValidationException>()
-            .WithMessage("*Security:AdminAuth:Mode cannot be Disabled*");
+        foreach (var hostedService in provider.GetServices<IHostedService>())
+        {
+            await hostedService.StartAsync(CancellationToken.None);
+            await hostedService.StopAsync(CancellationToken.None);
+        }
+
+        var auth = provider.GetRequiredService<IOptions<AdminAuthOptions>>().Value;
+        var validator = provider.GetRequiredService<IRuntimeOptionsValidator<AdminAuthOptions>>();
+
+        var isValid = validator.TryValidate(auth, out var failures);
+        isValid.Should().BeFalse();
+        failures.Should().Contain(f => f.Contains("Security:AdminAuth:Mode cannot be Disabled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -159,7 +185,10 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
         provider.GetRequiredService<IStartupValidator>().Validate();
 
         var auth = provider.GetRequiredService<IOptions<AdminAuthOptions>>().Value;
+        var validator = provider.GetRequiredService<IRuntimeOptionsValidator<AdminAuthOptions>>();
 
+        validator.TryValidate(auth, out var failures).Should().BeTrue();
+        failures.Should().BeEmpty();
         auth.Mode.Should().Be(AdminAuthMode.EasyAuth);
         auth.AllowedTenantIds.Should().Contain(ValidTenantId);
         auth.AutomationJwt.Should().NotBeNull();

@@ -5,7 +5,8 @@ public sealed record AccessDeniedViewModel(
     string Heading,
     string ReasonSummary,
     string? SignedInAccount = null,
-    string? SignOutUrl = null)
+    string? SignOutUrl = null,
+    bool ShowAccessRequestGuidance = true)
 {
     public bool HasSignedInAccount
     {

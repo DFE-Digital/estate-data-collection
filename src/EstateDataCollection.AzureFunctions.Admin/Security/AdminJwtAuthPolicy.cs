@@ -1,4 +1,5 @@
 using EstateDataCollection.AzureFunctions.Admin.Options;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
@@ -11,11 +12,20 @@ namespace EstateDataCollection.AzureFunctions.Admin.Security;
 /// when <see cref="AdminAuthOptions.Mode"/> is enabled. Browser UI routes (<c>/manage/*</c>) continue to use
 /// App Service Easy Auth (<c>X-MS-CLIENT-PRINCIPAL</c>) and skip Bearer JWT validation here.
 /// </summary>
-public sealed class AdminJwtAuthPolicy(IOptions<AdminAuthOptions> options) : IJwtAuthPolicy
+public sealed class AdminJwtAuthPolicy(
+    IOptions<AdminAuthOptions> options,
+    IRuntimeOptionsValidator<AdminAuthOptions>? optionsValidator = null
+) : IJwtAuthPolicy
 {
     public JwtAuthPolicyDecision Evaluate(HttpContext httpContext, EndpointAuthMetadata metadata)
     {
         var authOptions = options.Value;
+        if (optionsValidator is not null && !optionsValidator.TryValidate(authOptions, out _))
+        {
+            // Defer to AdminAuthMiddleware so protected routes return a uniform 503 Auth.ConfigurationError.
+            return JwtAuthPolicyDecision.Skip;
+        }
+
         if (authOptions.Mode == AdminAuthMode.Disabled)
         {
             return JwtAuthPolicyDecision.Skip;

@@ -9,6 +9,7 @@ using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Admin.Security;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web;
 using EstateDataCollection.Common.Web.Middleware;
@@ -43,7 +44,8 @@ public sealed class AdminAuthPipelineIntegrationTests
 
     private static ServiceProvider BuildAdminPipelineProvider(
         TestOidcIdentityProvider idp,
-        Dictionary<string, string?>? extraConfig = null)
+        Dictionary<string, string?>? extraConfig = null,
+        bool includeAuthConfig = true)
     {
         var values = new Dictionary<string, string?>
         {
@@ -51,14 +53,18 @@ public sealed class AdminAuthPipelineIntegrationTests
             ["BlobSchemaRegistry:ContainerName"] = "schemas",
             ["BlobSchemaRegistry:DraftContainerName"] = "draft-schemas",
             ["BlobSubmissionRepository:PayloadContainerName"] = "payloads",
-            ["BlobSubmissionRepository:ProcessedContainerName"] = "processed",
-            ["WEBSITE_AUTH_ENABLED"] = "True",
-            ["Security:AdminAuth:Mode"] = nameof(AdminAuthMode.EasyAuth),
-            ["Security:AdminAuth:AllowedTenantIds:0"] = AllowedTenantId,
-            ["Security:AdminAuth:AutomationJwt:Issuer"] = idp.Issuer,
-            ["Security:AdminAuth:AutomationJwt:Audience"] = AdminAudience,
-            ["Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl"] = idp.DiscoveryUrl
+            ["BlobSubmissionRepository:ProcessedContainerName"] = "processed"
         };
+
+        if (includeAuthConfig)
+        {
+            values["WEBSITE_AUTH_ENABLED"] = "True";
+            values["Security:AdminAuth:Mode"] = nameof(AdminAuthMode.EasyAuth);
+            values["Security:AdminAuth:AllowedTenantIds:0"] = AllowedTenantId;
+            values["Security:AdminAuth:AutomationJwt:Issuer"] = idp.Issuer;
+            values["Security:AdminAuth:AutomationJwt:Audience"] = AdminAudience;
+            values["Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
+        }
 
         if (extraConfig is not null)
         {
@@ -117,7 +123,8 @@ public sealed class AdminAuthPipelineIntegrationTests
             NullLogger<AdminAuthMiddleware>.Instance,
             scopedServices.GetRequiredService<IFunctionAuthMetadataResolver>(),
             scopedServices.GetRequiredService<IHostEnvironment>(),
-            scopedServices.GetRequiredService<IConfiguration>());
+            scopedServices.GetRequiredService<IConfiguration>(),
+            scopedServices.GetRequiredService<IRuntimeOptionsValidator<AdminAuthOptions>>());
 
         var renderer = scopedServices.GetRequiredService<RazorComponentRenderer>();
         var user = new UserContext();
@@ -406,5 +413,56 @@ public sealed class AdminAuthPipelineIntegrationTests
         html.Should().Contain("staff.without.role@education.gov.uk");
         html.Should().Contain("Sign out and switch account");
         html.Should().Contain("/.auth/logout?post_logout_redirect_uri=%2Fmanage%2Fsigned-out");
+    }
+
+    [Fact]
+    public async Task AdminHost_In_Production_Without_AuthConfig_Should_Allow_Anonymous_And_Fail_Closed_503_On_Ui_And_Api()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildAdminPipelineProvider(idp, includeAuthConfig: false);
+
+        // Anonymous route still works when auth is not yet configured
+        var signedOutContext = new DefaultHttpContext();
+        signedOutContext.Request.Method = HttpMethods.Get;
+        signedOutContext.Request.Path = "/manage/signed-out";
+        signedOutContext.Response.Body = new MemoryStream();
+        var (signedOutExecuted, _) = await RunPipelineAsync(provider, signedOutContext, GetSignedOutPage.EndpointName);
+        signedOutExecuted.Should().BeTrue();
+
+        // Protected Admin UI route fails closed with branded 503 HTML page
+        var uiContext = new DefaultHttpContext();
+        uiContext.Request.Method = HttpMethods.Get;
+        uiContext.Request.Path = "/manage";
+        uiContext.Response.Body = new MemoryStream();
+        var (uiExecuted, _) = await RunPipelineAsync(provider, uiContext, GetDashboardPage.EndpointName);
+
+        uiExecuted.Should().BeFalse();
+        uiContext.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        uiContext.Response.ContentType.Should().Be("text/html; charset=utf-8");
+        uiContext.Response.Body.Position = 0;
+        using (var uiReader = new StreamReader(uiContext.Response.Body))
+        {
+            var html = await uiReader.ReadToEndAsync();
+            html.Should().Contain("Authentication is not configured");
+            html.Should().Contain("platform or infrastructure team");
+            html.Should().NotContain("Admin Operator");
+        }
+
+        // Protected Admin API route fails closed with 503 Auth.ConfigurationError problem+json
+        var apiContext = new DefaultHttpContext();
+        apiContext.Request.Method = HttpMethods.Get;
+        apiContext.Request.Path = "/api/schemas";
+        apiContext.Response.Body = new MemoryStream();
+        var (apiExecuted, _) = await RunPipelineAsync(provider, apiContext, GetAdminSchemasEndpoint.EndpointName);
+
+        apiExecuted.Should().BeFalse();
+        apiContext.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        apiContext.Response.ContentType.Should().Contain("application/problem+json");
+        apiContext.Response.Body.Position = 0;
+        using (var apiReader = new StreamReader(apiContext.Response.Body))
+        {
+            var body = await apiReader.ReadToEndAsync();
+            body.Should().Contain("Auth.ConfigurationError");
+        }
     }
 }

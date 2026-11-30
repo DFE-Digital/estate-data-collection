@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Security;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
@@ -18,14 +19,16 @@ namespace EstateDataCollection.AzureFunctions.Public.Middleware;
 /// <summary>
 /// Resolves <see cref="IActorContext"/> on every Public API HTTP invocation from DfE Find and Use an API
 /// (FaUAPI) OAuth 2.0 Bearer principals and/or subscription keys / forwarded APIM metadata headers,
-/// enriches logs and OpenTelemetry traces, and enforces actor presence on endpoints not marked
-/// <c>[AllowAnonymous]</c> when <see cref="PublicAuthOptions.Mode"/> is not <see cref="PublicAuthMode.Disabled"/>.
+/// enriches logs and OpenTelemetry traces, enforces runtime auth configuration validity (failing closed with HTTP 503),
+/// and enforces actor presence on endpoints not marked <c>[AllowAnonymous]</c> when <see cref="PublicAuthOptions.Mode"/>
+/// is not <see cref="PublicAuthMode.Disabled"/>.
 /// </summary>
 public sealed class ActorContextMiddleware(
     IOptions<PublicAuthOptions> options,
     ILogger<ActorContextMiddleware> logger,
     IFunctionAuthMetadataResolver? metadataResolver = null,
-    IHostEnvironment? hostEnvironment = null
+    IHostEnvironment? hostEnvironment = null,
+    IRuntimeOptionsValidator<PublicAuthOptions>? optionsValidator = null
 ) : IFunctionsWorkerMiddleware
 {
     public async Task Invoke(FunctionContext context, FunctionExecutionDelegate next)
@@ -53,6 +56,33 @@ public sealed class ActorContextMiddleware(
         var actor = FaUApiActorResolver.Resolve(httpContext, authOptions, resolvedTarget, hostEnvironment);
 
         var isAnonymousEndpoint = (metadata ?? EndpointAuthMetadata.DefaultProtected).AllowAnonymous;
+        if (!isAnonymousEndpoint &&
+            optionsValidator is not null &&
+            !optionsValidator.TryValidate(authOptions, out var configFailures))
+        {
+            logger.LogError(
+                "Blocked Public API request to {Method} {Path} because Public authentication configuration is invalid: {Failures}",
+                httpContext.Request.Method,
+                httpContext.Request.Path,
+                string.Join("; ", configFailures));
+
+            var configProblem = new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "Auth.ConfigurationError",
+                Detail = "Public API authentication is not properly configured for this environment.",
+                Instance = httpContext.Request.Path
+            };
+
+            httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await httpContext.Response.WriteAsJsonAsync(
+                ApiResponse<object>.Failure(configProblem),
+                options: null,
+                contentType: "application/problem+json",
+                cancellationToken: httpContext.RequestAborted);
+            return;
+        }
+
         var isEnforced = authOptions.Mode != PublicAuthMode.Disabled && authOptions.RequireActorOnAuthenticatedRoutes;
         var authMechanic = actor.Metadata.GetValueOrDefault("authMechanic");
 
