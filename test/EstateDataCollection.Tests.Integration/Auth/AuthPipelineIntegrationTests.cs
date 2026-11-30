@@ -5,6 +5,7 @@ using EstateDataCollection.AzureFunctions.Public.Middleware;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.AzureFunctions.Public.Security;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web;
 using EstateDataCollection.Common.Web.Middleware;
@@ -38,7 +39,7 @@ public sealed class AuthPipelineIntegrationTests
 
     private static ServiceProvider BuildPublicPipelineProvider(
         TestOidcIdentityProvider idp,
-        PublicAuthMode mode,
+        PublicAuthMode? mode,
         Dictionary<string, string?>? extraConfig = null)
     {
         var values = new Dictionary<string, string?>
@@ -47,12 +48,16 @@ public sealed class AuthPipelineIntegrationTests
             ["BlobSchemaRegistry:ContainerName"] = "schemas",
             ["BlobSchemaRegistry:DraftContainerName"] = "draft-schemas",
             ["BlobSubmissionRepository:PayloadContainerName"] = "payloads",
-            ["BlobSubmissionRepository:ProcessedContainerName"] = "processed",
-            ["Security:PublicAuth:Mode"] = mode.ToString(),
-            ["Security:PublicAuth:Issuer"] = idp.Issuer,
-            ["Security:PublicAuth:Audience"] = PublicAudience,
-            ["Security:PublicAuth:OidcDiscoveryUrl"] = idp.DiscoveryUrl
+            ["BlobSubmissionRepository:ProcessedContainerName"] = "processed"
         };
+
+        if (mode.HasValue)
+        {
+            values["Security:PublicAuth:Mode"] = mode.Value.ToString();
+            values["Security:PublicAuth:Issuer"] = idp.Issuer;
+            values["Security:PublicAuth:Audience"] = PublicAudience;
+            values["Security:PublicAuth:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
+        }
 
         if (extraConfig is not null)
         {
@@ -101,7 +106,8 @@ public sealed class AuthPipelineIntegrationTests
             provider.GetRequiredService<IOptions<PublicAuthOptions>>(),
             NullLogger<ActorContextMiddleware>.Instance,
             provider.GetRequiredService<IFunctionAuthMetadataResolver>(),
-            provider.GetRequiredService<IHostEnvironment>());
+            provider.GetRequiredService<IHostEnvironment>(),
+            provider.GetRequiredService<IRuntimeOptionsValidator<PublicAuthOptions>>());
 
         var actor = new ActorContext();
         var endpointExecuted = false;
@@ -297,5 +303,35 @@ public sealed class AuthPipelineIntegrationTests
         executed.Should().BeTrue();
         actor.IsAuthenticated.Should().BeFalse();
         actor.AuthenticationType.Should().Be("Anonymous");
+    }
+
+    [Fact]
+    public async Task PublicHost_In_Production_Without_AuthConfig_Should_Allow_Anonymous_And_Fail_Closed_503_On_Protected_Routes()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var provider = BuildPublicPipelineProvider(idp, mode: null);
+
+        // Anonymous route still works when auth is not yet configured
+        var aboutContext = new DefaultHttpContext();
+        aboutContext.Request.Path = "/api/about";
+        var (aboutExecuted, _) = await RunPipelineAsync(provider, aboutContext, GetVersionAboutEndpoint.EndpointName);
+        aboutExecuted.Should().BeTrue();
+
+        // Protected route fails closed with 503 Auth.ConfigurationError
+        var schemasContext = new DefaultHttpContext();
+        schemasContext.Request.Method = HttpMethods.Get;
+        schemasContext.Request.Path = "/api/schemas";
+        schemasContext.Response.Body = new MemoryStream();
+
+        var (schemasExecuted, _) = await RunPipelineAsync(provider, schemasContext, GetSchemasEndpoint.EndpointName);
+
+        schemasExecuted.Should().BeFalse();
+        schemasContext.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        schemasContext.Response.ContentType.Should().Contain("application/problem+json");
+
+        schemasContext.Response.Body.Position = 0;
+        using var reader = new StreamReader(schemasContext.Response.Body);
+        var body = await reader.ReadToEndAsync();
+        body.Should().Contain("Auth.ConfigurationError");
     }
 }

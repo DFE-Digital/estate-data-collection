@@ -7,6 +7,7 @@ using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.AzureFunctions.Admin.Security;
 using EstateDataCollection.Common;
+using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Models.Results;
@@ -25,9 +26,10 @@ namespace EstateDataCollection.AzureFunctions.Admin.Middleware;
 
 /// <summary>
 /// Enforces attribute-driven Microsoft Entra ID authentication (<c>[AllowAnonymous]</c> /
-/// <see cref="RequireRolesAttribute"/>) and tenant validation on the consolidated Admin Function App
-/// when authentication is enabled, and populates scoped <see cref="IUserContext"/> from verified Entra ID credentials
-/// (Easy Auth <c>X-MS-CLIENT-PRINCIPAL</c> on <c>/manage/*</c> or validated Bearer JWTs on <c>/api/*</c>).
+/// <see cref="RequireRolesAttribute"/>), runtime auth configuration validity (failing closed with HTTP 503),
+/// and tenant validation on the consolidated Admin Function App when authentication is enabled, and populates
+/// scoped <see cref="IUserContext"/> from verified Entra ID credentials (Easy Auth
+/// <c>X-MS-CLIENT-PRINCIPAL</c> on <c>/manage/*</c> or validated Bearer JWTs on <c>/api/*</c>).
 /// Function-Key authentication for <c>/api/*</c> remains the responsibility of the Azure Functions host
 /// via <c>[HttpTrigger(AuthorizationLevel.Function)]</c>.
 /// </summary>
@@ -36,10 +38,12 @@ public sealed class AdminAuthMiddleware(
     ILogger<AdminAuthMiddleware> logger,
     IFunctionAuthMetadataResolver? metadataResolver = null,
     IHostEnvironment? hostEnvironment = null,
-    IConfiguration? configuration = null
+    IConfiguration? configuration = null,
+    IRuntimeOptionsValidator<AdminAuthOptions>? optionsValidator = null
 ) : IFunctionsWorkerMiddleware
 {
     private const string AccessDeniedHeading = "You do not have permission to access this service";
+    private const string AuthNotConfiguredHeading = "Authentication is not configured";
 
     public async Task Invoke(FunctionContext context, FunctionExecutionDelegate next)
     {
@@ -68,12 +72,6 @@ public sealed class AdminAuthMiddleware(
         var resolvedRenderer = renderer ?? httpContext.RequestServices?.GetService<RazorComponentRenderer>();
         PopulateUserFromEasyAuth(httpContext, authOptions, resolvedUserContext);
 
-        if (authOptions.Mode == AdminAuthMode.Disabled)
-        {
-            await ExecuteWithUserTelemetryAsync(resolvedUserContext, next);
-            return;
-        }
-
         var authMetadata = metadata ?? EndpointAuthMetadata.DefaultProtected;
         if (authMetadata.AllowAnonymous)
         {
@@ -82,6 +80,25 @@ public sealed class AdminAuthMiddleware(
         }
 
         var isApiRequest = IsApiRequest(httpContext);
+        if (optionsValidator is not null &&
+            !optionsValidator.TryValidate(authOptions, out var configFailures))
+        {
+            logger.LogError(
+                "Blocked Admin request to {Method} {Path} because Admin authentication configuration is invalid: {Failures}",
+                httpContext.Request.Method,
+                httpContext.Request.Path,
+                string.Join("; ", configFailures));
+
+            await WriteAuthConfigurationErrorAsync(httpContext, isApiRequest, resolvedRenderer);
+            return;
+        }
+
+        if (authOptions.Mode == AdminAuthMode.Disabled)
+        {
+            await ExecuteWithUserTelemetryAsync(resolvedUserContext, next);
+            return;
+        }
+
         if (!await AuthorisePrincipalAsync(
                 httpContext,
                 authOptions,
@@ -213,6 +230,57 @@ public sealed class AdminAuthMiddleware(
         return value.StartsWith('/') &&
                !value.StartsWith("//", StringComparison.Ordinal) &&
                !value.StartsWith("/\\", StringComparison.Ordinal);
+    }
+
+    private static async Task WriteAuthConfigurationErrorAsync(
+        HttpContext httpContext,
+        bool isApiRequest,
+        RazorComponentRenderer? renderer)
+    {
+        if (isApiRequest)
+        {
+            await WriteApiProblemAsync(
+                httpContext,
+                StatusCodes.Status503ServiceUnavailable,
+                "Auth.ConfigurationError",
+                "Admin authentication is not properly configured for this environment.");
+            return;
+        }
+
+        const string reason =
+            "This service cannot grant access because Microsoft Entra ID authentication settings are missing or invalid for this environment.";
+
+        if (renderer is not null)
+        {
+            var meta = new AdminPageMeta(
+                Title: "Service unavailable",
+                ActiveNav: string.Empty,
+                SignedInUser: null,
+                AppVersion: AppVersionProvider.Version,
+                SignOutUrl: null,
+                ShowServiceNav: false);
+
+            var model = new AccessDeniedViewModel(
+                Page: meta,
+                Heading: AuthNotConfiguredHeading,
+                ReasonSummary: reason,
+                SignedInAccount: null,
+                SignOutUrl: null,
+                ShowAccessRequestGuidance: false);
+
+            var html = await renderer.RenderComponentAsync<AccessDeniedPage>(new Dictionary<string, object?>
+            {
+                ["Model"] = model
+            });
+
+            httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            httpContext.Response.ContentType = "text/html; charset=utf-8";
+            await httpContext.Response.WriteAsync(html, httpContext.RequestAborted);
+            return;
+        }
+
+        httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await httpContext.Response.WriteAsync(reason, httpContext.RequestAborted);
     }
 
     private static async Task WriteForbiddenAsync(

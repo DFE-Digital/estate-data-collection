@@ -1,15 +1,31 @@
+using EstateDataCollection.Common.Markers;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.AzureFunctions.Public.Options;
 
 /// <summary>
-/// Fail-closed startup validator for <see cref="PublicAuthOptions"/>.
+/// Runtime fail-closed validator for <see cref="PublicAuthOptions"/>.
+/// Evaluated at startup for diagnostic logging (non-crashing) and enforced on protected requests at runtime.
 /// </summary>
 public sealed class PublicAuthOptionsValidator(
     IHostEnvironment? hostEnvironment = null
-) : IValidateOptions<PublicAuthOptions>
+) : IValidateOptions<PublicAuthOptions>, IRuntimeOptionsValidator<PublicAuthOptions>
 {
+    public bool TryValidate(PublicAuthOptions options, out IReadOnlyList<string> failures)
+    {
+        var result = Validate(name: null, options);
+        if (result.Failed)
+        {
+            failures = result.Failures?.ToArray()
+                       ?? [result.FailureMessage ?? "Public authentication configuration is invalid."];
+            return false;
+        }
+
+        failures = [];
+        return true;
+    }
+
     public ValidateOptionsResult Validate(string? name, PublicAuthOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

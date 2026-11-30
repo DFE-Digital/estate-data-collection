@@ -41,10 +41,19 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     }
 
     /// <summary>
+    /// Keep the Function App host deployable and trigger-syncable even when auth settings are not yet provisioned;
+    /// invalid configuration is logged on startup and enforced fail-closed (HTTP 503) at runtime on protected routes.
+    /// </summary>
+    public static bool ValidateOnStart
+    {
+        get { return false; }
+    }
+
+    /// <summary>
     /// Authentication mode enforced by the Admin Functions host.
     /// Defaults to <see cref="AdminAuthMode.Disabled"/> in local Development/Testing;
-    /// non-Development/Testing environments fail startup unless <see cref="AdminAuthMode.EasyAuth"/>
-    /// and valid tenant/platform/JWT guards are configured.
+    /// non-Development/Testing environments fail closed at runtime (HTTP 503) unless
+    /// <see cref="AdminAuthMode.EasyAuth"/> and valid tenant/platform/JWT guards are configured.
     /// </summary>
     public AdminAuthMode Mode
     {
