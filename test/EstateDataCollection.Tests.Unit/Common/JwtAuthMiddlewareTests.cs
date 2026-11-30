@@ -1,10 +1,11 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text;
 using AwesomeAssertions;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Middleware;
 using EstateDataCollection.Common.Web.Security;
 using EstateDataCollection.Tests.Common.Auth;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -258,6 +259,146 @@ public sealed class JwtAuthMiddlewareTests
         }
     }
 
+    [Fact]
+    public async Task InvokeHttpAsync_With_InvalidSignature_For_Known_Kid_Should_Not_Trigger_Oidc_Refresh()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        using var realProvider = new OidcConfigurationManagerProvider(idp.MessageHandler);
+        var realConfig = await realProvider.GetManager(idp.DiscoveryUrl, true).GetConfigurationAsync(CancellationToken.None);
+
+        var mockConfigManager = Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        mockConfigManager.GetConfigurationAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(realConfig));
+
+        var mockProvider = Substitute.For<IOidcConfigurationManagerProvider>();
+        mockProvider.GetManager(idp.DiscoveryUrl, true).Returns(mockConfigManager);
+
+        using var untrustedKeyRsa = TestOidcIdentityProvider.CreateUntrustedSigningKey().Rsa;
+        var untrustedKey = new RsaSecurityKey(untrustedKeyRsa) { KeyId = idp.ActiveKeyId };
+        var forgedToken = idp.IssueToken(overrideSigningKey: untrustedKey);
+
+        var middleware = CreateMiddleware(
+            mockProvider,
+            new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers.Authorization = $"Bearer {forgedToken}";
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        mockConfigManager.DidNotReceive().RequestRefresh();
+        await mockConfigManager.Received(1).GetConfigurationAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_When_Oidc_Outage_Occurs_During_KeyRotation_Refresh_Should_Return_503()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        var oldKid = idp.ActiveKeyId;
+        idp.RotateKey("key-2", retainPreviousKeys: true);
+        var rotatedToken = idp.IssueToken(claims: [new Claim("azp", "client-rotated")]);
+
+        using var realProvider = new OidcConfigurationManagerProvider(idp.MessageHandler);
+        var realConfig = await realProvider.GetManager(idp.DiscoveryUrl, true).GetConfigurationAsync(CancellationToken.None);
+
+        var staleKeyOnlyConfig = new OpenIdConnectConfiguration { Issuer = idp.Issuer };
+        foreach (var k in realConfig.SigningKeys.Where(k => k.KeyId == oldKid))
+        {
+            staleKeyOnlyConfig.SigningKeys.Add(k);
+        }
+
+        var mockConfigManager = Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        mockConfigManager.GetConfigurationAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult(staleKeyOnlyConfig),
+                Task.FromException<OpenIdConnectConfiguration>(new HttpRequestException("OIDC endpoint unavailable")));
+
+        var mockProvider = Substitute.For<IOidcConfigurationManagerProvider>();
+        mockProvider.GetManager(idp.DiscoveryUrl, true).Returns(mockConfigManager);
+
+        var middleware = CreateMiddleware(
+            mockProvider,
+            new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers.Authorization = $"Bearer {rotatedToken}";
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        context.Response.ContentType.Should().StartWith("application/problem+json");
+        context.Response.Body.Position = 0;
+        var body = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        body.Should().Contain("Auth.IdentityProviderUnavailable");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_With_Symmetric_Hmac_Token_Should_Return_401_Even_If_Key_Present()
+    {
+        using var idp = new TestOidcIdentityProvider();
+        var symmetricKey = new SymmetricSecurityKey(
+            Encoding.UTF8.GetBytes("0123456789abcdef0123456789abcdef"))
+        {
+            KeyId = "hmac-key-1"
+        };
+
+        var oidcConfig = new OpenIdConnectConfiguration { Issuer = idp.Issuer };
+        oidcConfig.SigningKeys.Add(symmetricKey);
+
+        var mockConfigManager = Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        mockConfigManager.GetConfigurationAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(oidcConfig));
+
+        var mockProvider = Substitute.For<IOidcConfigurationManagerProvider>();
+        mockProvider.GetManager(idp.DiscoveryUrl, true).Returns(mockConfigManager);
+
+        var handler = new JwtSecurityTokenHandler();
+        var hmacToken = handler.WriteToken(new JwtSecurityToken(
+            issuer: idp.Issuer,
+            audience: DefaultAudience,
+            claims: [new Claim("azp", "hmac-attacker")],
+            notBefore: DateTime.UtcNow.AddMinutes(-1),
+            expires: DateTime.UtcNow.AddMinutes(10),
+            signingCredentials: new SigningCredentials(symmetricKey, SecurityAlgorithms.HmacSha256)));
+
+        var middleware = CreateMiddleware(
+            mockProvider,
+            new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers.Authorization = $"Bearer {hmacToken}";
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        context.Response.Headers.WWWAuthenticate.ToString().Should().Contain("invalid_token");
+    }
+
     [Theory]
     [InlineData("Basic dXNlcjpwYXNz")]
     [InlineData("Bearer")]
@@ -397,10 +538,9 @@ public sealed class JwtAuthMiddlewareTests
     {
         using var idp = new TestOidcIdentityProvider();
         var oldKid = idp.ActiveKeyId;
-        var oldConfig = new OpenIdConnectConfiguration { Issuer = idp.Issuer };
 
         var firstToken = idp.IssueToken(claims: [new Claim("azp", "client-a")]);
-        var firstHandler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+        var firstHandler = new JwtSecurityTokenHandler();
         var parsedFirst = firstHandler.ReadJwtToken(firstToken);
         parsedFirst.Header.Kid.Should().Be(oldKid);
 

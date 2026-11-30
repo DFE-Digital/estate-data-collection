@@ -21,6 +21,10 @@
     "Security:AdminAuth:Mode": "Disabled",
     "Security:AdminAuth:AllowedTenantIds:0": "",
     "Security:AdminAuth:AllowSyntheticEasyAuthHeaders": "false",
+    "Security:AdminAuth:EnforceUiSameOriginCsrf": "true",
+    "Security:AdminAuth:AutomationJwt:Issuer": "",
+    "Security:AdminAuth:AutomationJwt:Audience": "",
+    "Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl": "",
     "Security:AdminAuth:RoleMappings:Operator": "Edc.Admin.Operator",
     "Security:AdminAuth:RoleMappings:Automation": "Edc.Admin.Automation",
     "Security:AdminAuth:LoginPath": "/.auth/login/aad"

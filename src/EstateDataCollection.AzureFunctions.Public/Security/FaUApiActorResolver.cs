@@ -10,8 +10,10 @@ namespace EstateDataCollection.AzureFunctions.Public.Security;
 
 /// <summary>
 /// Resolves <see cref="IActorContext"/> from DfE Find and Use an API (FaUAPI) OAuth 2.0 Bearer claims,
-/// subscription key headers, and/or forwarded APIM subscription metadata headers.
+/// subscription key headers, and/or APIM-overridden subscription metadata headers.
 /// Prioritises OAuth 2.0 identity when both mechanics are present and records <c>authMechanic</c> metadata.
+/// Unverified client-ID headers (<c>X-FaUAPI-Client-Id</c>) are never trusted as credentials; OAuth client
+/// identity is extracted exclusively from cryptographically validated JWT claims.
 /// Raw subscription keys are hashed into non-reversible fingerprints before entering audit/telemetry state.
 /// </summary>
 public static class FaUApiActorResolver
@@ -62,7 +64,6 @@ public static class FaUApiActorResolver
 
         string? subscriptionId = null;
         string? subscriptionName = null;
-        string? gatewayClientId = null;
         string? rawSubscriptionKey = null;
         string? keyFingerprint = null;
 
@@ -72,7 +73,6 @@ public static class FaUApiActorResolver
             {
                 subscriptionId = ReadHeader(request.Headers, options.SubscriptionIdHeader);
                 subscriptionName = ReadHeader(request.Headers, options.SubscriptionNameHeader);
-                gatewayClientId = ReadHeader(request.Headers, options.ClientIdHeader);
             }
 
             rawSubscriptionKey = ReadSubscriptionKey(request, options, hostEnvironment);
@@ -82,7 +82,6 @@ public static class FaUApiActorResolver
         }
 
         var hasSubscriptionCredential = !string.IsNullOrWhiteSpace(subscriptionId) ||
-                                        !string.IsNullOrWhiteSpace(gatewayClientId) ||
                                         !string.IsNullOrWhiteSpace(keyFingerprint);
 
         if (oauthPrincipal is null && !hasSubscriptionCredential)
@@ -110,11 +109,6 @@ public static class FaUApiActorResolver
             metadata["keyFingerprint"] = keyFingerprint;
         }
 
-        if (oauthPrincipal is null && !string.IsNullOrWhiteSpace(gatewayClientId))
-        {
-            metadata["clientId"] = gatewayClientId;
-        }
-
         if (!string.IsNullOrWhiteSpace(oauthClientId))
         {
             metadata["oauthClientId"] = oauthClientId;
@@ -124,7 +118,6 @@ public static class FaUApiActorResolver
         var mappedSubscriptionName = LookupActorName(
             options,
             subscriptionId,
-            oauthPrincipal is null ? gatewayClientId : null,
             keyFingerprint,
             rawSubscriptionKey);
 
@@ -134,7 +127,7 @@ public static class FaUApiActorResolver
 
         var resolvedId = oauthPrincipal is not null
             ? FirstNonEmpty(oauthClientId, subscriptionId, keyFingerprint) ?? "fauapi-actor"
-            : FirstNonEmpty(subscriptionId, gatewayClientId, keyFingerprint) ?? "fauapi-actor";
+            : FirstNonEmpty(subscriptionId, keyFingerprint) ?? "fauapi-actor";
 
         var authType = oauthPrincipal is not null && hasSubscriptionCredential
             ? "FaUApiOAuth2+SubscriptionKey"

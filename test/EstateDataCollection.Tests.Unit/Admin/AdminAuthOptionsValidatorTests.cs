@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using EstateDataCollection.AzureFunctions.Admin.Options;
+using EstateDataCollection.Common.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -9,6 +10,8 @@ namespace EstateDataCollection.Tests.Unit.Admin;
 
 public sealed class AdminAuthOptionsValidatorTests
 {
+    private const string ValidTenantId = "9c7d9dd3-840c-4b3f-818e-552865082e16";
+
     private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = environmentName;
@@ -29,6 +32,13 @@ public sealed class AdminAuthOptionsValidatorTests
             .AddInMemoryCollection(values)
             .Build();
     }
+
+    private static AdminAutomationJwtOptions CreateValidAutomationJwt() => new()
+    {
+        Issuer = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
+        Audience = "api://edc-admin",
+        OidcDiscoveryUrl = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration"
+    };
 
     [Fact]
     public void Validate_In_Development_Should_Allow_Disabled()
@@ -61,6 +71,25 @@ public sealed class AdminAuthOptionsValidatorTests
         result.FailureMessage.Should().Contain("cannot be Disabled");
         result.FailureMessage.Should().Contain("AllowedTenantIds");
         result.FailureMessage.Should().Contain("AllowSyntheticEasyAuthHeaders");
+        result.FailureMessage.Should().Contain("AutomationJwt");
+    }
+
+    [Fact]
+    public void Validate_Should_Reject_Undefined_Mode_Enum_Value()
+    {
+        var validator = new AdminAuthOptionsValidator(
+            new TestHostEnvironment(Environments.Production),
+            BuildConfig("True"));
+
+        var result = validator.Validate(null, new AdminAuthOptions
+        {
+            Mode = (AdminAuthMode)999,
+            AllowedTenantIds = [ValidTenantId],
+            AutomationJwt = CreateValidAutomationJwt()
+        });
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("not a valid AdminAuthMode value");
     }
 
     [Fact]
@@ -73,11 +102,74 @@ public sealed class AdminAuthOptionsValidatorTests
         var result = validator.Validate(null, new AdminAuthOptions
         {
             Mode = AdminAuthMode.EasyAuth,
-            AllowedTenantIds = ["9c7d9dd3-840c-4b3f-818e-552865082e16"]
+            AllowedTenantIds = [ValidTenantId],
+            AutomationJwt = CreateValidAutomationJwt()
         });
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("WEBSITE_AUTH_ENABLED");
+    }
+
+    [Fact]
+    public void Validate_In_Production_Should_Reject_Bypass_Switches_And_Empty_RoleMappings()
+    {
+        var validator = new AdminAuthOptionsValidator(
+            new TestHostEnvironment(Environments.Production),
+            BuildConfig("True"));
+
+        var result = validator.Validate(null, new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = [ValidTenantId],
+            RequirePlatformEasyAuthEnvVar = false,
+            EnforceUiSameOriginCsrf = false,
+            RoleMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AdminRoleKeys.Operator] = "   ",
+                [AdminRoleKeys.Automation] = ""
+            },
+            AutomationJwt = CreateValidAutomationJwt()
+        });
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("RequirePlatformEasyAuthEnvVar");
+        result.FailureMessage.Should().Contain("EnforceUiSameOriginCsrf");
+        result.FailureMessage.Should().Contain($"RoleMappings:{AdminRoleKeys.Operator}");
+        result.FailureMessage.Should().Contain($"RoleMappings:{AdminRoleKeys.Automation}");
+    }
+
+    [Fact]
+    public void Validate_In_Production_Should_Reject_Missing_AutomationJwt_Or_MultiTenant_Issuer()
+    {
+        var validator = new AdminAuthOptionsValidator(
+            new TestHostEnvironment(Environments.Production),
+            BuildConfig("True"));
+
+        var missingJwt = validator.Validate(null, new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = [ValidTenantId]
+        });
+
+        missingJwt.Failed.Should().BeTrue();
+        missingJwt.FailureMessage.Should().Contain("AutomationJwt");
+
+        var multiTenantJwt = validator.Validate(null, new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            AllowedTenantIds = [ValidTenantId],
+            AutomationJwt = new AdminAutomationJwtOptions
+            {
+                Issuer = "https://login.microsoftonline.com/common/v2.0",
+                Audience = "api://edc-admin",
+                OidcDiscoveryUrl = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration",
+                RequireHttpsMetadata = false
+            }
+        });
+
+        multiTenantJwt.Failed.Should().BeTrue();
+        multiTenantJwt.FailureMessage.Should().Contain("specific tenant");
+        multiTenantJwt.FailureMessage.Should().Contain("RequireHttpsMetadata");
     }
 
     [Fact]
@@ -107,7 +199,8 @@ public sealed class AdminAuthOptionsValidatorTests
         var result = validator.Validate(null, new AdminAuthOptions
         {
             Mode = AdminAuthMode.EasyAuth,
-            AllowedTenantIds = ["9c7d9dd3-840c-4b3f-818e-552865082e16"]
+            AllowedTenantIds = [ValidTenantId],
+            AutomationJwt = CreateValidAutomationJwt()
         });
 
         result.Succeeded.Should().BeTrue();

@@ -23,7 +23,7 @@ public sealed class OidcConfigurationManagerProvider : IOidcConfigurationManager
     [ActivatorUtilitiesConstructor]
     public OidcConfigurationManagerProvider()
     {
-        _refreshInterval = TimeSpan.FromSeconds(5);
+        _refreshInterval = TimeSpan.FromMinutes(1);
     }
 
     public OidcConfigurationManagerProvider(HttpMessageHandler httpMessageHandler, TimeSpan? refreshInterval = null)

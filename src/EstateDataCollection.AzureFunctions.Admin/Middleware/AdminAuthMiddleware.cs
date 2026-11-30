@@ -21,7 +21,8 @@ namespace EstateDataCollection.AzureFunctions.Admin.Middleware;
 /// <summary>
 /// Enforces attribute-driven Microsoft Entra ID authentication (<c>[AllowAnonymous]</c> /
 /// <see cref="RequireRolesAttribute"/>) and tenant validation on the consolidated Admin Function App
-/// when Easy Auth is enabled, and populates scoped <see cref="IUserContext"/> from verified Entra ID credentials.
+/// when authentication is enabled, and populates scoped <see cref="IUserContext"/> from verified Entra ID credentials
+/// (Easy Auth <c>X-MS-CLIENT-PRINCIPAL</c> on <c>/manage/*</c> or validated Bearer JWTs on <c>/api/*</c>).
 /// Function-Key authentication for <c>/api/*</c> remains the responsibility of the Azure Functions host
 /// via <c>[HttpTrigger(AuthorizationLevel.Function)]</c>.
 /// </summary>
@@ -91,7 +92,7 @@ public sealed class AdminAuthMiddleware(
             if (!isApiRequest &&
                 (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method)))
             {
-                var returnUrl = $"{httpContext.Request.Path}{httpContext.Request.QueryString}";
+                var returnUrl = SanitiseLocalReturnUrl($"{httpContext.Request.Path}{httpContext.Request.QueryString}");
                 var loginBase = string.IsNullOrWhiteSpace(authOptions.LoginPath)
                     ? "/.auth/login/aad"
                     : authOptions.LoginPath.TrimEnd('/');
@@ -162,6 +163,36 @@ public sealed class AdminAuthMiddleware(
         }
 
         return true;
+    }
+
+    private static string SanitiseLocalReturnUrl(string rawReturnUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawReturnUrl) ||
+            rawReturnUrl.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return AppRoutes.AdminUi.Dashboard;
+        }
+
+        if (!IsSafeLocalPathPrefix(rawReturnUrl))
+        {
+            return AppRoutes.AdminUi.Dashboard;
+        }
+
+        var unescaped = Uri.UnescapeDataString(rawReturnUrl);
+        if (!IsSafeLocalPathPrefix(unescaped) ||
+            unescaped.IndexOfAny(['\r', '\n']) >= 0)
+        {
+            return AppRoutes.AdminUi.Dashboard;
+        }
+
+        return rawReturnUrl;
+    }
+
+    private static bool IsSafeLocalPathPrefix(string value)
+    {
+        return value.StartsWith('/') &&
+               !value.StartsWith("//", StringComparison.Ordinal) &&
+               !value.StartsWith("/\\", StringComparison.Ordinal);
     }
 
     private static async Task WriteForbiddenAsync(
@@ -290,7 +321,7 @@ public sealed class AdminAuthMiddleware(
     {
         var platformEasyAuthEnabled = string.Equals(
             configuration?["WEBSITE_AUTH_ENABLED"],
-            bool.TrueString,
+            "True",
             StringComparison.OrdinalIgnoreCase);
 
         if (platformEasyAuthEnabled)
@@ -306,9 +337,7 @@ public sealed class AdminAuthMiddleware(
 
     private static bool IsApiRequest(HttpContext httpContext)
     {
-        var path = httpContext.Request.Path.Value ?? string.Empty;
-        if (string.Equals(path, AppRoutes.AdminApi.Root, StringComparison.OrdinalIgnoreCase) ||
-            path.StartsWith($"{AppRoutes.AdminApi.Root}/", StringComparison.OrdinalIgnoreCase))
+        if (AdminJwtAuthPolicy.IsAdminApiPath(httpContext.Request.Path.Value))
         {
             return true;
         }

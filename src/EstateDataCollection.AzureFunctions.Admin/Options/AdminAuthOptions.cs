@@ -3,18 +3,44 @@ using EstateDataCollection.Common.Security;
 
 namespace EstateDataCollection.AzureFunctions.Admin.Options;
 
+/// <summary>
+/// OIDC/JWT validation settings for Entra ID Bearer tokens calling Admin Automation (<c>/api/*</c>) endpoints.
+/// </summary>
+public sealed class AdminAutomationJwtOptions
+{
+    public string? Issuer { get; init; }
+    public string[] ValidIssuers { get; init; } = [];
+    public string? Audience { get; init; }
+    public string[] ValidAudiences { get; init; } = [];
+    public string? OidcDiscoveryUrl { get; init; }
+    public string[] RequiredScopes { get; init; } = [];
+    public string[] RequiredRoles { get; init; } = [];
+    public int ClockSkewSeconds { get; init; } = 60;
+    public bool RequireHttpsMetadata { get; init; } = true;
+
+    public bool HasAnyConfiguration =>
+        !string.IsNullOrWhiteSpace(Issuer) ||
+        ValidIssuers.Any(i => !string.IsNullOrWhiteSpace(i)) ||
+        !string.IsNullOrWhiteSpace(Audience) ||
+        ValidAudiences.Any(a => !string.IsNullOrWhiteSpace(a)) ||
+        !string.IsNullOrWhiteSpace(OidcDiscoveryUrl);
+}
+
 public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
 {
     private AdminAuthMode? _mode;
     private bool? _enabled;
 
-    public static string SectionName => "Security:AdminAuth";
+    public static string SectionName
+    {
+        get { return "Security:AdminAuth"; }
+    }
 
     /// <summary>
     /// Authentication mode enforced by the Admin Functions host.
     /// Defaults to <see cref="AdminAuthMode.Disabled"/> in local Development/Testing;
     /// non-Development/Testing environments fail startup unless <see cref="AdminAuthMode.EasyAuth"/>
-    /// and valid tenant/platform guards are configured.
+    /// and valid tenant/platform/JWT guards are configured.
     /// </summary>
     public AdminAuthMode Mode
     {
@@ -54,7 +80,7 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
 
     /// <summary>
     /// Requires <c>WEBSITE_AUTH_ENABLED=True</c> in non-Development/Testing environments and before trusting
-    /// Easy Auth forwarded headers (`X-MS-CLIENT-PRINCIPAL`). Defaults to true.
+    /// Easy Auth forwarded headers (`X-MS-CLIENT-PRINCIPAL`). Must remain true in hosted environments.
     /// </summary>
     public bool RequirePlatformEasyAuthEnvVar { get; init; } = true;
 
@@ -65,9 +91,21 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     public bool AllowSyntheticEasyAuthHeaders { get; init; }
 
     /// <summary>
+    /// Enforces Same-Origin (`Origin` / `Referer` / `Sec-Fetch-Site`) CSRF checks on state-changing
+    /// `/manage/*` UI requests when authentication is enabled. Must remain true in hosted environments.
+    /// </summary>
+    public bool EnforceUiSameOriginCsrf { get; init; } = true;
+
+    /// <summary>
+    /// Microsoft Entra ID OIDC/JWT validation configuration for `/api/*` Automation endpoints.
+    /// Required in non-Development/Testing environments.
+    /// </summary>
+    public AdminAutomationJwtOptions? AutomationJwt { get; init; }
+
+    /// <summary>
     /// Maps logical role keys declared in <see cref="RequireRolesAttribute"/> (e.g. <c>Operator</c>,
     /// <c>Automation</c>) to one or more Entra ID App Role names or Security Group GUIDs (comma/semicolon-separated).
-    /// Setting a mapping value to an empty string allows any authenticated Entra ID user for that key.
+    /// Empty or whitespace mappings fail closed and deny access rather than allowing any authenticated user.
     /// Any unmapped role name in <see cref="RequireRolesAttribute"/> is matched verbatim against Entra claims.
     /// </summary>
     public Dictionary<string, string> RoleMappings { get; init; } = new(StringComparer.OrdinalIgnoreCase)
@@ -85,7 +123,7 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     {
         if (string.IsNullOrWhiteSpace(roleOrKey))
         {
-            return (true, []);
+            return (false, []);
         }
 
         var trimmed = roleOrKey.Trim();
@@ -93,7 +131,8 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
         {
             if (string.IsNullOrWhiteSpace(mappedValue))
             {
-                return (true, []);
+                // Fail closed: empty/unset role mapping must never grant access to all tenant users.
+                return (false, []);
             }
 
             var split = mappedValue
@@ -101,9 +140,7 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            return split.Length == 0
-                ? (true, [])
-                : (false, split);
+            return (false, split);
         }
 
         return (false, [trimmed]);

@@ -18,6 +18,11 @@ public sealed class PublicAuthOptionsValidator(
         var isLocal = hostEnvironment is not null &&
                       (hostEnvironment.IsDevelopment() || hostEnvironment.IsEnvironment("Testing"));
 
+        if (!Enum.IsDefined(options.Mode))
+        {
+            errors.Add($"Security:PublicAuth:Mode '{options.Mode}' is not a valid PublicAuthMode value.");
+        }
+
         if (options.HasConflictingLegacyToggle)
         {
             errors.Add("Security:PublicAuth:Mode cannot be Disabled while Enabled is true.");
@@ -28,11 +33,24 @@ public sealed class PublicAuthOptionsValidator(
             errors.Add("Security:PublicAuth:ClockSkewSeconds must be between 0 and 600.");
         }
 
-        if (!isLocal && options.Mode == PublicAuthMode.Disabled)
+        if (!isLocal)
         {
-            errors.Add(
-                $"Security:PublicAuth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'. " +
-                "Configure SubscriptionKeyOrOAuth2, GatewaySubscriptionKey, OAuth2, or OAuth2AndSubscriptionKey.");
+            if (options.Mode == PublicAuthMode.Disabled)
+            {
+                errors.Add(
+                    $"Security:PublicAuth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'. " +
+                    "Configure SubscriptionKeyOrOAuth2, GatewaySubscriptionKey, OAuth2, or OAuth2AndSubscriptionKey.");
+            }
+
+            if (!options.RequireActorOnAuthenticatedRoutes)
+            {
+                errors.Add("Security:PublicAuth:RequireActorOnAuthenticatedRoutes cannot be false in non-Development/Testing environments.");
+            }
+
+            if (options.AllowSubscriptionKeyQueryParam == true)
+            {
+                errors.Add("Security:PublicAuth:AllowSubscriptionKeyQueryParam cannot be true in non-Development/Testing environments.");
+            }
         }
 
         if (options.Mode == PublicAuthMode.OAuth2 && options.TrustGatewayIdentityHeaders == true)
@@ -47,11 +65,26 @@ public sealed class PublicAuthOptionsValidator(
 
         if (requiresOAuthConfig)
         {
-            var hasIssuer = !string.IsNullOrWhiteSpace(options.Issuer) ||
-                            options.ValidIssuers.Any(i => !string.IsNullOrWhiteSpace(i));
-            if (!hasIssuer)
+            if (!isLocal && !options.RequireHttpsMetadata)
+            {
+                errors.Add("Security:PublicAuth:RequireHttpsMetadata cannot be false in non-Development/Testing environments.");
+            }
+
+            var issuers = new List<string>();
+            if (!string.IsNullOrWhiteSpace(options.Issuer))
+            {
+                issuers.Add(options.Issuer.Trim());
+            }
+
+            issuers.AddRange(options.ValidIssuers.Where(i => !string.IsNullOrWhiteSpace(i)).Select(i => i.Trim()));
+
+            if (issuers.Count == 0)
             {
                 errors.Add("Security:PublicAuth:Issuer (or ValidIssuers) is required when OAuth 2.0 is enabled.");
+            }
+            else if (!isLocal && issuers.Any(IsMultiTenantEntraIssuer))
+            {
+                errors.Add("Security:PublicAuth:Issuer must reference a specific tenant rather than '/common', '/organizations', or '/consumers'.");
             }
 
             var hasAudience = !string.IsNullOrWhiteSpace(options.Audience) ||
@@ -80,5 +113,19 @@ public sealed class PublicAuthOptionsValidator(
         return errors.Count > 0
             ? ValidateOptionsResult.Fail(errors)
             : ValidateOptionsResult.Success;
+    }
+
+    private static bool IsMultiTenantEntraIssuer(string issuer)
+    {
+        if (!Uri.TryCreate(issuer, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var path = uri.AbsolutePath.Trim('/');
+        var firstSegment = path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return string.Equals(firstSegment, "common", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(firstSegment, "organizations", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(firstSegment, "consumers", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -50,6 +50,20 @@ public sealed class PublicAuthOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_Should_Reject_Undefined_Mode_Enum_Value()
+    {
+        var validator = new PublicAuthOptionsValidator(new TestHostEnvironment(Environments.Production));
+
+        var result = validator.Validate(null, new PublicAuthOptions
+        {
+            Mode = (PublicAuthMode)999
+        });
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("not a valid PublicAuthMode value");
+    }
+
+    [Fact]
     public void Validate_Should_Reject_Conflicting_Disabled_Mode_And_Enabled_True()
     {
         var validator = new PublicAuthOptionsValidator(new TestHostEnvironment(Environments.Development));
@@ -62,6 +76,48 @@ public sealed class PublicAuthOptionsValidatorTests
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Enabled is true");
+    }
+
+    [Fact]
+    public void Validate_In_Production_Should_Reject_Bypass_Switches()
+    {
+        var validator = new PublicAuthOptionsValidator(new TestHostEnvironment(Environments.Production));
+
+        var result = validator.Validate(null, new PublicAuthOptions
+        {
+            Mode = PublicAuthMode.SubscriptionKeyOrOAuth2,
+            RequireActorOnAuthenticatedRoutes = false,
+            AllowSubscriptionKeyQueryParam = true,
+            RequireHttpsMetadata = false,
+            Issuer = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            Audience = "api://edc-public",
+            OidcDiscoveryUrl = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration"
+        });
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("RequireActorOnAuthenticatedRoutes");
+        result.FailureMessage.Should().Contain("AllowSubscriptionKeyQueryParam");
+        result.FailureMessage.Should().Contain("RequireHttpsMetadata");
+    }
+
+    [Theory]
+    [InlineData("https://login.microsoftonline.com/common/v2.0")]
+    [InlineData("https://login.microsoftonline.com/organizations/v2.0")]
+    [InlineData("https://login.microsoftonline.com/consumers/v2.0")]
+    public void Validate_In_Production_Should_Reject_MultiTenant_Entra_Issuer(string multiTenantIssuer)
+    {
+        var validator = new PublicAuthOptionsValidator(new TestHostEnvironment(Environments.Production));
+
+        var result = validator.Validate(null, new PublicAuthOptions
+        {
+            Mode = PublicAuthMode.OAuth2,
+            Issuer = multiTenantIssuer,
+            Audience = "api://edc-public",
+            OidcDiscoveryUrl = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration"
+        });
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("specific tenant");
     }
 
     [Fact]

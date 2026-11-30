@@ -285,6 +285,61 @@ public sealed class AdminAuthMiddlewareTests
         userContext.IsAuthenticated.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("//evil.example/phish")]
+    [InlineData("/\\evil.example/phish")]
+    public async Task InvokeHttpAsync_Page_Get_Unauthenticated_With_Unsafe_ReturnPath_Should_Sanitise_To_Dashboard(string rawPath)
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var middleware = CreateMiddleware();
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = new PathString(rawPath);
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, metadata: metadata);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
+        context.Response.Headers.Location.ToString()
+            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage");
+    }
+
+    [Fact]
+    public async Task InvokeHttpAsync_With_Empty_RoleMapping_Should_Fail_Closed_403()
+    {
+        var metadata = AdminMetadataResolver.ResolveByFunctionName(GetDashboardPage.EndpointName);
+        var middleware = CreateMiddleware(new AdminAuthOptions
+        {
+            Mode = AdminAuthMode.EasyAuth,
+            RoleMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AdminRoleKeys.Operator] = "   "
+            }
+        });
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/manage";
+        context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
+            EncodeEasyAuthPrincipal("unprivileged@education.gov.uk", ["Edc.Admin.Operator"]);
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, metadata: metadata);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+    }
+
     [Fact]
     public async Task InvokeHttpAsync_Page_Post_Unauthenticated_Should_Return_401()
     {

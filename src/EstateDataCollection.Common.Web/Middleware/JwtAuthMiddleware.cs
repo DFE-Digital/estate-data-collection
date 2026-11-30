@@ -15,7 +15,7 @@ namespace EstateDataCollection.Common.Web.Middleware;
 
 /// <summary>
 /// Shared OIDC/JWKS Bearer JWT validation middleware for Azure Functions isolated workers.
-/// Validates signature, <c>iss</c>, <c>aud</c>, lifetime, optional tenant ID (<c>tid</c>),
+/// Validates signature (asymmetric algorithms only), <c>iss</c>, <c>aud</c>, lifetime, optional tenant ID (<c>tid</c>),
 /// and delegated scopes (<c>scp</c>/<c>scope</c>) or app roles (<c>roles</c>/<c>role</c>),
 /// populating <see cref="HttpContext.User"/> without logging or exposing raw tokens.
 /// </summary>
@@ -26,6 +26,19 @@ public sealed class JwtAuthMiddleware(
     IFunctionAuthMetadataResolver? metadataResolver = null
 ) : IFunctionsWorkerMiddleware
 {
+    private static readonly string[] AllowedAsymmetricAlgorithms =
+    [
+        SecurityAlgorithms.RsaSha256,
+        SecurityAlgorithms.RsaSha384,
+        SecurityAlgorithms.RsaSha512,
+        SecurityAlgorithms.RsaSsaPssSha256,
+        SecurityAlgorithms.RsaSsaPssSha384,
+        SecurityAlgorithms.RsaSsaPssSha512,
+        SecurityAlgorithms.EcdsaSha256,
+        SecurityAlgorithms.EcdsaSha384,
+        SecurityAlgorithms.EcdsaSha512
+    ];
+
     private static readonly string[] ScopeClaimTypes =
     [
         "scp",
@@ -173,14 +186,34 @@ public sealed class JwtAuthMiddleware(
             return;
         }
 
-        var validationResult = await ValidateWithRotationRetryAsync(
-            token,
-            opts,
-            validIssuers,
-            validAudiences,
-            configManager,
-            oidcConfig,
-            httpContext.RequestAborted);
+        TokenValidationResult validationResult;
+        try
+        {
+            validationResult = await ValidateWithRotationRetryAsync(
+                token,
+                opts,
+                validIssuers,
+                validAudiences,
+                configManager,
+                oidcConfig,
+                httpContext.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(
+                ex,
+                "Failed to refresh OpenID Connect metadata from {DiscoveryUrl} on {Method} {Path}.",
+                opts.OidcDiscoveryUrl,
+                httpContext.Request.Method,
+                httpContext.Request.Path);
+
+            await WriteAuthProblemAsync(
+                httpContext,
+                StatusCodes.Status503ServiceUnavailable,
+                "Auth.IdentityProviderUnavailable",
+                "Unable to refresh OpenID Connect signing keys to validate the Bearer token.");
+            return;
+        }
 
         if (!validationResult.IsValid || validationResult.ClaimsIdentity is null)
         {
@@ -262,7 +295,7 @@ public sealed class JwtAuthMiddleware(
 
     private static bool ShouldRetryForKeyRotation(Exception? exception)
     {
-        return exception is SecurityTokenSignatureKeyNotFoundException or SecurityTokenInvalidSignatureException;
+        return exception is SecurityTokenSignatureKeyNotFoundException;
     }
 
     private static TokenValidationParameters BuildTokenValidationParameters(
@@ -283,6 +316,7 @@ public sealed class JwtAuthMiddleware(
             ValidAudiences = validAudiences,
             ValidateIssuerSigningKey = true,
             IssuerSigningKeys = oidcConfig.SigningKeys,
+            ValidAlgorithms = AllowedAsymmetricAlgorithms,
             NameClaimType = "name",
             RoleClaimType = "roles"
         };

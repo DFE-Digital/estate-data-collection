@@ -19,6 +19,8 @@ namespace EstateDataCollection.Tests.Integration.Auth;
 
 public sealed class AuthOptionsStartupValidationIntegrationTests
 {
+    private const string ValidTenantId = "9c7d9dd3-840c-4b3f-818e-552865082e16";
+
     private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = environmentName;
@@ -112,9 +114,9 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
             new Dictionary<string, string?>
             {
                 ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
-                ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+                ["Security:PublicAuth:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
                 ["Security:PublicAuth:Audience"] = "api://edc-public",
-                ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
+                ["Security:PublicAuth:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration",
                 ["OpenApi:Docs:EnableScalarUi"] = "false"
             });
 
@@ -148,7 +150,10 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
             {
                 ["WEBSITE_AUTH_ENABLED"] = "True",
                 ["Security:AdminAuth:Mode"] = nameof(AdminAuthMode.EasyAuth),
-                ["Security:AdminAuth:AllowedTenantIds:0"] = "9c7d9dd3-840c-4b3f-818e-552865082e16"
+                ["Security:AdminAuth:AllowedTenantIds:0"] = ValidTenantId,
+                ["Security:AdminAuth:AutomationJwt:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
+                ["Security:AdminAuth:AutomationJwt:Audience"] = "api://edc-admin",
+                ["Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration"
             });
 
         provider.GetRequiredService<IStartupValidator>().Validate();
@@ -156,6 +161,8 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
         var auth = provider.GetRequiredService<IOptions<AdminAuthOptions>>().Value;
 
         auth.Mode.Should().Be(AdminAuthMode.EasyAuth);
-        auth.AllowedTenantIds.Should().Contain("9c7d9dd3-840c-4b3f-818e-552865082e16");
+        auth.AllowedTenantIds.Should().Contain(ValidTenantId);
+        auth.AutomationJwt.Should().NotBeNull();
+        auth.AutomationJwt!.Audience.Should().Be("api://edc-admin");
     }
 }

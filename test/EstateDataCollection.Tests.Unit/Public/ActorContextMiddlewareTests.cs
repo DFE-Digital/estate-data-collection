@@ -204,6 +204,37 @@ public sealed class ActorContextMiddlewareTests
         actorContext.Metadata["oauthClientId"].Should().Be("client-app-9988");
     }
 
+    [Theory]
+    [InlineData(PublicAuthMode.GatewaySubscriptionKey)]
+    [InlineData(PublicAuthMode.SubscriptionKeyOrOAuth2)]
+    public async Task InvokeHttpAsync_With_Spoofed_ClientId_Header_Alone_Should_Not_Authenticate(PublicAuthMode mode)
+    {
+        var middleware = CreateMiddleware(new PublicAuthOptions
+        {
+            Mode = mode,
+            ActorNameMap = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["spoofed-client-id"] = "Victim Org"
+            }
+        });
+        var actorContext = new ActorContext();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/schemas";
+        context.Request.Headers["X-FaUAPI-Client-Id"] = "spoofed-client-id";
+        context.Response.Body = new MemoryStream();
+
+        var nextCalled = false;
+        await middleware.InvokeHttpAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, actorContext);
+
+        nextCalled.Should().BeFalse();
+        context.Response.StatusCode.Should().Be(StatusCodes.Status401Unauthorized);
+        actorContext.IsAuthenticated.Should().BeFalse();
+    }
+
     [Fact]
     public async Task InvokeHttpAsync_When_OAuth2Only_Mode_Should_Ignore_Subscription_Headers_And_Reject_401()
     {
