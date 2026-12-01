@@ -56,10 +56,10 @@ public sealed class AuthPipelineIntegrationTests
 
         if (mode.HasValue)
         {
-            values["Security:PublicAuth:Mode"] = mode.Value.ToString();
-            values["Security:PublicAuth:Issuer"] = idp.Issuer;
-            values["Security:PublicAuth:Audience"] = PublicAudience;
-            values["Security:PublicAuth:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
+            values["Security:Auth:Mode"] = mode.Value.ToString();
+            values["Security:Auth:Issuer"] = idp.Issuer;
+            values["Security:Auth:Audience"] = PublicAudience;
+            values["Security:Auth:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
         }
 
         if (extraConfig is not null)
@@ -140,8 +140,8 @@ public sealed class AuthPipelineIntegrationTests
             PublicAuthMode.SubscriptionKeyOrOAuth2,
             new Dictionary<string, string?>
             {
-                ["Security:PublicAuth:RequiredRoles:0"] = "Edc.Public.Consume",
-                ["Security:PublicAuth:ActorNameMap:oauth-app-01"] = "Surveyor Portal (OAuth Mapped)"
+                ["Security:Auth:RequiredRoles:0"] = "Edc.Public.Consume",
+                ["Security:Auth:ActorNameMap:oauth-app-01"] = "Surveyor Portal (OAuth Mapped)"
             });
 
         var token = idp.IssueToken(
@@ -317,7 +317,7 @@ public sealed class AuthPipelineIntegrationTests
             PublicAuthMode.SubscriptionKeyOrOAuth2,
             new Dictionary<string, string?>
             {
-                ["Security:PublicAuth:ActorNameMap:oauth-about-client"] = "Diagnostics Surveyor App"
+                ["Security:Auth:ActorNameMap:oauth-about-client"] = "Diagnostics Surveyor App"
             });
 
         // 1. Anonymous request -> actor fields are null and omitted from JSON

@@ -96,7 +96,7 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
 
         var isValid = validator.TryValidate(auth, out var failures);
         isValid.Should().BeFalse();
-        failures.Should().Contain(f => f.Contains("Security:PublicAuth:Mode cannot be Disabled", StringComparison.Ordinal));
+        failures.Should().Contain(f => f.Contains("Security:Auth:Mode cannot be Disabled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
             Environments.Production,
             new Dictionary<string, string?>
             {
-                ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.GatewaySubscriptionKey),
+                ["Security:Auth:Mode"] = nameof(PublicAuthMode.GatewaySubscriptionKey),
                 ["OpenApi:Docs:EnableScalarUi"] = "true"
             });
 
@@ -125,10 +125,10 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
             Environments.Production,
             new Dictionary<string, string?>
             {
-                ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
-                ["Security:PublicAuth:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
-                ["Security:PublicAuth:Audience"] = "api://edc-public",
-                ["Security:PublicAuth:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration",
+                ["Security:Auth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
+                ["Security:Auth:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
+                ["Security:Auth:Audience"] = "api://edc-public",
+                ["Security:Auth:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration",
                 ["OpenApi:Docs:EnableScalarUi"] = "false"
             });
 
@@ -163,7 +163,7 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
 
         var isValid = validator.TryValidate(auth, out var failures);
         isValid.Should().BeFalse();
-        failures.Should().Contain(f => f.Contains("Security:AdminAuth:Mode cannot be Disabled", StringComparison.Ordinal));
+        failures.Should().Contain(f => f.Contains("Security:Auth:Mode cannot be Disabled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -175,11 +175,11 @@ public sealed class AuthOptionsStartupValidationIntegrationTests
             new Dictionary<string, string?>
             {
                 ["WEBSITE_AUTH_ENABLED"] = "True",
-                ["Security:AdminAuth:Mode"] = nameof(AdminAuthMode.EasyAuth),
-                ["Security:AdminAuth:AllowedTenantIds:0"] = ValidTenantId,
-                ["Security:AdminAuth:AutomationJwt:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
-                ["Security:AdminAuth:AutomationJwt:Audience"] = "api://edc-admin",
-                ["Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration"
+                ["Security:Auth:Mode"] = nameof(AdminAuthMode.EasyAuth),
+                ["Security:Auth:AllowedTenantIds:0"] = ValidTenantId,
+                ["Security:Auth:AutomationJwt:Issuer"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0",
+                ["Security:Auth:AutomationJwt:Audience"] = "api://edc-admin",
+                ["Security:Auth:AutomationJwt:OidcDiscoveryUrl"] = $"https://login.microsoftonline.com/{ValidTenantId}/v2.0/.well-known/openid-configuration"
             });
 
         provider.GetRequiredService<IStartupValidator>().Validate();

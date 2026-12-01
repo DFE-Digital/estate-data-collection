@@ -59,11 +59,11 @@ public sealed class AdminAuthPipelineIntegrationTests
         if (includeAuthConfig)
         {
             values["WEBSITE_AUTH_ENABLED"] = "True";
-            values["Security:AdminAuth:Mode"] = nameof(AdminAuthMode.EasyAuth);
-            values["Security:AdminAuth:AllowedTenantIds:0"] = AllowedTenantId;
-            values["Security:AdminAuth:AutomationJwt:Issuer"] = idp.Issuer;
-            values["Security:AdminAuth:AutomationJwt:Audience"] = AdminAudience;
-            values["Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
+            values["Security:Auth:Mode"] = nameof(AdminAuthMode.EasyAuth);
+            values["Security:Auth:AllowedTenantIds:0"] = AllowedTenantId;
+            values["Security:Auth:AutomationJwt:Issuer"] = idp.Issuer;
+            values["Security:Auth:AutomationJwt:Audience"] = AdminAudience;
+            values["Security:Auth:AutomationJwt:OidcDiscoveryUrl"] = idp.DiscoveryUrl;
         }
 
         if (extraConfig is not null)
@@ -295,7 +295,7 @@ public sealed class AdminAuthPipelineIntegrationTests
             idp,
             new Dictionary<string, string?>
             {
-                [$"Security:AdminAuth:RoleMappings:{AdminRoleKeys.Automation}"] = automationGroupGuid
+                [$"Security:Auth:RoleMappings:{AdminRoleKeys.Automation}"] = automationGroupGuid
             });
 
         var token = idp.IssueToken(

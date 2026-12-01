@@ -18,17 +18,17 @@
     "Blob:Submission:SessionBlobNameFormat": "{submissionId}/session.json",
     "Blob:Submission:PayloadBlobNameFormat": "{submissionId}/draft.json",
     "Blob:Submission:ProcessedBlobNameFormat": "urn={urn}/schema={schemaName}/v={schemaVersion}/{submissionId}.json",
-    "Security:AdminAuth:Mode": "Disabled",
-    "Security:AdminAuth:AllowedTenantIds:0": "",
-    "Security:AdminAuth:AllowSyntheticEasyAuthHeaders": "false",
-    "Security:AdminAuth:EnforceUiSameOriginCsrf": "true",
-    "Security:AdminAuth:AutomationJwt:Issuer": "",
-    "Security:AdminAuth:AutomationJwt:Audience": "",
-    "Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl": "",
-    "Security:AdminAuth:RoleMappings:Operator": "Edc.Admin.Operator",
-    "Security:AdminAuth:RoleMappings:Automation": "Edc.Admin.Automation",
-    "Security:AdminAuth:LoginPath": "/.auth/login/aad",
-    "Security:AdminAuth:LogoutPath": "/.auth/logout"
+    "Security:Auth:Mode": "Disabled",
+    "Security:Auth:AllowedTenantIds:0": "",
+    "Security:Auth:AllowSyntheticEasyAuthHeaders": "false",
+    "Security:Auth:EnforceUiSameOriginCsrf": "true",
+    "Security:Auth:AutomationJwt:Issuer": "",
+    "Security:Auth:AutomationJwt:Audience": "",
+    "Security:Auth:AutomationJwt:OidcDiscoveryUrl": "",
+    "Security:Auth:RoleMappings:Operator": "Edc.Admin.Operator",
+    "Security:Auth:RoleMappings:Automation": "Edc.Admin.Automation",
+    "Security:Auth:LoginPath": "/.auth/login/aad",
+    "Security:Auth:LogoutPath": "/.auth/logout"
   },
   "Host": {
     "LocalHttpPort": 7072

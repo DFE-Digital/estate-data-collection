@@ -228,11 +228,11 @@ public sealed class PublicOpenApiGenerationTests
     {
         using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
         {
-            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.OAuth2),
-            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
-            ["Security:PublicAuth:Audience"] = "api://edc-public",
-            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
-            ["Security:PublicAuth:RequiredScopes:0"] = "edc.submit"
+            ["Security:Auth:Mode"] = nameof(PublicAuthMode.OAuth2),
+            ["Security:Auth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:Auth:Audience"] = "api://edc-public",
+            ["Security:Auth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
+            ["Security:Auth:RequiredScopes:0"] = "edc.submit"
         });
         using var scope = provider.CreateScope();
 
@@ -261,10 +261,10 @@ public sealed class PublicOpenApiGenerationTests
     {
         using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
         {
-            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
-            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
-            ["Security:PublicAuth:Audience"] = "api://edc-public",
-            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
+            ["Security:Auth:Mode"] = nameof(PublicAuthMode.SubscriptionKeyOrOAuth2),
+            ["Security:Auth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:Auth:Audience"] = "api://edc-public",
+            ["Security:Auth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration",
             ["OpenApi:Docs:FaUApiOAuthTokenUrl"] = "https://login.education.gov.uk/oauth2/v2.0/token"
         });
         using var scope = provider.CreateScope();
@@ -292,10 +292,10 @@ public sealed class PublicOpenApiGenerationTests
     {
         using var provider = BuildPublicServiceProvider(new Dictionary<string, string?>
         {
-            ["Security:PublicAuth:Mode"] = nameof(PublicAuthMode.OAuth2AndSubscriptionKey),
-            ["Security:PublicAuth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
-            ["Security:PublicAuth:Audience"] = "api://edc-public",
-            ["Security:PublicAuth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration"
+            ["Security:Auth:Mode"] = nameof(PublicAuthMode.OAuth2AndSubscriptionKey),
+            ["Security:Auth:Issuer"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0",
+            ["Security:Auth:Audience"] = "api://edc-public",
+            ["Security:Auth:OidcDiscoveryUrl"] = "https://login.microsoftonline.com/9c7d9dd3-840c-4b3f-818e-552865082e16/v2.0/.well-known/openid-configuration"
         });
         using var scope = provider.CreateScope();
 
