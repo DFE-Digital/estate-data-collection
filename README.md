@@ -148,7 +148,7 @@ cp src/EstateDataCollection.AzureFunctions.Public/local.settings.example.json sr
 cp src/EstateDataCollection.AzureFunctions.Admin/local.settings.example.json src/EstateDataCollection.AzureFunctions.Admin/local.settings.json
 ```
 
-Both example files set `"AZURE_FUNCTIONS_ENVIRONMENT": "Development"`, which allows `Security:Auth:Mode = "Disabled"` and `Security:Auth:Mode = "Disabled"` locally and enables the interactive Scalar UI at `http://localhost:7071/api/scalar/`.
+Both example files set `"AZURE_FUNCTIONS_ENVIRONMENT": "Development"`, which allows `Security:PublicAuth:Mode = "Disabled"` and `Security:AdminAuth:Mode = "Disabled"` locally and enables the interactive Scalar UI at `http://localhost:7071/api/scalar/`.
 
 ### 4. Running Locally
 
@@ -272,25 +272,25 @@ Default values in code are shown below so you only need to seed overrides or env
 
 | Key | Initial / Default Value | Non-Dev/Testing Constraints & Notes |
 | :--- | :--- | :--- |
-| `Security:Auth:Mode` | `Disabled` | Allowed values: `Disabled` *(Dev/Testing only)*, `GatewaySubscriptionKey`, `OAuth2`, `SubscriptionKeyOrOAuth2` *(recommended Prod transition mode; OAuth prioritised over subscription key)*, `OAuth2AndSubscriptionKey`. *(Legacy boolean `Enabled` is still accepted for backwards compatibility, but `Mode=Disabled` with `Enabled=true` is rejected.)* |
-| `Security:Auth:RequireActorOnAuthenticatedRoutes` | `true` | Must remain `true` in non-Dev/Testing environments; rejects unidentifiable callers with HTTP `401` |
-| `Security:Auth:TrustGatewayIdentityHeaders` | *(auto)* | Defaults to `true` unless `Mode = OAuth2`. Cannot be `true` when `Mode = OAuth2` |
-| `Security:Auth:AllowSubscriptionKeyQueryParam` | *(auto)* | Defaults to `true` in `Development`/`Testing`, `false` elsewhere. Cannot be `true` outside `Development`/`Testing` |
-| `Security:Auth:Issuer` | — | **Required** when OAuth 2.0 is active (`OAuth2`, `SubscriptionKeyOrOAuth2`, `OAuth2AndSubscriptionKey`). Must reference a specific tenant in hosted environments (`/common`, `/organizations`, `/consumers` are rejected) |
-| `Security:Auth:ValidIssuers:0`… | `[]` | Optional additional valid OAuth 2.0 `iss` values |
-| `Security:Auth:Audience` | — | **Required** (or `ValidAudiences`) when OAuth 2.0 is active (e.g. `api://<client-id>`) |
-| `Security:Auth:ValidAudiences:0`… | `[]` | Optional additional valid OAuth 2.0 `aud` values |
-| `Security:Auth:OidcDiscoveryUrl` | — | **Required** when OAuth 2.0 is active; must be an HTTPS absolute URI in hosted environments (e.g. `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`) |
-| `Security:Auth:RequiredScopes:0`… | `[]` | Optional delegated scopes (`scp`/`scope`) required on Bearer tokens; leave empty for pure M2M `client_credentials` tokens that omit `scp` |
-| `Security:Auth:RequiredRoles:0`… | `[]` | Optional app roles (`roles`/`role`) required on M2M Bearer tokens (e.g. `Edc.Public.Consume`) |
-| `Security:Auth:ClockSkewSeconds` | `60` | Integer between `0` and `600` |
-| `Security:Auth:RequireHttpsMetadata` | `true` | Must remain `true` in non-Dev/Testing environments |
-| `Security:Auth:SubscriptionKeyHeader` | `Ocp-Apim-Subscription-Key` | Primary HTTP header carrying the FaUAPI / APIM subscription key |
-| `Security:Auth:SubscriptionKeyQueryParam` | `subscription-key` | Query parameter name used only when `AllowSubscriptionKeyQueryParam` is allowed |
-| `Security:Auth:SubscriptionIdHeader` | `X-FaUAPI-Subscription-Id` | APIM-forwarded subscription ID header |
-| `Security:Auth:SubscriptionNameHeader` | `X-FaUAPI-Subscription-Name` | APIM-forwarded subscription/surveyor display name header |
-| `Security:Auth:ClientIdHeader` | `X-FaUAPI-Client-Id` | APIM-forwarded OAuth client/consumer ID header |
-| `Security:Auth:ActorNameMap:<id-or-fingerprint>` | `{}` | Optional map from OAuth client ID, APIM subscription ID, or key fingerprint (`fauapi-key:<12hex>`) to a friendly display name *(legacy alias `SubscriptionKeySurveyorMap` is also read)* |
+| `Security:PublicAuth:Mode` | `Disabled` | Allowed values: `Disabled` *(Dev/Testing only)*, `GatewaySubscriptionKey`, `OAuth2`, `SubscriptionKeyOrOAuth2` *(recommended Prod transition mode; OAuth prioritised over subscription key)*, `OAuth2AndSubscriptionKey`. *(Legacy boolean `Enabled` is still accepted for backwards compatibility, but `Mode=Disabled` with `Enabled=true` is rejected.)* |
+| `Security:PublicAuth:RequireActorOnAuthenticatedRoutes` | `true` | Must remain `true` in non-Dev/Testing environments; rejects unidentifiable callers with HTTP `401` |
+| `Security:PublicAuth:TrustGatewayIdentityHeaders` | *(auto)* | Defaults to `true` unless `Mode = OAuth2`. Cannot be `true` when `Mode = OAuth2` |
+| `Security:PublicAuth:AllowSubscriptionKeyQueryParam` | *(auto)* | Defaults to `true` in `Development`/`Testing`, `false` elsewhere. Cannot be `true` outside `Development`/`Testing` |
+| `Security:PublicAuth:Issuer` | — | **Required** when OAuth 2.0 is active (`OAuth2`, `SubscriptionKeyOrOAuth2`, `OAuth2AndSubscriptionKey`). Must reference a specific tenant in hosted environments (`/common`, `/organizations`, `/consumers` are rejected) |
+| `Security:PublicAuth:ValidIssuers:0`… | `[]` | Optional additional valid OAuth 2.0 `iss` values |
+| `Security:PublicAuth:Audience` | — | **Required** (or `ValidAudiences`) when OAuth 2.0 is active (e.g. `api://<client-id>`) |
+| `Security:PublicAuth:ValidAudiences:0`… | `[]` | Optional additional valid OAuth 2.0 `aud` values |
+| `Security:PublicAuth:OidcDiscoveryUrl` | — | **Required** when OAuth 2.0 is active; must be an HTTPS absolute URI in hosted environments (e.g. `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`) |
+| `Security:PublicAuth:RequiredScopes:0`… | `[]` | Optional delegated scopes (`scp`/`scope`) required on Bearer tokens; leave empty for pure M2M `client_credentials` tokens that omit `scp` |
+| `Security:PublicAuth:RequiredRoles:0`… | `[]` | Optional app roles (`roles`/`role`) required on M2M Bearer tokens (e.g. `Edc.Public.Consume`) |
+| `Security:PublicAuth:ClockSkewSeconds` | `60` | Integer between `0` and `600` |
+| `Security:PublicAuth:RequireHttpsMetadata` | `true` | Must remain `true` in non-Dev/Testing environments |
+| `Security:PublicAuth:SubscriptionKeyHeader` | `Ocp-Apim-Subscription-Key` | Primary HTTP header carrying the FaUAPI / APIM subscription key |
+| `Security:PublicAuth:SubscriptionKeyQueryParam` | `subscription-key` | Query parameter name used only when `AllowSubscriptionKeyQueryParam` is allowed |
+| `Security:PublicAuth:SubscriptionIdHeader` | `X-FaUAPI-Subscription-Id` | APIM-forwarded subscription ID header |
+| `Security:PublicAuth:SubscriptionNameHeader` | `X-FaUAPI-Subscription-Name` | APIM-forwarded subscription/surveyor display name header |
+| `Security:PublicAuth:ClientIdHeader` | `X-FaUAPI-Client-Id` | APIM-forwarded OAuth client/consumer ID header |
+| `Security:PublicAuth:ActorNameMap:<id-or-fingerprint>` | `{}` | Optional map from OAuth client ID, APIM subscription ID, or key fingerprint (`fauapi-key:<12hex>`) to a friendly display name *(legacy alias `SubscriptionKeySurveyorMap` is also read)* |
 
 #### Public OpenAPI & Scalar Documentation (`OpenApi:Docs` — [`OpenApiDocsOptions`](src/EstateDataCollection.AzureFunctions.Public/Options/OpenApiDocsOptions.cs), Public host only)
 
@@ -312,24 +312,24 @@ Default values in code are shown below so you only need to seed overrides or env
 
 | Key | Initial / Default Value | Non-Dev/Testing Constraints & Notes |
 | :--- | :--- | :--- |
-| `Security:Auth:Mode` | `Disabled` | Allowed values: `Disabled` *(Dev/Testing only)* or `EasyAuth` *(required in hosted environments)*. *(Legacy boolean `Enabled` is retained for backwards compatibility, but `Mode=Disabled` with `Enabled=true` is rejected.)* |
-| `Security:Auth:AllowedTenantIds:0`… | `[]` | **Required** in non-Dev/Testing environments: at least one Microsoft Entra ID tenant GUID (`tid` claim) |
-| `Security:Auth:RequirePlatformEasyAuthEnvVar` | `true` | Must remain `true` in non-Dev/Testing environments (requires `WEBSITE_AUTH_ENABLED=True` on the Function App) |
-| `Security:Auth:AllowSyntheticEasyAuthHeaders` | `false` | Dev/Testing-only escape hatch for synthetic `X-MS-CLIENT-PRINCIPAL` headers; **forbidden (`false` required)** in non-Dev/Testing environments |
-| `Security:Auth:EnforceUiSameOriginCsrf` | `true` | Must remain `true` in non-Dev/Testing environments; enforces `Origin`/`Referer`/`Sec-Fetch-Site` on state-changing `/manage/*` requests |
-| `Security:Auth:RoleMappings:Operator` | `Edc.Admin.Operator` | **Required non-empty** in non-Dev/Testing environments; comma/semicolon-separated Entra App Role names and/or Security Group GUIDs. Fails closed if blank |
-| `Security:Auth:RoleMappings:Automation` | `Edc.Admin.Automation` | **Required non-empty** in non-Dev/Testing environments; comma/semicolon-separated Entra App Role names and/or Security Group GUIDs for `/api/*` |
-| `Security:Auth:LoginPath` | `/.auth/login/aad` | App Service Easy Auth login callback path for browser redirects |
-| `Security:Auth:LogoutPath` | `/.auth/logout` | App Service Easy Auth logout entry point (redirects to `/manage/signed-out`) |
-| `Security:Auth:AutomationJwt:Issuer` | — | **Required** (or `ValidIssuers`) in non-Dev/Testing environments for `/api/*` Bearer JWT validation; must reference a specific tenant |
-| `Security:Auth:AutomationJwt:ValidIssuers:0`… | `[]` | Optional additional valid `iss` values for `/api/*` tokens |
-| `Security:Auth:AutomationJwt:Audience` | — | **Required** (or `ValidAudiences`) in non-Dev/Testing environments for `/api/*` Bearer JWT validation |
-| `Security:Auth:AutomationJwt:ValidAudiences:0`… | `[]` | Optional additional valid `aud` values for `/api/*` tokens |
-| `Security:Auth:AutomationJwt:OidcDiscoveryUrl` | — | **Required** in non-Dev/Testing environments; must be an HTTPS absolute URI (e.g. `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`) |
-| `Security:Auth:AutomationJwt:RequiredScopes:0`… | `[]` | Optional global scopes required on Admin `/api/*` Bearer tokens |
-| `Security:Auth:AutomationJwt:RequiredRoles:0`… | `[]` | Optional global roles required on Admin `/api/*` Bearer tokens (in addition to `RoleMappings:Automation`) |
-| `Security:Auth:AutomationJwt:ClockSkewSeconds` | `60` | Integer between `0` and `600` |
-| `Security:Auth:AutomationJwt:RequireHttpsMetadata` | `true` | Must remain `true` in non-Dev/Testing environments |
+| `Security:AdminAuth:Mode` | `Disabled` | Allowed values: `Disabled` *(Dev/Testing only)* or `EasyAuth` *(required in hosted environments)*. *(Legacy boolean `Enabled` is retained for backwards compatibility, but `Mode=Disabled` with `Enabled=true` is rejected.)* |
+| `Security:AdminAuth:AllowedTenantIds:0`… | `[]` | **Required** in non-Dev/Testing environments: at least one Microsoft Entra ID tenant GUID (`tid` claim) |
+| `Security:AdminAuth:RequirePlatformEasyAuthEnvVar` | `true` | Must remain `true` in non-Dev/Testing environments (requires `WEBSITE_AUTH_ENABLED=True` on the Function App) |
+| `Security:AdminAuth:AllowSyntheticEasyAuthHeaders` | `false` | Dev/Testing-only escape hatch for synthetic `X-MS-CLIENT-PRINCIPAL` headers; **forbidden (`false` required)** in non-Dev/Testing environments |
+| `Security:AdminAuth:EnforceUiSameOriginCsrf` | `true` | Must remain `true` in non-Dev/Testing environments; enforces `Origin`/`Referer`/`Sec-Fetch-Site` on state-changing `/manage/*` requests |
+| `Security:AdminAuth:RoleMappings:Operator` | `Edc.Admin.Operator` | **Required non-empty** in non-Dev/Testing environments; comma/semicolon-separated Entra App Role names and/or Security Group GUIDs. Fails closed if blank |
+| `Security:AdminAuth:RoleMappings:Automation` | `Edc.Admin.Automation` | **Required non-empty** in non-Dev/Testing environments; comma/semicolon-separated Entra App Role names and/or Security Group GUIDs for `/api/*` |
+| `Security:AdminAuth:LoginPath` | `/.auth/login/aad` | App Service Easy Auth login callback path for browser redirects |
+| `Security:AdminAuth:LogoutPath` | `/.auth/logout` | App Service Easy Auth logout entry point (redirects to `/manage/signed-out`) |
+| `Security:AdminAuth:AutomationJwt:Issuer` | — | **Required** (or `ValidIssuers`) in non-Dev/Testing environments for `/api/*` Bearer JWT validation; must reference a specific tenant |
+| `Security:AdminAuth:AutomationJwt:ValidIssuers:0`… | `[]` | Optional additional valid `iss` values for `/api/*` tokens |
+| `Security:AdminAuth:AutomationJwt:Audience` | — | **Required** (or `ValidAudiences`) in non-Dev/Testing environments for `/api/*` Bearer JWT validation |
+| `Security:AdminAuth:AutomationJwt:ValidAudiences:0`… | `[]` | Optional additional valid `aud` values for `/api/*` tokens |
+| `Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl` | — | **Required** in non-Dev/Testing environments; must be an HTTPS absolute URI (e.g. `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`) |
+| `Security:AdminAuth:AutomationJwt:RequiredScopes:0`… | `[]` | Optional global scopes required on Admin `/api/*` Bearer tokens |
+| `Security:AdminAuth:AutomationJwt:RequiredRoles:0`… | `[]` | Optional global roles required on Admin `/api/*` Bearer tokens (in addition to `RoleMappings:Automation`) |
+| `Security:AdminAuth:AutomationJwt:ClockSkewSeconds` | `60` | Integer between `0` and `600` |
+| `Security:AdminAuth:AutomationJwt:RequireHttpsMetadata` | `true` | Must remain `true` in non-Dev/Testing environments |
 
 ### 3. Initial JSON Import Template
 
@@ -406,7 +406,10 @@ To seed a new Azure App Configuration store in one step (e.g. via **Configuratio
       "RequirePlatformEasyAuthEnvVar": true,
       "AllowSyntheticEasyAuthHeaders": false,
       "EnforceUiSameOriginCsrf": true,
-      "RoleMappings": { /* ... */ },
+      "RoleMappings": {
+        "Operator": "Edc.Admin.Operator",
+        "Automation": "Edc.Admin.Automation"
+      },
       "LoginPath": "/.auth/login/aad",
       "LogoutPath": "/.auth/logout",
       "AutomationJwt": {

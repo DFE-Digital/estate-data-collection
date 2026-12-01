@@ -39,12 +39,12 @@ public sealed class AdminAuthOptionsValidator(
 
         if (!Enum.IsDefined(options.Mode))
         {
-            errors.Add($"Security:Auth:Mode '{options.Mode}' is not a valid AdminAuthMode value.");
+            errors.Add($"Security:AdminAuth:Mode '{options.Mode}' is not a valid AdminAuthMode value.");
         }
 
         if (options.HasConflictingLegacyToggle)
         {
-            errors.Add("Security:Auth:Mode cannot be Disabled while Enabled is true.");
+            errors.Add("Security:AdminAuth:Mode cannot be Disabled while Enabled is true.");
         }
 
         if (!isLocal)
@@ -52,31 +52,31 @@ public sealed class AdminAuthOptionsValidator(
             if (options.Mode == AdminAuthMode.Disabled)
             {
                 errors.Add(
-                    $"Security:Auth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'.");
+                    $"Security:AdminAuth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'.");
             }
 
             if (options.AllowSyntheticEasyAuthHeaders)
             {
                 errors.Add(
-                    "Security:Auth:AllowSyntheticEasyAuthHeaders cannot be true in non-Development/Testing environments.");
+                    "Security:AdminAuth:AllowSyntheticEasyAuthHeaders cannot be true in non-Development/Testing environments.");
             }
 
             if (!options.RequirePlatformEasyAuthEnvVar)
             {
                 errors.Add(
-                    "Security:Auth:RequirePlatformEasyAuthEnvVar cannot be false in non-Development/Testing environments.");
+                    "Security:AdminAuth:RequirePlatformEasyAuthEnvVar cannot be false in non-Development/Testing environments.");
             }
 
             if (!options.EnforceUiSameOriginCsrf)
             {
                 errors.Add(
-                    "Security:Auth:EnforceUiSameOriginCsrf cannot be false in non-Development/Testing environments.");
+                    "Security:AdminAuth:EnforceUiSameOriginCsrf cannot be false in non-Development/Testing environments.");
             }
 
             var hasAllowedTenant = options.AllowedTenantIds.Any(t => !string.IsNullOrWhiteSpace(t));
             if (!hasAllowedTenant)
             {
-                errors.Add("Security:Auth:AllowedTenantIds must specify at least one Microsoft Entra ID tenant ID.");
+                errors.Add("Security:AdminAuth:AllowedTenantIds must specify at least one Microsoft Entra ID tenant ID.");
             }
 
             ValidateRoleMapping(options, AdminRoleKeys.Operator, errors);
@@ -110,7 +110,7 @@ public sealed class AdminAuthOptionsValidator(
         if (acceptedRoles.Count == 0)
         {
             errors.Add(
-                $"Security:Auth:RoleMappings:{roleKey} must map to at least one Entra ID App Role or Security Group GUID.");
+                $"Security:AdminAuth:RoleMappings:{roleKey} must map to at least one Entra ID App Role or Security Group GUID.");
         }
     }
 
@@ -121,18 +121,18 @@ public sealed class AdminAuthOptionsValidator(
     {
         if (jwt is null)
         {
-            errors.Add("Security:Auth:AutomationJwt must be configured in non-Development/Testing environments for /api/* Bearer JWT validation.");
+            errors.Add("Security:AdminAuth:AutomationJwt must be configured in non-Development/Testing environments for /api/* Bearer JWT validation.");
             return;
         }
 
         if (jwt.ClockSkewSeconds is < 0 or > 600)
         {
-            errors.Add("Security:Auth:AutomationJwt:ClockSkewSeconds must be between 0 and 600.");
+            errors.Add("Security:AdminAuth:AutomationJwt:ClockSkewSeconds must be between 0 and 600.");
         }
 
         if (!isLocal && !jwt.RequireHttpsMetadata)
         {
-            errors.Add("Security:Auth:AutomationJwt:RequireHttpsMetadata cannot be false in non-Development/Testing environments.");
+            errors.Add("Security:AdminAuth:AutomationJwt:RequireHttpsMetadata cannot be false in non-Development/Testing environments.");
         }
 
         var issuers = new List<string>();
@@ -145,33 +145,33 @@ public sealed class AdminAuthOptionsValidator(
 
         if (issuers.Count == 0)
         {
-            errors.Add("Security:Auth:AutomationJwt:Issuer (or ValidIssuers) is required.");
+            errors.Add("Security:AdminAuth:AutomationJwt:Issuer (or ValidIssuers) is required.");
         }
         else if (!isLocal && issuers.Any(IsMultiTenantEntraIssuer))
         {
-            errors.Add("Security:Auth:AutomationJwt:Issuer must reference a specific tenant rather than '/common', '/organizations', or '/consumers'.");
+            errors.Add("Security:AdminAuth:AutomationJwt:Issuer must reference a specific tenant rather than '/common', '/organizations', or '/consumers'.");
         }
 
         var hasAudience = !string.IsNullOrWhiteSpace(jwt.Audience) ||
                           jwt.ValidAudiences.Any(a => !string.IsNullOrWhiteSpace(a));
         if (!hasAudience)
         {
-            errors.Add("Security:Auth:AutomationJwt:Audience (or ValidAudiences) is required.");
+            errors.Add("Security:AdminAuth:AutomationJwt:Audience (or ValidAudiences) is required.");
         }
 
         if (string.IsNullOrWhiteSpace(jwt.OidcDiscoveryUrl))
         {
-            errors.Add("Security:Auth:AutomationJwt:OidcDiscoveryUrl is required.");
+            errors.Add("Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl is required.");
         }
         else if (!Uri.TryCreate(jwt.OidcDiscoveryUrl.Trim(), UriKind.Absolute, out var discoveryUri) ||
                  (discoveryUri.Scheme != Uri.UriSchemeHttps && discoveryUri.Scheme != Uri.UriSchemeHttp))
         {
-            errors.Add("Security:Auth:AutomationJwt:OidcDiscoveryUrl must be a valid HTTP/HTTPS absolute URI.");
+            errors.Add("Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl must be a valid HTTP/HTTPS absolute URI.");
         }
         else if ((!isLocal || jwt.RequireHttpsMetadata) &&
                  !string.Equals(discoveryUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
         {
-            errors.Add("Security:Auth:AutomationJwt:OidcDiscoveryUrl must use HTTPS.");
+            errors.Add("Security:AdminAuth:AutomationJwt:OidcDiscoveryUrl must use HTTPS.");
         }
     }
 

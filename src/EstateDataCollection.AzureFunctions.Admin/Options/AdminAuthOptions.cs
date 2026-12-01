@@ -35,7 +35,7 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     private AdminAuthMode? _mode;
     private bool? _enabled;
 
-    public static string SectionName => "Security:Auth";
+    public static string SectionName => "Security:AdminAuth";
 
     /// <summary>
     /// Keep the Function App host deployable and trigger-syncable even when auth settings are not yet provisioned;
