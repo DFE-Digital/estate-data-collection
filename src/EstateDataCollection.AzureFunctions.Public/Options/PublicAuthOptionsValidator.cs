@@ -36,17 +36,17 @@ public sealed class PublicAuthOptionsValidator(
 
         if (!Enum.IsDefined(options.Mode))
         {
-            errors.Add($"Security:PublicAuth:Mode '{options.Mode}' is not a valid PublicAuthMode value.");
+            errors.Add($"Security:Auth:Mode '{options.Mode}' is not a valid PublicAuthMode value.");
         }
 
         if (options.HasConflictingLegacyToggle)
         {
-            errors.Add("Security:PublicAuth:Mode cannot be Disabled while Enabled is true.");
+            errors.Add("Security:Auth:Mode cannot be Disabled while Enabled is true.");
         }
 
         if (options.ClockSkewSeconds is < 0 or > 600)
         {
-            errors.Add("Security:PublicAuth:ClockSkewSeconds must be between 0 and 600.");
+            errors.Add("Security:Auth:ClockSkewSeconds must be between 0 and 600.");
         }
 
         if (!isLocal)
@@ -54,24 +54,24 @@ public sealed class PublicAuthOptionsValidator(
             if (options.Mode == PublicAuthMode.Disabled)
             {
                 errors.Add(
-                    $"Security:PublicAuth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'. " +
+                    $"Security:Auth:Mode cannot be Disabled in environment '{hostEnvironment?.EnvironmentName ?? "Unknown"}'. " +
                     "Configure SubscriptionKeyOrOAuth2, GatewaySubscriptionKey, OAuth2, or OAuth2AndSubscriptionKey.");
             }
 
             if (!options.RequireActorOnAuthenticatedRoutes)
             {
-                errors.Add("Security:PublicAuth:RequireActorOnAuthenticatedRoutes cannot be false in non-Development/Testing environments.");
+                errors.Add("Security:Auth:RequireActorOnAuthenticatedRoutes cannot be false in non-Development/Testing environments.");
             }
 
             if (options.AllowSubscriptionKeyQueryParam == true)
             {
-                errors.Add("Security:PublicAuth:AllowSubscriptionKeyQueryParam cannot be true in non-Development/Testing environments.");
+                errors.Add("Security:Auth:AllowSubscriptionKeyQueryParam cannot be true in non-Development/Testing environments.");
             }
         }
 
         if (options.Mode == PublicAuthMode.OAuth2 && options.TrustGatewayIdentityHeaders == true)
         {
-            errors.Add("Security:PublicAuth:TrustGatewayIdentityHeaders cannot be true when Mode is OAuth2.");
+            errors.Add("Security:Auth:TrustGatewayIdentityHeaders cannot be true when Mode is OAuth2.");
         }
 
         var requiresOAuthConfig = options.Mode is
@@ -83,7 +83,7 @@ public sealed class PublicAuthOptionsValidator(
         {
             if (!isLocal && !options.RequireHttpsMetadata)
             {
-                errors.Add("Security:PublicAuth:RequireHttpsMetadata cannot be false in non-Development/Testing environments.");
+                errors.Add("Security:Auth:RequireHttpsMetadata cannot be false in non-Development/Testing environments.");
             }
 
             var issuers = new List<string>();
@@ -96,33 +96,33 @@ public sealed class PublicAuthOptionsValidator(
 
             if (issuers.Count == 0)
             {
-                errors.Add("Security:PublicAuth:Issuer (or ValidIssuers) is required when OAuth 2.0 is enabled.");
+                errors.Add("Security:Auth:Issuer (or ValidIssuers) is required when OAuth 2.0 is enabled.");
             }
             else if (!isLocal && issuers.Any(IsMultiTenantEntraIssuer))
             {
-                errors.Add("Security:PublicAuth:Issuer must reference a specific tenant rather than '/common', '/organizations', or '/consumers'.");
+                errors.Add("Security:Auth:Issuer must reference a specific tenant rather than '/common', '/organizations', or '/consumers'.");
             }
 
             var hasAudience = !string.IsNullOrWhiteSpace(options.Audience) ||
                               options.ValidAudiences.Any(a => !string.IsNullOrWhiteSpace(a));
             if (!hasAudience)
             {
-                errors.Add("Security:PublicAuth:Audience (or ValidAudiences) is required when OAuth 2.0 is enabled.");
+                errors.Add("Security:Auth:Audience (or ValidAudiences) is required when OAuth 2.0 is enabled.");
             }
 
             if (string.IsNullOrWhiteSpace(options.OidcDiscoveryUrl))
             {
-                errors.Add("Security:PublicAuth:OidcDiscoveryUrl is required when OAuth 2.0 is enabled.");
+                errors.Add("Security:Auth:OidcDiscoveryUrl is required when OAuth 2.0 is enabled.");
             }
             else if (!Uri.TryCreate(options.OidcDiscoveryUrl.Trim(), UriKind.Absolute, out var discoveryUri) ||
                      (discoveryUri.Scheme != Uri.UriSchemeHttps && discoveryUri.Scheme != Uri.UriSchemeHttp))
             {
-                errors.Add("Security:PublicAuth:OidcDiscoveryUrl must be a valid HTTP/HTTPS absolute URI.");
+                errors.Add("Security:Auth:OidcDiscoveryUrl must be a valid HTTP/HTTPS absolute URI.");
             }
             else if ((!isLocal || options.RequireHttpsMetadata) &&
                      !string.Equals(discoveryUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {
-                errors.Add("Security:PublicAuth:OidcDiscoveryUrl must use HTTPS.");
+                errors.Add("Security:Auth:OidcDiscoveryUrl must use HTTPS.");
             }
         }
 

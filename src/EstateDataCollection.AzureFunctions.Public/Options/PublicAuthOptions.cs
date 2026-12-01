@@ -8,7 +8,7 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
     private PublicAuthMode? _mode;
     private bool? _enabled;
 
-    public static string SectionName => "Security:PublicAuth";
+    public static string SectionName => "Security:Auth";
 
     /// <summary>
     /// Opt out of eager startup crashes so the Functions host can always deploy, sync triggers,
