@@ -35,19 +35,13 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     private AdminAuthMode? _mode;
     private bool? _enabled;
 
-    public static string SectionName
-    {
-        get { return "Security:AdminAuth"; }
-    }
+    public static string SectionName => "Security:AdminAuth";
 
     /// <summary>
     /// Keep the Function App host deployable and trigger-syncable even when auth settings are not yet provisioned;
     /// invalid configuration is logged on startup and enforced fail-closed (HTTP 503) at runtime on protected routes.
     /// </summary>
-    public static bool ValidateOnStart
-    {
-        get { return false; }
-    }
+    public static bool ValidateOnStart => false;
 
     /// <summary>
     /// Authentication mode enforced by the Admin Functions host.
