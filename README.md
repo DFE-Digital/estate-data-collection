@@ -115,12 +115,18 @@ flowchart TD
 ### 1. Prerequisites
 - **.NET 10 SDK**
 - **Azure Functions Core Tools v4** (`brew install azure-functions-core-tools@4` on macOS)
-- **Docker** (for Azurite local storage emulator)
+- **Docker** (for Azurite local storage emulator and optional Easy Auth proxy)
 - **Azure CLI** (optional, for cloud deployments)
 
-### 2. Running Azurite with Docker
+### 2. Running Azurite (and Optional Easy Auth Proxy) with Docker
 
-Launch Azurite exposing the default ports:
+Start Azurite (plus the local Easy Auth emulator proxy on `:8080`) with Docker Compose:
+
+```bash
+docker compose up -d
+```
+
+Or launch Azurite standalone exposing the default ports:
 
 ```bash
 docker run -d -p 10000:10000 -p 10001:10001 -p 10002:10002 \
@@ -161,6 +167,14 @@ func start --script-root src/EstateDataCollection.AzureFunctions.Public --port 7
 # Admin API (http://localhost:7072/api) & SSR Admin Portal UI (http://localhost:7072/manage)
 func start --script-root src/EstateDataCollection.AzureFunctions.Admin --port 7072
 ```
+
+#### Emulating Azure Easy Auth Locally (`docker-compose.yml`)
+
+When testing the Admin Portal with `Security:AdminAuth:Mode = "EasyAuth"` and `WEBSITE_AUTH_ENABLED = "True"`, `docker compose up -d` starts [`tools/easyauth-emulator/server.mjs`](tools/easyauth-emulator/server.mjs) on **`http://localhost:8080`** proxying to your local Admin Function App on `:7072`:
+
+- Browse **`http://localhost:8080/manage`** — unauthenticated requests follow the `302` redirect to `/.auth/login/aad`, where you can sign in as an authorised **DfE Admin Operator**, a **No-Role user (403)**, an **External Tenant user (403)**, or supply **custom Entra roles / Security Group GUIDs**.
+- Preserves the `Host` header so Same-Origin CSRF checks in `AdminSecurityHeadersMiddleware` work on `POST` forms, strips inbound `X-MS-CLIENT-PRINCIPAL*` headers, supports `/.auth/logout` and `/.auth/me`, and forwards `/assets/*` in `AllowAnonymous` pass-through mode.
+- Override tenant/role defaults via `EDC_LOCAL_TENANT_ID`, `EDC_LOCAL_OPERATOR_ROLE`, or `EDC_EASYAUTH_UNAUTHENTICATED_ACTION` (`AllowAnonymous` or `RedirectToLoginPage`).
 
 ### 5. Running Automated Tests
 
