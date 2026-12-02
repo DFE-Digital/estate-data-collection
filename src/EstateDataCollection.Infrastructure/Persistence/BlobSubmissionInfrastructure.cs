@@ -32,7 +32,7 @@ public class BlobSubmissionInfrastructure(
     private readonly string _defaultIdentifierType =
         validationOptions?.Value?.DefaultIdentifierType is { Length: > 0 } dt
             ? dt
-            : SchemaIdentifierConfig.DefaultIdentifierType;
+            : SchemaIdentifierConfig.NoneType;
 
     public async Task<Result<Guid>> CreateSessionAsync(SubmissionSession session, CancellationToken cancellationToken = default)
     {

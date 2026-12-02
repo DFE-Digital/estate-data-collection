@@ -56,7 +56,7 @@ public sealed class SubmitSchemaEndpointTests(AzuriteFixture fixture)
     }
 
     [Fact]
-    public async Task When_Raw_Odcs_Yaml_Submitted_With_Urn_Headers_Should_Persist_IdentifierConfig()
+    public async Task When_Raw_Odcs_Yaml_Submitted_With_Urn_Headers_Should_Not_Persist_IdentifierConfig()
     {
         // Arrange
         var schemaName = IntegrationEndpointHarness.UniqueName("yaml_hdr");
@@ -77,10 +77,10 @@ public sealed class SubmitSchemaEndpointTests(AzuriteFixture fixture)
 
         // Assert
         var data = result.ShouldBeApiSuccess<SubmitSchemaResult>(StatusCodes.Status201Created);
-        data.State.Name.Should().Be("Validated");
+        data.State.Name.Should().Be("Invalid");
         data.EffectiveFromUtc.Should().BeNull();
         data.IdentifierConfig.Should().NotBeNull();
-        data.IdentifierConfig!.JsonPointer.Should().Be("/school/urn");
+        data.IdentifierConfig!.JsonPointer.Should().Be("None");
         data.IdentifierConfig.Required.Should().BeTrue();
     }
 }

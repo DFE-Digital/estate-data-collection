@@ -18,7 +18,7 @@ public sealed class IdentifierPropertyDiscoveryTests
     [InlineData("/establishment/ukprn", "UKPRN")]
     [InlineData("/establishment/laestab", "LAEstab")]
     [InlineData("/school/schoolCode", "schoolCode")]
-    [InlineData(null, "URN")]
+    [InlineData(null, "None")]
     public void DeriveTypeFromPointer_Should_Resolve_Canonical_And_Leaf_Labels(string? pointer, string expected)
     {
         // Arrange — inputs provided by theory data

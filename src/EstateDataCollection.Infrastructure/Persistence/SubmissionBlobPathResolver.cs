@@ -62,7 +62,7 @@ internal static class SubmissionBlobPathResolver
         string schemaName,
         int schemaVersion,
         Guid submissionId,
-        string defaultIdentifierType = SchemaIdentifierConfig.DefaultIdentifierType)
+        string defaultIdentifierType = SchemaIdentifierConfig.NoneType)
     {
         var safeSchemaName = SanitiseBlobPathSegment(schemaName);
         var format = processedBlobNameFormat;
@@ -97,9 +97,9 @@ internal static class SubmissionBlobPathResolver
         }
 
         var safeValue = SanitiseBlobPathSegment(effectiveValue);
-        var fallbackType = string.IsNullOrWhiteSpace(defaultIdentifierType)
-            ? SchemaIdentifierConfig.DefaultIdentifierType
-            : defaultIdentifierType.Trim();
+        var fallbackType = !string.IsNullOrWhiteSpace(defaultIdentifierType)
+            ? defaultIdentifierType.Trim()
+            : SchemaIdentifierConfig.NoneType;
         var effectiveType = string.IsNullOrWhiteSpace(identifierType)
             ? fallbackType
             : identifierType.Trim();
@@ -134,7 +134,7 @@ internal static class SubmissionBlobPathResolver
         string schemaName,
         int schemaVersion,
         Guid submissionId,
-        string defaultIdentifierType = SchemaIdentifierConfig.DefaultIdentifierType)
+        string defaultIdentifierType = SchemaIdentifierConfig.NoneType)
     {
         var resolvedBlobName = ResolveProcessedBlobName(
             processedBlobNameFormat,

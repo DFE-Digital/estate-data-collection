@@ -28,9 +28,9 @@ public readonly record struct SubmissionIdentifier
 
     public static Result<SubmissionIdentifier> Create(string? type, string? rawValue)
     {
-        var effectiveType = string.IsNullOrWhiteSpace(type)
-            ? SchemaIdentifierConfig.DefaultIdentifierType
-            : type.Trim();
+        var effectiveType = !string.IsNullOrWhiteSpace(type)
+            ? type.Trim()
+            : SchemaIdentifierConfig.NoneType;
 
         if (string.IsNullOrWhiteSpace(rawValue))
         {
@@ -61,9 +61,9 @@ public readonly record struct SubmissionIdentifier
             return Error.Validation(ErrorCodes.PayloadEmpty);
         }
 
-        var effectiveType = string.IsNullOrWhiteSpace(identifierType)
-            ? SchemaIdentifierConfig.DefaultIdentifierType
-            : identifierType.Trim();
+        var effectiveType = !string.IsNullOrWhiteSpace(identifierType)
+            ? identifierType.Trim()
+            : SchemaIdentifierConfig.NoneType;
 
         var pathsToSearch = jsonPaths ?? [];
 
