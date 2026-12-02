@@ -20,6 +20,11 @@ namespace EstateDataCollection.Application.Models.Contracts;
 /// <param name="LastTestRunAppVersion">Application version that executed the most recent regression test run.</param>
 /// <param name="LastTestRunPassed">Outcome of the most recent regression test run.</param>
 /// <param name="LastTestRunWarnings">Non-fatal warnings recorded during the most recent regression test run.</param>
+/// <param name="HasErrorReport">True when an `.error.json` diagnostic report is stored for this schema version.</param>
+/// <param name="ErrorSummary">Short summary of the ingestion/verification error report, when present.</param>
+/// <param name="SignedOffBy">Identity of the operator who signed off an Unvalidated schema version.</param>
+/// <param name="SignedOffAtUtc">UTC timestamp when the schema version was signed off.</param>
+/// <param name="DeletedAtUtc">UTC timestamp when the schema version was tombstoned as Deleted.</param>
 public sealed record SchemaVersionSummary(
     string SchemaName,
     int Version,
@@ -34,5 +39,10 @@ public sealed record SchemaVersionSummary(
     DateTimeOffset? LastTestRunAtUtc = null,
     string? LastTestRunAppVersion = null,
     bool? LastTestRunPassed = null,
-    IReadOnlyList<string>? LastTestRunWarnings = null
+    IReadOnlyList<string>? LastTestRunWarnings = null,
+    bool HasErrorReport = false,
+    string? ErrorSummary = null,
+    string? SignedOffBy = null,
+    DateTimeOffset? SignedOffAtUtc = null,
+    DateTimeOffset? DeletedAtUtc = null
 );

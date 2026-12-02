@@ -20,6 +20,7 @@ namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionSta
 /// <param name="LastDraftAtUtc">UTC timestamp of the most recent draft chunk upload.</param>
 /// <param name="NextSteps">Recommended caller actions based on the current submission state.</param>
 /// <param name="Summary">Human-readable summary of the submission status and readiness.</param>
+/// <param name="Issues">Validation issues grouped by severity level.</param>
 public sealed record GetSubmissionStatusResult(
     Guid SubmissionId,
     string Status,
@@ -35,4 +36,5 @@ public sealed record GetSubmissionStatusResult(
     int DraftCount = 0,
     DateTimeOffset? LastDraftAtUtc = null,
     IReadOnlyList<string>? NextSteps = null,
-    string? Summary = null);
+    string? Summary = null,
+    IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>>? Issues = null);

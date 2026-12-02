@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionDetail;
+using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Domain.Submission;
@@ -50,10 +51,10 @@ public sealed record SubmissionDetailViewModel(
 
     public string LifecycleTagText =>
         IsFinalised
-            ? "Finalised"
+            ? AdminUiMessages.SubmissionFinalisedText
             : Detail?.DraftItems.Count > 0 || !string.IsNullOrWhiteSpace(Detail?.MergedDraftPayloadJson)
-                ? "Draft (payload saved)"
-                : "Draft (awaiting payload)";
+                ? AdminUiMessages.SubmissionDraftPayloadSavedText
+                : AdminUiMessages.SubmissionDraftAwaitingPayloadText;
 
     public string LifecycleTagCssClass =>
         IsFinalised
@@ -66,10 +67,10 @@ public sealed record SubmissionDetailViewModel(
 
     public string ReadinessTagText =>
         IsFinalised
-            ? "Locked (Finalised)"
+            ? AdminUiMessages.SubmissionReadinessLocked
             : IsReadyToFinalise
-                ? "Ready to finalise"
-                : "Not ready (pending issues)";
+                ? AdminUiMessages.SubmissionReadinessReady
+                : AdminUiMessages.SubmissionReadinessNotReady;
 
     public string ReadinessTagCssClass =>
         IsFinalised
@@ -105,7 +106,7 @@ public sealed record SubmissionDetailViewModel(
                     : Detail.ResolvedIdentifierValue;
             }
 
-            return "Unassigned";
+            return AdminUiMessages.IdentifierUnassigned;
         }
     }
 
@@ -124,12 +125,14 @@ public sealed record SubmissionDetailViewModel(
         get
         {
             return field ??= (Detail?.PendingErrors ?? [])
-                .Select(e => new ValidationErrorItemViewModel(
-                    HasPropertyPath: !string.IsNullOrWhiteSpace(e.PropertyPath),
-                    PropertyPath: e.PropertyPath,
-                    Message: !string.IsNullOrWhiteSpace(e.RuleId) ? $"[{e.RuleId}] {e.Message}" : e.Message))
+                .Select(SeverityIssueGroupViewModel.ToItem)
                 .ToList();
         }
+    }
+
+    public IReadOnlyList<SeverityIssueGroupViewModel> PendingIssueGroups
+    {
+        get { return field ??= SeverityIssueGroupViewModel.FromErrors(Detail?.PendingErrors); }
     }
 
     public bool HasPendingErrors => PendingErrors.Count > 0;
@@ -141,6 +144,25 @@ public sealed record SubmissionDetailViewModel(
     public bool HasProcessedArtifact => Detail?.ProcessedArtifact is not null;
 
     public string ProcessedBlobName => Detail?.ProcessedArtifact?.BlobName ?? string.Empty;
+
+    public string ProcessedBundlePrefix
+    {
+        get
+        {
+            var blobName = ProcessedBlobName;
+            if (string.IsNullOrWhiteSpace(blobName))
+            {
+                return string.Empty;
+            }
+
+            const string payloadSuffix = "/payload.json";
+            return blobName.EndsWith(payloadSuffix, StringComparison.OrdinalIgnoreCase)
+                ? blobName[..(blobName.Length - "payload.json".Length)]
+                : blobName;
+        }
+    }
+
+    public bool HasProcessedBundlePrefix => !string.IsNullOrWhiteSpace(ProcessedBundlePrefix);
 
     public string ProcessedSha256 => Detail?.ProcessedArtifact?.Sha256Hash ?? "—";
 
@@ -205,12 +227,7 @@ public sealed record SubmissionDetailViewModel(
                             };
 
                             var processErrors = (p.Errors ?? [])
-                                .Select(ve => new ValidationErrorItemViewModel(
-                                    HasPropertyPath: !string.IsNullOrWhiteSpace(ve.PropertyPath),
-                                    PropertyPath: ve.PropertyPath,
-                                    Message: !string.IsNullOrWhiteSpace(ve.RuleId)
-                                        ? $"[{ve.RuleId}] {ve.Message}"
-                                        : ve.Message))
+                                .Select(SeverityIssueGroupViewModel.ToItem)
                                 .ToList();
 
                             return new AuditProcessRowViewModel(
@@ -227,13 +244,10 @@ public sealed record SubmissionDetailViewModel(
                         .ToList();
 
                     var issues = (entry.Outcome.ValidationErrors ?? [])
-                        .Select(ve => new ValidationErrorItemViewModel(
-                            HasPropertyPath: !string.IsNullOrWhiteSpace(ve.PropertyPath),
-                            PropertyPath: ve.PropertyPath,
-                            Message: !string.IsNullOrWhiteSpace(ve.RuleId)
-                                ? $"[{ve.RuleId}] {ve.Message}"
-                                : ve.Message))
+                        .Select(SeverityIssueGroupViewModel.ToItem)
                         .ToList();
+
+                    var issueGroups = SeverityIssueGroupViewModel.FromAuditIssues(entry.Outcome.ValidationErrors);
 
                     var idText = entry.Identifier is not null && !string.IsNullOrWhiteSpace(entry.Identifier.Value)
                         ? $"{entry.Identifier.Type ?? "ID"}: {entry.Identifier.Value}"
@@ -247,8 +261,8 @@ public sealed record SubmissionDetailViewModel(
                         Action: entry.Action,
                         OutcomeStatusText: entry.Outcome.Status,
                         OutcomeTagCssClass: outcomeCss,
-                        HttpStatusDisplay: entry.Outcome.HttpStatus > 0 
-                            ? $"HTTP {entry.Outcome.HttpStatus}" 
+                        HttpStatusDisplay: entry.Outcome.HttpStatus > 0
+                            ? $"HTTP {entry.Outcome.HttpStatus}"
                             : "-",
                         Message: entry.Outcome.Message ?? string.Empty,
                         ErrorCode: entry.Outcome.ErrorCode ?? string.Empty,
@@ -257,7 +271,8 @@ public sealed record SubmissionDetailViewModel(
                         Processes: processes,
                         ValidationIssues: issues,
                         RawAuditJson: JsonSerializer.Serialize(entry, AuditPrettyOptions),
-                        ActorDisplay: entry.Actor ?? string.Empty);
+                        ActorDisplay: entry.Actor ?? string.Empty,
+                        ValidationIssueGroups: issueGroups);
                 })
                 .ToList();
         }
@@ -272,9 +287,9 @@ public sealed record SubmissionDetailViewModel(
             return field ??= GovUkTabsViewModel.Create(
                 "submission-detail-tabs",
                 [
-                    ("submission-audit-trail", $"Audit trail ({AuditCount})", true),
-                    ("submission-payload-session", "Payload & session", true),
-                    ("submission-draft-uploads", $"Draft uploads ({DraftCount})", true)
+                    ("submission-audit-trail", AdminUiMessages.SubmissionAuditTrailTabLabel(AuditCount), true),
+                    ("submission-payload-session", AdminUiMessages.SubmissionPayloadSessionTabLabel, true),
+                    ("submission-draft-uploads", AdminUiMessages.SubmissionDraftUploadsTabLabel(DraftCount), true)
                 ]);
         }
     }

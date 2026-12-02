@@ -30,6 +30,13 @@ namespace EstateDataCollection.Application.Models.Contracts;
 /// <param name="LastTestRunWarnings">Non-fatal warnings from the most recent regression test run.</param>
 /// <param name="LastTestRunEngineTraces">Per-engine execution telemetry captured during the last test run.</param>
 /// <param name="RegisteredEngines">Descriptors for the validation engines registered in this host.</param>
+/// <param name="ValidationPolicy">Per-schema validation policy governing severity gating, pipeline routing, and draft references.</param>
+/// <param name="HasErrorReport">True when an `.error.json` diagnostic report is stored for this schema version.</param>
+/// <param name="ErrorSummary">Short summary of the ingestion/verification error report, when present.</param>
+/// <param name="ErrorReport">Full persisted diagnostic error report for `Invalid` or `Unvalidated` schema versions.</param>
+/// <param name="SignedOffBy">Identity of the operator who signed off an Unvalidated schema version.</param>
+/// <param name="SignedOffAtUtc">UTC timestamp when the schema version was signed off.</param>
+/// <param name="DeletedAtUtc">UTC timestamp when the schema version was tombstoned as Deleted.</param>
 public sealed record SchemaVersionDetail(
     string SchemaName,
     int Version,
@@ -53,5 +60,12 @@ public sealed record SchemaVersionDetail(
     IReadOnlyList<InvalidFixtureOutcome>? LastTestRunInvalidFixtures = null,
     IReadOnlyList<string>? LastTestRunWarnings = null,
     IReadOnlyList<ValidationEngineTrace>? LastTestRunEngineTraces = null,
-    IReadOnlyList<ValidationEngineDescriptor>? RegisteredEngines = null
+    IReadOnlyList<WorkflowEngineDescriptor>? RegisteredEngines = null,
+    SchemaValidationPolicy? ValidationPolicy = null,
+    bool HasErrorReport = false,
+    string? ErrorSummary = null,
+    SchemaErrorReport? ErrorReport = null,
+    string? SignedOffBy = null,
+    DateTimeOffset? SignedOffAtUtc = null,
+    DateTimeOffset? DeletedAtUtc = null
 );

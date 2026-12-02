@@ -1,3 +1,5 @@
+using EstateDataCollection.Common.Results;
+
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 
 /// <summary>
@@ -11,6 +13,7 @@ namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmissi
 /// <param name="FinalisedAtUtc">UTC timestamp when the submission was finalised.</param>
 /// <param name="Identifier">Extracted establishment identifier value used for partitioning, if configured.</param>
 /// <param name="IdentifierType">Configured identifier type label (e.g. `URN`, `UKPRN`).</param>
+/// <param name="Issues">Validation issues grouped by severity level.</param>
 public sealed record FinaliseSubmissionResult(
     Guid SubmissionId,
     string SchemaName,
@@ -19,4 +22,5 @@ public sealed record FinaliseSubmissionResult(
     string ProcessedBlobUri,
     DateTimeOffset FinalisedAtUtc,
     string? Identifier = null,
-    string? IdentifierType = null);
+    string? IdentifierType = null,
+    IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>>? Issues = null);

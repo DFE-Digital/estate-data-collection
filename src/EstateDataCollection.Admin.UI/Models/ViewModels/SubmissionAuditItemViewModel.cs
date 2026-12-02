@@ -15,7 +15,8 @@ public sealed record SubmissionAuditItemViewModel(
     IReadOnlyList<AuditProcessRowViewModel> Processes,
     IReadOnlyList<ValidationErrorItemViewModel> ValidationIssues,
     string RawAuditJson,
-    string ActorDisplay = "")
+    string ActorDisplay = "",
+    IReadOnlyList<SeverityIssueGroupViewModel>? ValidationIssueGroups = null)
 {
     public bool HasMessage => !string.IsNullOrEmpty(Message);
     public bool HasErrorCode => !string.IsNullOrEmpty(ErrorCode);
@@ -24,4 +25,5 @@ public sealed record SubmissionAuditItemViewModel(
     public bool HasProcesses => Processes.Count > 0;
     public bool HasValidationIssues => ValidationIssues.Count > 0;
     public bool HasActor => !string.IsNullOrEmpty(ActorDisplay);
+    public bool HasValidationIssueGroups => ValidationIssueGroups is { Count: > 0 };
 }

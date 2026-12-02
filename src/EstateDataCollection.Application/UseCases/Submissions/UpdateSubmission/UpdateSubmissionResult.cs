@@ -12,6 +12,7 @@ namespace EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission
 /// <param name="DraftCount">Total number of timestamped draft chunks uploaded to this session so far.</param>
 /// <param name="NextSteps">Recommended caller actions based on the current draft validation state.</param>
 /// <param name="Summary">Human-readable summary of the draft validation evaluation.</param>
+/// <param name="Issues">Validation issues grouped by severity level.</param>
 public sealed record UpdateSubmissionResult(
     Guid SubmissionId,
     bool IsSuccessful,
@@ -19,4 +20,5 @@ public sealed record UpdateSubmissionResult(
     DateTimeOffset SavedAtUtc,
     int DraftCount = 1,
     IReadOnlyList<string>? NextSteps = null,
-    string? Summary = null);
+    string? Summary = null,
+    IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>>? Issues = null);

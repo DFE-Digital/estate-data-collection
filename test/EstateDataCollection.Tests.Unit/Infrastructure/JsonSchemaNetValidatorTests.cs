@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.Validators.Schema;
-using EstateDataCollection.Infrastructure.Validation;
+using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Fixtures;
 using AwesomeAssertions;
 using Json.Schema;
@@ -90,6 +90,7 @@ public class JsonSchemaNetValidatorTests
     [Fact]
     public async Task Compiling_Multiple_Schemas_With_Identical_Id_And_Internal_Refs_Should_Not_Collide_And_Should_Validate_Independently()
     {
+        // Arrange
         const string v1SchemaJson = """
         {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -127,6 +128,7 @@ public class JsonSchemaNetValidatorTests
         var schemaV1Reloaded = JsonSchemaCompiler.Compile(v1SchemaJson);
         var schemaV2 = JsonSchemaCompiler.Compile(v2SchemaJson);
 
+        // Act & Assert
         (await _sut.ValidateAsync("""{"urn":123456}""", schemaV1)).Value.IsValid.Should().BeTrue();
         (await _sut.ValidateAsync("""{"urn":99}""", schemaV1Reloaded)).Value.IsValid.Should().BeFalse();
         (await _sut.ValidateAsync("""{"urn":123456}""", schemaV2)).Value.IsValid.Should().BeFalse();
@@ -136,6 +138,7 @@ public class JsonSchemaNetValidatorTests
     [Fact]
     public async Task Compiling_Draft07_Schemas_With_Identical_Id_And_Definitions_Ref_Should_Not_Collide()
     {
+        // Arrange
         const string draft07SchemaJson = """
         {
           "$schema": "http://json-schema.org/draft-07/schema#",
@@ -155,6 +158,7 @@ public class JsonSchemaNetValidatorTests
         var first = JsonSchemaCompiler.Compile(draft07SchemaJson);
         var second = JsonSchemaCompiler.Compile(draft07SchemaJson);
 
+        // Act & Assert
         (await _sut.ValidateAsync("""{"urn":123456}""", first)).Value.IsValid.Should().BeTrue();
         (await _sut.ValidateAsync("""{"urn":123456}""", second)).Value.IsValid.Should().BeTrue();
         (await _sut.ValidateAsync("""{"urn":42}""", second)).Value.IsValid.Should().BeFalse();
