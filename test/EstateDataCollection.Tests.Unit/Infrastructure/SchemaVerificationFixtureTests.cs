@@ -173,4 +173,40 @@ public sealed class SchemaVerificationFixtureTests
         outcome.IsSuccessful.Should().BeTrue();
         outcome.ResolvedIdentifierConfig!.Required.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task VerifyCandidateSchema_When_Called_Repeatedly_With_Same_Schema_Id_Should_Succeed_Every_Time()
+    {
+        // Arrange
+        var verifier = CreateVerifier();
+        const string schemaWithId = """
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://education.gov.uk/schemas/edc/verify-repeat-id.schema.json",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["urn"],
+          "properties": {
+            "urn": { "$ref": "#/$defs/urn" }
+          },
+          "$defs": {
+            "urn": { "type": "integer", "minimum": 100000 }
+          }
+        }
+        """;
+
+        // Act & Assert
+        for (var i = 0; i < 2; i++)
+        {
+            var outcome = (await verifier.VerifyCandidateSchemaAsync(
+                rawSchemaJson: schemaWithId,
+                rawRulesJson: null,
+                sampleValidPayloads: ["""{"urn":123456}"""],
+                sampleInvalidPayloads: ["""{"urn":99}"""],
+                identifierConfig: new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn" })).ShouldSucceed();
+
+            outcome.IsSuccessful.Should().BeTrue();
+            outcome.Errors.Should().BeEmpty();
+        }
+    }
 }

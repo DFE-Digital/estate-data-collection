@@ -10,7 +10,7 @@ public static class EmbeddedUiAssetProvider
     private sealed record CachedAsset(byte[] Bytes, string ContentType, string ETag);
 
     private static readonly Assembly ResourceAssembly = typeof(EmbeddedUiAssetProvider).Assembly;
-    private static readonly ConcurrentDictionary<string, CachedAsset?> AssetCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, CachedAsset> AssetCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -48,10 +48,15 @@ public static class EmbeddedUiAssetProvider
             return false;
         }
 
-        var cached = AssetCache.GetOrAdd(sanitized, LoadAsset);
-        if (cached is null)
+        if (!AssetCache.TryGetValue(sanitized, out var cached))
         {
-            return false;
+            cached = LoadAsset(sanitized);
+            if (cached is null)
+            {
+                return false;
+            }
+
+            AssetCache.TryAdd(sanitized, cached);
         }
 
         bytes = cached.Bytes;

@@ -1,0 +1,30 @@
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    container_name: edc-azurite
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+      - "10002:10002"
+    restart: unless-stopped
+
+  easyauth-proxy:
+    image: node:22-alpine
+    container_name: edc-easyauth-proxy
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    volumes:
+      - ./tools/easyauth-emulator/server.mjs:/app/server.mjs:ro
+    ports:
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PORT: "8080"
+      UPSTREAM_URL: "http://host.docker.internal:7072"
+      ALLOWED_TENANT_ID: "${EDC_LOCAL_TENANT_ID:-00000000-0000-0000-0000-000000000001}"
+      OPERATOR_ROLE: "${EDC_LOCAL_OPERATOR_ROLE:-Edc.Admin.Operator}"
+      # Matches Azure App Service Easy Auth pass-through configuration.
+      # Set to RedirectToLoginPage to simulate misconfigured Easy Auth blocking /assets/*.
+      UNAUTHENTICATED_ACTION: "${EDC_EASYAUTH_UNAUTHENTICATED_ACTION:-AllowAnonymous}"
+    restart: unless-stopped

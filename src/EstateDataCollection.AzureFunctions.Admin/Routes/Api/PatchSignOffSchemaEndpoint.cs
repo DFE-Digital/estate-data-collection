@@ -4,6 +4,7 @@ using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Extensions;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// Explicitly signs off an Unvalidated schema version (warnings-only) so it transitions to Validated and can be scheduled.
 /// Route: PATCH /api/schemas/{schemaName}/versions/{version:int}/signoff
 /// </summary>
+[RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PatchSignOffSchemaEndpoint(
     IUseCase<SignOffSchemaResult, SignOffSchemaRequest> signOffUseCase,
     FunctionEndpointInstrumentation? instrumentation = null

@@ -6,6 +6,7 @@ using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -23,7 +24,7 @@ public sealed partial class BlobSchemaRegistry(
     BlobSchemaRegistryInstrumentation? instrumentation = null,
     IOdcsContractParser? odcsParser = null) : ISchemaRegistry
 {
-    private static readonly JsonSchema EmptyCompiledSchema = JsonSchema.FromText("{}");
+    private static readonly JsonSchema EmptyCompiledSchema = JsonSchemaCompiler.Compile("{}");
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -456,7 +457,7 @@ public sealed partial class BlobSchemaRegistry(
 
         try
         {
-            return JsonSchema.FromText(schemaJson);
+            return JsonSchemaCompiler.Compile(schemaJson);
         }
         catch
         {

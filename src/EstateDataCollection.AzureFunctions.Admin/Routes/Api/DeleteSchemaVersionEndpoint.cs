@@ -2,6 +2,7 @@ using EstateDataCollection.Application.UseCases;
 using EstateDataCollection.Application.UseCases.Schema.DeleteSchemaVersion;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// and .error.json as permanent tombstones so the version key cannot be reused (must push version + 1).
 /// Route: DELETE /api/schemas/{schemaName}/versions/{version:int}
 /// </summary>
+[RequireRoles(AdminRoleKeys.Automation)]
 public sealed class DeleteSchemaVersionEndpoint(
     IUseCase<DeleteSchemaVersionResult, DeleteSchemaVersionRequest> deleteUseCase,
     FunctionEndpointInstrumentation? instrumentation = null

@@ -124,20 +124,16 @@ public sealed record SubmissionDetailViewModel(
     {
         get
         {
-            return _pendingErrors ??= (Detail?.PendingErrors ?? [])
+            return field ??= (Detail?.PendingErrors ?? [])
                 .Select(SeverityIssueGroupViewModel.ToItem)
                 .ToList();
         }
     }
 
-    private IReadOnlyList<ValidationErrorItemViewModel>? _pendingErrors;
-
     public IReadOnlyList<SeverityIssueGroupViewModel> PendingIssueGroups
     {
-        get { return _pendingIssueGroups ??= SeverityIssueGroupViewModel.FromErrors(Detail?.PendingErrors); }
+        get { return field ??= SeverityIssueGroupViewModel.FromErrors(Detail?.PendingErrors); }
     }
-
-    private IReadOnlyList<SeverityIssueGroupViewModel>? _pendingIssueGroups;
 
     public bool HasPendingErrors => PendingErrors.Count > 0;
 
@@ -182,7 +178,7 @@ public sealed record SubmissionDetailViewModel(
     {
         get
         {
-            return _draftChunks ??= (Detail?.DraftItems ?? [])
+            return field ??= (Detail?.DraftItems ?? [])
                 .Select((item, idx) =>
                 {
                     var fileName = Path.GetFileName(item.BlobName);
@@ -199,15 +195,13 @@ public sealed record SubmissionDetailViewModel(
         }
     }
 
-    private IReadOnlyList<SubmissionDraftChunkViewModel>? _draftChunks;
-
     public bool HasDraftChunks => DraftChunks.Count > 0;
 
     public IReadOnlyList<SubmissionAuditItemViewModel> AuditItems
     {
         get
         {
-            return _auditItems ??= (Detail?.AuditEntries ?? [])
+            return field ??= (Detail?.AuditEntries ?? [])
                 .Select((entry, idx) =>
                 {
                     var outcomeCss = entry.Outcome.Status.ToLowerInvariant() switch
@@ -255,9 +249,7 @@ public sealed record SubmissionDetailViewModel(
 
                     var issueGroups = SeverityIssueGroupViewModel.FromAuditIssues(entry.Outcome.ValidationErrors);
 
-                    var hasId = entry.Identifier is not null &&
-                                !string.IsNullOrWhiteSpace(entry.Identifier.Value);
-                    var idText = entry.Identifier is not null && hasId
+                    var idText = entry.Identifier is not null && !string.IsNullOrWhiteSpace(entry.Identifier.Value)
                         ? $"{entry.Identifier.Type ?? "ID"}: {entry.Identifier.Value}"
                         : string.Empty;
 
@@ -269,27 +261,22 @@ public sealed record SubmissionDetailViewModel(
                         Action: entry.Action,
                         OutcomeStatusText: entry.Outcome.Status,
                         OutcomeTagCssClass: outcomeCss,
-                        HttpStatusDisplay: entry.Outcome.HttpStatus > 0 ? $"HTTP {entry.Outcome.HttpStatus}" : "—",
-                        HasMessage: !string.IsNullOrWhiteSpace(entry.Outcome.Message),
+                        HttpStatusDisplay: entry.Outcome.HttpStatus > 0
+                            ? $"HTTP {entry.Outcome.HttpStatus}"
+                            : "-",
                         Message: entry.Outcome.Message ?? string.Empty,
-                        HasErrorCode: !string.IsNullOrWhiteSpace(entry.Outcome.ErrorCode),
                         ErrorCode: entry.Outcome.ErrorCode ?? string.Empty,
-                        HasTraceId: !string.IsNullOrWhiteSpace(entry.TraceId),
                         TraceId: entry.TraceId ?? string.Empty,
-                        HasIdentifier: hasId,
                         IdentifierDisplay: idText,
                         Processes: processes,
-                        HasProcesses: processes.Count > 0,
                         ValidationIssues: issues,
-                        HasValidationIssues: issues.Count > 0,
                         RawAuditJson: JsonSerializer.Serialize(entry, AuditPrettyOptions),
+                        ActorDisplay: entry.Actor ?? string.Empty,
                         ValidationIssueGroups: issueGroups);
                 })
                 .ToList();
         }
     }
-
-    private IReadOnlyList<SubmissionAuditItemViewModel>? _auditItems;
 
     public bool HasAuditItems => AuditItems.Count > 0;
 
@@ -297,7 +284,7 @@ public sealed record SubmissionDetailViewModel(
     {
         get
         {
-            return _tabs ??= GovUkTabsViewModel.Create(
+            return field ??= GovUkTabsViewModel.Create(
                 "submission-detail-tabs",
                 [
                     ("submission-audit-trail", AdminUiMessages.SubmissionAuditTrailTabLabel(AuditCount), true),
@@ -306,8 +293,6 @@ public sealed record SubmissionDetailViewModel(
                 ]);
         }
     }
-
-    private GovUkTabsViewModel? _tabs;
 
     public GovUkTabItemViewModel? AuditTrailTab => Tabs.Find("submission-audit-trail");
 

@@ -231,7 +231,7 @@ public sealed class WorkbenchUiIntegrationTests(AzuriteFixture fixture)
             ["identifierProperty"] = "/urn"
         });
         var dashboardHttp = new HttpRequestBuilder()
-            .WithHeader("X-MS-CLIENT-PRINCIPAL-NAME", "admin.tester@education.gov.uk")
+            .WithAuthenticatedUser("admin.tester@education.gov.uk")
             .Build();
         var activateReq = await HttpRequestBuilder.FromFormAsync(new Dictionary<string, string?>
         {

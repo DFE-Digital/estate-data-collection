@@ -6,6 +6,7 @@ using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -346,7 +347,7 @@ public sealed partial class SchemaVerificationService(
                     schemaTrace.FirstIssue ??= syntaxErrors.LastOrDefault()?.Message;
                 }
 
-                candidateSchema = JsonSchema.FromText(rawSchemaJson);
+                candidateSchema = JsonSchemaCompiler.Compile(rawSchemaJson);
             }
 
             return null;

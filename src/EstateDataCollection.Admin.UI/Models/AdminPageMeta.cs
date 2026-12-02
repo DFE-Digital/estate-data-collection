@@ -4,11 +4,15 @@ public sealed record AdminPageMeta(
     string Title,
     string ActiveNav,
     string? SignedInUser = null,
-    string AppVersion = "")
+    string AppVersion = "",
+    string? SignOutUrl = null,
+    bool ShowServiceNav = true)
 {
     public string DocumentTitle => $"{Title} - Estate Data Collection - Department for Education";
 
     public bool HasSignedInUser => !string.IsNullOrWhiteSpace(SignedInUser);
+
+    public bool HasSignOutUrl => !string.IsNullOrWhiteSpace(SignOutUrl);
 
     public bool HasAppVersion => !string.IsNullOrWhiteSpace(AppVersion);
 

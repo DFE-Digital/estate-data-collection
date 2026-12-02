@@ -3,6 +3,7 @@ using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Extensions;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// and stored valid/invalid payload fixtures) across a single version or all active/non-retired schemas.
 /// Route: POST /api/schemas/tests/run
 /// </summary>
+[RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PostRunSchemaTestsEndpoint(
     IUseCase<RunSchemaTestsResult, RunSchemaTestsRequest> runTestsUseCase,
     FunctionEndpointInstrumentation? instrumentation = null

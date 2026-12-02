@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,7 @@ public sealed class HttpRequestBuilder
     private string _body = string.Empty;
     private byte[]? _bodyBytes;
     private string _contentType = "application/json";
+    private ClaimsPrincipal? _user;
     private readonly Dictionary<string, StringValues> _query = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
 
@@ -88,6 +90,18 @@ public sealed class HttpRequestBuilder
         return this;
     }
 
+    public HttpRequestBuilder WithAuthenticatedUser(string displayName, string? role = null)
+    {
+        var claims = new List<Claim> { new(ClaimTypes.Name, displayName) };
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        _user = new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "aad"));
+        return this;
+    }
+
     public HttpRequestBuilder WithFileName(string fileName)
     {
         return WithHeader("X-File-Name", fileName);
@@ -103,6 +117,11 @@ public sealed class HttpRequestBuilder
     public HttpRequest Build()
     {
         var context = new DefaultHttpContext();
+        if (_user is not null)
+        {
+            context.User = _user;
+        }
+
         if (_query.Count > 0)
         {
             context.Request.Query = new QueryCollection(_query);

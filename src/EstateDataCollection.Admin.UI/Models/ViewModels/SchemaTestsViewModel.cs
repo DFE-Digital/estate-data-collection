@@ -30,10 +30,8 @@ public sealed record SchemaTestsViewModel(
 
     private IReadOnlyList<string> SoftWarnings
     {
-        get { return _softWarnings ??= ResolveSoftWarnings(); }
+        get { return field ??= ResolveSoftWarnings(); }
     }
-
-    private IReadOnlyList<string>? _softWarnings;
 
     public NotificationBannerViewModel? SuccessBannerModel => NotificationBannerViewModel.Success(SuccessBanner);
 
@@ -83,14 +81,12 @@ public sealed record SchemaTestsViewModel(
     {
         get
         {
-            return _engineDiagnostics ??= ValidationEngineDiagnosticsViewModel.FromTraces(
+            return field ??= ValidationEngineDiagnosticsViewModel.FromTraces(
                 LatestItem?.EngineTraces ?? Detail?.LastTestRunEngineTraces,
                 heading: AdminUiMessages.EngineDiagnosticsDefaultHeading,
                 subtitle: AdminUiMessages.EngineDiagnosticsDefaultSubtitle);
         }
     }
-
-    private ValidationEngineDiagnosticsViewModel? _engineDiagnostics;
 
     public bool ShowLatestRunPassedBanner => LatestItem is { Passed: true };
 
@@ -131,7 +127,7 @@ public sealed record SchemaTestsViewModel(
     {
         get
         {
-            return _validFixtureField ??= BuildFixtureEditorField(
+            return field ??= BuildFixtureEditorField(
                 formFieldName: "validFixtureJson",
                 verificationPrefix: "SampleValidFixtures",
                 inputOverride: ValidFixtureInput,
@@ -139,21 +135,17 @@ public sealed record SchemaTestsViewModel(
         }
     }
 
-    private FixtureEditorFieldViewModel? _validFixtureField;
-
     public FixtureEditorFieldViewModel InvalidFixtureField
     {
         get
         {
-            return _invalidFixtureField ??= BuildFixtureEditorField(
+            return field ??= BuildFixtureEditorField(
                 formFieldName: "invalidFixtureJson",
                 verificationPrefix: "SampleInvalidFixtures",
                 inputOverride: InvalidFixtureInput,
                 storedFixtures: InvalidFixtureRawList);
         }
     }
-
-    private FixtureEditorFieldViewModel? _invalidFixtureField;
 
     public bool HasValidFixtures => ValidFixturesCount > 0;
 
@@ -163,7 +155,7 @@ public sealed record SchemaTestsViewModel(
     {
         get
         {
-            return _validFixtures ??= ValidFixtureRawList
+            return field ??= ValidFixtureRawList
                 .Select((raw, index) => new ValidFixtureCardViewModel(
                     Title: AdminUiMessages.ValidFixtureTitle(index + 1),
                     FormattedJson: FormatJson(raw)))
@@ -171,18 +163,14 @@ public sealed record SchemaTestsViewModel(
         }
     }
 
-    private IReadOnlyList<ValidFixtureCardViewModel>? _validFixtures;
-
     public bool HasInvalidFixtures => InvalidFixturesCount > 0;
 
     public bool NoInvalidFixtures => InvalidFixturesCount == 0;
 
     public IReadOnlyList<InvalidFixtureCardViewModel> InvalidFixtures
     {
-        get { return _invalidFixtures ??= BuildInvalidFixtureCards(); }
+        get { return field ??= BuildInvalidFixtureCards(); }
     }
-
-    private IReadOnlyList<InvalidFixtureCardViewModel>? _invalidFixtures;
 
     public GovUkTabsViewModel Tabs
     {
@@ -194,7 +182,7 @@ public sealed record SchemaTestsViewModel(
                     ? "test-engine-diagnostics"
                     : "test-valid-fixtures";
 
-            return _tabs ??= GovUkTabsViewModel.Create(
+            return field ??= GovUkTabsViewModel.Create(
                 "schema-tests-tabs",
                 [
                     ("test-valid-fixtures", AdminUiMessages.ValidFixturesTabLabel(ValidFixturesCount), true),
@@ -206,8 +194,6 @@ public sealed record SchemaTestsViewModel(
                 preferredSelectedId: preferredTabId);
         }
     }
-
-    private GovUkTabsViewModel? _tabs;
 
     public GovUkTabItemViewModel? ValidFixturesTab => Tabs.Find("test-valid-fixtures");
 
@@ -250,7 +236,6 @@ public sealed record SchemaTestsViewModel(
 
         return new FixtureEditorFieldViewModel(
             EditorText: inputOverride ?? FormatFixturesForEditor(storedFixtures),
-            HasError: hasError,
             ErrorMessage: fieldError,
             FormGroupCssClass: hasError ? "govuk-form-group govuk-form-group--error" : "govuk-form-group",
             TextareaCssClass: hasError

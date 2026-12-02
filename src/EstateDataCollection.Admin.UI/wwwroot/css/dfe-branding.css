@@ -58,10 +58,41 @@
 
 .dfe-header__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   font-family: "GDS Transport", arial, sans-serif;
   font-size: 0.875rem;
+}
+
+.dfe-header__user {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.dfe-header__meta-divider {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  background-color: rgba(255, 255, 255, 0.4);
+}
+
+.dfe-header__sign-out {
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dfe-header__sign-out:hover {
+  text-decoration-thickness: max(3px, 0.1875rem);
+}
+
+.dfe-header__sign-out:focus {
+  outline: 3px solid transparent;
+  color: #0b0c0c;
+  background-color: #ffdd00;
+  box-shadow: 0 -2px #ffdd00, 0 4px #0b0c0c;
+  text-decoration: none;
 }
 
 .dfe-header__env-pill {
