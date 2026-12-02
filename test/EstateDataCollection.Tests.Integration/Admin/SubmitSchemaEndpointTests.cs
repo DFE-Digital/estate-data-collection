@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Fixtures;
 using EstateDataCollection.Tests.Integration.Builders;
@@ -79,8 +80,10 @@ public sealed class SubmitSchemaEndpointTests(AzuriteFixture fixture)
         var data = result.ShouldBeApiSuccess<SubmitSchemaResult>(StatusCodes.Status201Created);
         data.State.Name.Should().Be("Invalid");
         data.EffectiveFromUtc.Should().BeNull();
+        data.HasErrorReport.Should().BeTrue();
         data.IdentifierConfig.Should().NotBeNull();
-        data.IdentifierConfig!.JsonPointer.Should().Be("None");
+        data.IdentifierConfig!.Type.Should().Be(SchemaIdentifierConfig.NoneType);
+        data.IdentifierConfig.JsonPointer.Should().Be("/school/urn");
         data.IdentifierConfig.Required.Should().BeTrue();
     }
 }
