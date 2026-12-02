@@ -121,7 +121,7 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`6.7 Finalise CDC Survey Submission`** (`POST {{baseUrl}}/submissions/{{cdcSubmissionId}}/finalise`)
 
 ### `7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3)`
-Exercises the full Validation Workflow Engine end-to-end (cross-submission `identifier-index`, reference-data enrichment, 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, $O(N)$ `unique` engine, and processed bundle folder layout):
+Exercises the full Validation Workflow Engine end-to-end (cross-submission `identifier-index`, reference-data enrichment, 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, `O(N)` `unique` engine, and processed bundle folder layout):
 - **`7.1 Submit Baseline Sites Schema v1 (Cross-Submission Prerequisite)`** (`POST {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1`)
 - **`7.2 Schedule / Activate Baseline Sites Schema v1`** (`PATCH {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1/schedule`)
 - **`7.3 Create Baseline Sites Submission Session`** (`POST {{baseUrl}}/submissions/{{ccdBaselineSchemaName}}`)

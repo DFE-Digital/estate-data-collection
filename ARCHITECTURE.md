@@ -1,7 +1,7 @@
 # Estate Data Collection (EDC) Platform
 ### Technical Architecture, Dynamic Contracts, Validation Workflow Engine & Infrastructure Guide
 
-The **Estate Data Collection (EDC)** platform is a data ingestion and contract governance service built on **.NET 10** for the **Department for Education (DfE) Education Estates Directorate (EED)**. It ingests condition surveys and school estate returns, validates payloads through a pluggable **Validation Workflow Engine** against dynamic versioned contracts (**JSON Schema Draft 2020-12 / Draft-07**, **ODCS v3.2.0 YAML**, plus **JsonLogic**, **CEL**, and **$O(N)$ `unique`** quality rule engines with 4-tier `RuleSeverity`), extracts schema-verified establishment identifiers, enriches rule contexts from cross-submission sibling indices and external reference datasets, promotes verified submissions as self-contained bundle folders for downstream **Common Data Environment (CDE)** ingestion, and provides a **DfE / GOV.UK SSR Admin Portal** for schema inspection, workbench verification, sign-off/tombstone lifecycle management, and automated regression testing.
+The **Estate Data Collection (EDC)** platform is a data ingestion and contract governance service built on **.NET 10** for the **Department for Education (DfE) Education Estates Directorate (EED)**. It ingests condition surveys and school estate returns, validates payloads through a pluggable **Validation Workflow Engine** against dynamic versioned contracts (**JSON Schema Draft 2020-12 / Draft-07**, **ODCS v3.2.0 YAML**, plus **JsonLogic**, **CEL**, and **`O(N)` `unique`** quality rule engines with 4-tier `RuleSeverity`), extracts schema-verified establishment identifiers, enriches rule contexts from cross-submission sibling indices and external reference datasets, promotes verified submissions as self-contained bundle folders for downstream **Common Data Environment (CDE)** ingestion, and provides a **DfE / GOV.UK SSR Admin Portal** for schema inspection, workbench verification, sign-off/tombstone lifecycle management, and automated regression testing.
 
 ---
 
@@ -130,7 +130,7 @@ Payloads submitted via the Public API and fixtures evaluated during contract ver
    - Evaluates **all four `RuleSeverity` tiers** (`Critical`, `Error`, `Warning`, `Info`) and groups results into an `issues` dictionary (`critical`, `error`, `warning`, `info`), determining `isSuccessful` / `isReadyToFinalise` via `SchemaValidationPolicy.FailOnMinimumSeverity` (default `Error`).
    - Topologically sorts rules by `(Stage, Order)` honoring `DependsOn` (skipping dependents of failed upstream rules) and `StopOnFailure` (default `true` for `Critical` rules, halting subsequent stages).
    - `RuleTargetResolver` injects `$parent`, `$ancestors`, `$root`, and `$index` for nested array traversal.
-   - Dispatches uniformly across **`jsonlogic`** (`JsonLogicQualityEngine`), **`cel`** (`CelQualityEngine`), and **$O(N)$ `unique`** (`UniqueCombinationQualityEngine`), with automatic floating-point artifact tolerance (`FloatArtifactEpsilon = 1e-9`, plus optional `CurrencyRoundingTolerance`).
+   - Dispatches uniformly across **`jsonlogic`** (`JsonLogicQualityEngine`), **`cel`** (`CelQualityEngine`), and **`O(N)` `unique`** (`UniqueCombinationQualityEngine`), with automatic floating-point artifact tolerance (`FloatArtifactEpsilon = 1e-9`, plus optional `CurrencyRoundingTolerance`).
 
 ```mermaid
 flowchart TD

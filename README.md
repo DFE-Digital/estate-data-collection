@@ -2,7 +2,7 @@
 
 Data ingestion, dynamic contract governance, pluggable validation workflow engine, and regression testing platform for the **Department for Education (DfE) Education Estates Directorate (EED)**.
 
-The service evaluates incoming survey and estate payloads through a composable **Validation Workflow Pipeline** against versioned **JSON Schema (Draft 2020-12 / Draft-07)** and **ODCS v3.2.0 YAML** contracts with attached **JsonLogic**, **CEL**, and **$O(N)$ `unique`** quality rule engines (supporting 4-tier `RuleSeverity`: `Critical`, `Error`, `Warning`, `Info`, runbook `Stage`/`Order`/`DependsOn`/`StopOnFailure`, `$parent`/`$ancestors`/`$root`/`$index` context, automatic floating-point tolerance, cross-submission sibling enrichment, and external reference-data enrichment), performs configurable **schema-verified establishment identifier extraction** (`URN`, `LAEstab`, `UKPRN`, custom pointer, or `None`), promotes finalised submissions into self-contained `processed` bundle folders (`payload.json`, `session.json`, `audit/*.json`), and provides a **DfE / GOV.UK Design System SSR Admin Portal** for Always-200 contract verification, consistency analysis, `Invalid`/`Unvalidated`/`Deleted` lifecycle governance, scheduling, and automated regression test execution.
+The service evaluates incoming survey and estate payloads through a composable **Validation Workflow Pipeline** against versioned **JSON Schema (Draft 2020-12 / Draft-07)** and **ODCS v3.2.0 YAML** contracts with attached **JsonLogic**, **CEL**, and **`O(N)` `unique`** quality rule engines (supporting 4-tier `RuleSeverity`: `Critical`, `Error`, `Warning`, `Info`, runbook `Stage`/`Order`/`DependsOn`/`StopOnFailure`, `$parent`/`$ancestors`/`$root`/`$index` context, automatic floating-point tolerance, cross-submission sibling enrichment, and external reference-data enrichment), performs configurable **schema-verified establishment identifier extraction** (`URN`, `LAEstab`, `UKPRN`, custom pointer, or `None`), promotes finalised submissions into self-contained `processed` bundle folders (`payload.json`, `session.json`, `audit/*.json`), and provides a **DfE / GOV.UK Design System SSR Admin Portal** for Always-200 contract verification, consistency analysis, `Invalid`/`Unvalidated`/`Deleted` lifecycle governance, scheduling, and automated regression test execution.
 
 For full architectural deep-dives and design decisions, see:
 - [System Architecture Guide](ARCHITECTURE.md)
@@ -276,7 +276,7 @@ Default values in code are shown below so you only need to seed overrides or env
 | :--- | :--- | :--- |
 | `Validation:EnabledEngines:0` | `jsonlogic` | Indexed array (`0`, `1`, `2`, …) of enabled rule engines |
 | `Validation:EnabledEngines:1` | `cel` | |
-| `Validation:EnabledEngines:2` | `unique` | Built-in $O(N)$ composite uniqueness rule engine |
+| `Validation:EnabledEngines:2` | `unique` | Built-in `O(N)` composite uniqueness rule engine |
 | `Validation:DefaultEngine` | `jsonlogic` | Engine used when a rule omits `engine` |
 | `Validation:UnknownEngineBehavior` | `Fail` | `Fail` or `Skip` |
 | `Validation:RunQualityRulesOnDraftUpdate` | `true` | Evaluates quality rules on `PUT /api/submissions/{id}` |
