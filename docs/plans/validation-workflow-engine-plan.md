@@ -2,7 +2,7 @@
 
 - **Worktree:** `.worktrees/validation-workflow-engine`
 - **Branch:** `feature/validation-workflow-engine` (branched from `main` at `7379317`)
-- **Status:** Proposed Plan (Ready for Review)
+- **Status:** Implemented (Phases 0–5 Complete)
 
 ## Goals & Architectural Principles
 

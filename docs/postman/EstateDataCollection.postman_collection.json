@@ -3549,10 +3549,10 @@
     },
     {
       "name": "8. Authentication Mechanics & Verification",
-      "description": "Step-by-step walkthrough of every authentication and security mechanic across the Public and Admin Function Apps.\n\nPrerequisites:\n- For OAuth 2.0 steps (7.1, 7.2, 7.5, 7.6, 7.10): populate `entraTenantId`, `publicOAuth*`, and/or `adminOAuth*` in your Postman environment.\n- For negative auth checks (7.3, 7.7, 7.8, 7.9, 7.11, 7.13): ensure `Security:PublicAuth:Mode` / `Security:AdminAuth:Mode` is NOT `Disabled` on the target host.",
+      "description": "Step-by-step walkthrough of every authentication and security mechanic across the Public and Admin Function Apps.\n\nPrerequisites:\n- For OAuth 2.0 steps (8.1, 8.2, 8.5, 8.6, 8.10): populate `entraTenantId`, `publicOAuth*`, and/or `adminOAuth*` in your Postman environment.\n- For negative auth checks (8.3, 8.7, 8.8, 8.9, 8.11, 8.13): ensure `Security:PublicAuth:Mode` / `Security:AdminAuth:Mode` is NOT `Disabled` on the target host.",
       "item": [
         {
-          "name": "7.1 Acquire Public API OAuth 2.0 Token (Entra client_credentials)",
+          "name": "8.1 Acquire Public API OAuth 2.0 Token (Entra client_credentials)",
           "event": [
             {
               "listen": "test",
@@ -3596,7 +3596,7 @@
                 "token"
               ]
             },
-            "description": "Requests an M2M OAuth 2.0 access token from Microsoft Entra ID for the Public API (`scope` should typically be `api://<edc-public-app-id>/.default`). Automatically saves `access_token` into `publicAccessToken` so Folders 3–6 and Steps 7.5–7.6 use it immediately.",
+            "description": "Requests an M2M OAuth 2.0 access token from Microsoft Entra ID for the Public API (`scope` should typically be `api://<edc-public-app-id>/.default`). Automatically saves `access_token` into `publicAccessToken` so Folders 3–6 and Steps 8.5–8.6 use it immediately.",
             "body": {
               "mode": "urlencoded",
               "urlencoded": [
@@ -3626,7 +3626,7 @@
           "response": []
         },
         {
-          "name": "7.2 Acquire Admin Automation OAuth 2.0 Token (Entra client_credentials)",
+          "name": "8.2 Acquire Admin Automation OAuth 2.0 Token (Entra client_credentials)",
           "event": [
             {
               "listen": "test",
@@ -3670,7 +3670,7 @@
                 "token"
               ]
             },
-            "description": "Requests an Entra ID access token for the Admin `/api/*` Automation endpoints (`scope` should typically be `api://<edc-admin-app-id>/.default` with the `Edc.Admin.Automation` App Role or mapped Entra Group). Automatically saves `access_token` into `adminAccessToken` so Folders 1–2 and Step 7.10 use it immediately.",
+            "description": "Requests an Entra ID access token for the Admin `/api/*` Automation endpoints (`scope` should typically be `api://<edc-admin-app-id>/.default` with the `Edc.Admin.Automation` App Role or mapped Entra Group). Automatically saves `access_token` into `adminAccessToken` so Folders 1–2 and Step 8.10 use it immediately.",
             "body": {
               "mode": "urlencoded",
               "urlencoded": [
@@ -3700,7 +3700,7 @@
           "response": []
         },
         {
-          "name": "7.3 Public API — Unauthenticated Request Rejected (401)",
+          "name": "8.3 Public API — Unauthenticated Request Rejected (401)",
           "event": [
             {
               "listen": "test",
@@ -3749,7 +3749,7 @@
           "response": []
         },
         {
-          "name": "7.4 Public API — Subscription Key Authentication (FaUAPI)",
+          "name": "8.4 Public API — Subscription Key Authentication (FaUAPI)",
           "event": [
             {
               "listen": "test",
@@ -3807,7 +3807,7 @@
           "response": []
         },
         {
-          "name": "7.5 Public API — OAuth 2.0 Bearer JWT Authentication",
+          "name": "8.5 Public API — OAuth 2.0 Bearer JWT Authentication",
           "event": [
             {
               "listen": "test",
@@ -3852,12 +3852,12 @@
                 "schemas"
               ]
             },
-            "description": "Authenticates against the Public API using the Entra ID Bearer JWT acquired in Step 7.1. Validated in-worker by `JwtAuthMiddleware` (OIDC JWKS asymmetric signature, `iss`, `aud`, `exp`, optional scopes/roles) and resolves `authMechanic = OAuth2`. Works in `SubscriptionKeyOrOAuth2` and `OAuth2` modes."
+            "description": "Authenticates against the Public API using the Entra ID Bearer JWT acquired in Step 8.1. Validated in-worker by `JwtAuthMiddleware` (OIDC JWKS asymmetric signature, `iss`, `aud`, `exp`, optional scopes/roles) and resolves `authMechanic = OAuth2`. Works in `SubscriptionKeyOrOAuth2` and `OAuth2` modes."
           },
           "response": []
         },
         {
-          "name": "7.6 Public API — Dual Mode (OAuth 2.0 + Subscription Key, OAuth Prioritised)",
+          "name": "8.6 Public API — Dual Mode (OAuth 2.0 + Subscription Key, OAuth Prioritised)",
           "event": [
             {
               "listen": "test",
@@ -3919,7 +3919,7 @@
           "response": []
         },
         {
-          "name": "7.7 Public API — Invalid Bearer Token + Valid Subscription Key Rejected (401, No Fallback)",
+          "name": "8.7 Public API — Invalid Bearer Token + Valid Subscription Key Rejected (401, No Fallback)",
           "event": [
             {
               "listen": "test",
@@ -3980,7 +3980,7 @@
           "response": []
         },
         {
-          "name": "7.8 Public API — Spoofed X-FaUAPI-Client-Id Alone Rejected (401)",
+          "name": "8.8 Public API — Spoofed X-FaUAPI-Client-Id Alone Rejected (401)",
           "event": [
             {
               "listen": "test",
@@ -4030,7 +4030,7 @@
           "response": []
         },
         {
-          "name": "7.9 Admin API — Missing Bearer Token Rejected (401)",
+          "name": "8.9 Admin API — Missing Bearer Token Rejected (401)",
           "event": [
             {
               "listen": "test",
@@ -4079,7 +4079,7 @@
           "response": []
         },
         {
-          "name": "7.10 Admin API — Valid Automation Bearer JWT (200)",
+          "name": "8.10 Admin API — Valid Automation Bearer JWT (200)",
           "event": [
             {
               "listen": "test",
@@ -4128,12 +4128,12 @@
                 "schemas"
               ]
             },
-            "description": "Calls Admin `/api/schemas` with `x-functions-key` + the Entra ID Bearer JWT acquired in Step 7.2. Verifies JWT signature/issuer/audience/tenant (`AllowedTenantIds`) and `[RequireRoles(AdminRoleKeys.Automation)]` via `RoleMappings` (supporting both App Roles and Entra Security Group GUIDs)."
+            "description": "Calls Admin `/api/schemas` with `x-functions-key` + the Entra ID Bearer JWT acquired in Step 8.2. Verifies JWT signature/issuer/audience/tenant (`AllowedTenantIds`) and `[RequireRoles(AdminRoleKeys.Automation)]` via `RoleMappings` (supporting both App Roles and Entra Security Group GUIDs)."
           },
           "response": []
         },
         {
-          "name": "7.11 Admin UI — Unauthenticated GET Redirects to Entra Login (302)",
+          "name": "8.11 Admin UI — Unauthenticated GET Redirects to Entra Login (302)",
           "event": [
             {
               "listen": "test",
@@ -4183,7 +4183,7 @@
           }
         },
         {
-          "name": "7.12 Admin UI — Authenticated GET with Synthetic Easy Auth Header (Local Dev Only)",
+          "name": "8.12 Admin UI — Authenticated GET with Synthetic Easy Auth Header (Local Dev Only)",
           "event": [
             {
               "listen": "prerequest",
@@ -4265,7 +4265,7 @@
           "response": []
         },
         {
-          "name": "7.13 Admin UI — Cross-Origin POST Blocked by CSRF Guard (403)",
+          "name": "8.13 Admin UI — Cross-Origin POST Blocked by CSRF Guard (403)",
           "event": [
             {
               "listen": "prerequest",
@@ -4351,7 +4351,7 @@
           "response": []
         },
         {
-          "name": "7.14 Admin UI — Same-Origin POST Allowed by CSRF Guard",
+          "name": "8.14 Admin UI — Same-Origin POST Allowed by CSRF Guard",
           "event": [
             {
               "listen": "prerequest",
