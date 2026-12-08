@@ -149,6 +149,11 @@ public sealed record SubmissionDetailViewModel(
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(Detail?.Session.ProcessedBundlePrefix))
+            {
+                return Detail.Session.ProcessedBundlePrefix;
+            }
+
             var blobName = ProcessedBlobName;
             if (string.IsNullOrWhiteSpace(blobName))
             {
@@ -158,7 +163,7 @@ public sealed record SubmissionDetailViewModel(
             const string payloadSuffix = "/payload.json";
             return blobName.EndsWith(payloadSuffix, StringComparison.OrdinalIgnoreCase)
                 ? blobName[..(blobName.Length - "payload.json".Length)]
-                : blobName;
+                : string.Empty;
         }
     }
 
