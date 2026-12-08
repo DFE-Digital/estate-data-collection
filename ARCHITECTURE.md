@@ -120,6 +120,8 @@ graph LR
 
 ## 3. Pluggable Validation Workflow Pipeline
 
+> For a complete breakdown of every workflow step, validation engine, enricher, trigger, and pipeline, see [Validation Workflow Steps, Engines & Pipelines](docs/VALIDATION-WORKFLOW.md).
+
 Payloads submitted via the Public API and fixtures evaluated during contract verification/regression testing share a modular, data-driven pipeline orchestrated by `IValidationWorkflowRunner` (`WorkflowRunner`) and `IWorkflowStep` bindings (resolved per operation and optional `SchemaValidationPolicy.WorkflowPipelineKey ?? "Default"`):
 
 1. **Step 1 — `json-schema` (`JsonSchemaWorkflowStep` → `JsonSchemaNetValidator`):** Evaluates JSON Schema Draft 2020-12 or Draft-07 using isolated per-compile registries (`JsonSchemaCompiler`) so repeated `$id` URIs across versions never collide.
