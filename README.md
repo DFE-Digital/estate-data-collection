@@ -6,7 +6,7 @@ The service evaluates incoming survey and estate payloads through a composable *
 
 For full architectural deep-dives and design decisions, see:
 - [System Architecture Guide](ARCHITECTURE.md)
-- [Validation Workflow Engine Implementation Plan](docs/plans/validation-workflow-engine-plan.md)
+- [Validation Workflow Steps, Engines & Pipelines Guide](docs/VALIDATION-WORKFLOW.md)
 - [Architecture Decision Records (ADRs)](docs/DECISIONS.md) (including [ADR 0022: Authoring Schema Test Fixtures & Expected Errors](docs/decisions/0022-authoring-schema-test-fixtures-and-expected-errors.md))
 - [Postman Development & Test Kit](docs/POSTMAN.md)
 - [Deployment & Operations Guide](docs/DEPLOYMENT.md)
