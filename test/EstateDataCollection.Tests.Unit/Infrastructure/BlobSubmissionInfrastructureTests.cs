@@ -186,7 +186,79 @@ public class BlobSubmissionInfrastructureTests
     }
 
     [Fact]
-    public async Task PromoteToProcessedAsync_With_Legacy_ProcessedBlobNameFormat_Should_Still_Resolve_Flat_Payload_Path()
+    public async Task PromoteToProcessedAsync_With_Legacy_Flat_ProcessedBlobNameFormat_Should_Place_Payload_Inside_Bundle_Folder()
+    {
+        // Arrange
+        var submissionId = Guid.NewGuid();
+        var session = new SubmissionSession
+        {
+            SubmissionId = submissionId,
+            SchemaName = "edc-survey-elements",
+            SchemaVersion = 1
+        };
+
+        var blobServiceClient = Substitute.For<BlobServiceClient>();
+        var payloadContainer = Substitute.For<BlobContainerClient>();
+        var processedContainer = Substitute.For<BlobContainerClient>();
+        var draftBlob = Substitute.For<BlobClient>();
+        var workingSessionBlob = Substitute.For<BlobClient>();
+        var processedPayloadBlob = Substitute.For<BlobClient>();
+        var processedSessionBlob = Substitute.For<BlobClient>();
+
+        var expectedPrefix = $"urn=104521/schema=edc-survey-elements/v=1/{submissionId}/";
+
+        draftBlob.ExistsAsync(Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue(true, Substitute.For<Response>()));
+        draftBlob.DownloadContentAsync(Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue(
+                BlobsModelFactory.BlobDownloadResult(BinaryData.FromString("""{"urn":104521}""")),
+                Substitute.For<Response>()));
+
+        workingSessionBlob.ExistsAsync(Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue(true, Substitute.For<Response>()));
+        workingSessionBlob.DownloadContentAsync(Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue(
+                BlobsModelFactory.BlobDownloadResult(BinaryData.FromString(JsonSerializer.Serialize(session))),
+                Substitute.For<Response>()));
+        workingSessionBlob.UploadAsync(Arg.Any<Stream>(), Arg.Any<BlobUploadOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Response.FromValue(Substitute.For<BlobContentInfo>(), Substitute.For<Response>()));
+
+        processedPayloadBlob.Uri.Returns(new Uri($"https://storage.local/processed/{expectedPrefix}payload.json"));
+
+        blobServiceClient.GetBlobContainerClient("payloads").Returns(payloadContainer);
+        blobServiceClient.GetBlobContainerClient("processed").Returns(processedContainer);
+        payloadContainer.GetBlobClient($"{submissionId}/draft.json").Returns(draftBlob);
+        payloadContainer.GetBlobClient($"{submissionId}/session.json").Returns(workingSessionBlob);
+        processedContainer.GetBlobClient($"{expectedPrefix}payload.json").Returns(processedPayloadBlob);
+        processedContainer.GetBlobClient($"{expectedPrefix}session.json").Returns(processedSessionBlob);
+
+        var infra = new BlobSubmissionInfrastructure(
+            blobServiceClient,
+            Options.Create(new BlobSubmissionRepositoryOptions
+            {
+                PayloadContainerName = "payloads",
+                ProcessedContainerName = "processed",
+                ProcessedBlobNameFormat = "urn={urn}/schema={schemaName}/v={schemaVersion}/{submissionId}.json"
+            }));
+
+        // Act
+        var uri = (await infra.PromoteToProcessedAsync(
+            submissionId,
+            "URN",
+            "104521",
+            "edc-survey-elements",
+            1,
+            CancellationToken.None)).ShouldSucceed();
+
+        // Assert
+        uri.Should().EndWith($"{expectedPrefix}payload.json");
+        processedContainer.Received(1).GetBlobClient($"{expectedPrefix}payload.json");
+        processedContainer.Received(1).GetBlobClient($"{expectedPrefix}session.json");
+        processedContainer.DidNotReceive().GetBlobClient($"urn=104521/schema=edc-survey-elements/v=1/{submissionId}.json");
+    }
+
+    [Fact]
+    public async Task PromoteToProcessedAsync_With_Custom_Bundle_Filename_Should_Preserve_Filename_Inside_Bundle_Folder()
     {
         // Arrange
         var submissionId = Guid.NewGuid();
@@ -207,13 +279,13 @@ public class BlobSubmissionInfrastructureTests
             {
                 PayloadContainerName = "payloads",
                 ProcessedContainerName = "processed",
-                ProcessedBlobNameFormat = "urn={urn}/schema={schemaName}/v={schemaVersion}/{submissionId}.json"
+                ProcessedBlobNameFormat = "urn={establishmentIdentifier}/schema={schemaName}/v={schemaVersion}/{submissionId}/canonical.json"
             }));
 
         // Act
         await infra.PromoteToProcessedAsync(submissionId, "URN", "104521", "edc-survey-elements", 1, CancellationToken.None);
 
         // Assert
-        processedContainer.Received(1).GetBlobClient($"urn=104521/schema=edc-survey-elements/v=1/{submissionId}.json");
+        processedContainer.Received(1).GetBlobClient($"urn=104521/schema=edc-survey-elements/v=1/{submissionId}/canonical.json");
     }
 }

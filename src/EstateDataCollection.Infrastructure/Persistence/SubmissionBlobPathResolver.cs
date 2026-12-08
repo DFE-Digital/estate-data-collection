@@ -145,6 +145,38 @@ internal static class SubmissionBlobPathResolver
             submissionId,
             defaultIdentifierType);
 
+        return ResolveProcessedBundlePrefixFromBlobName(resolvedBlobName, submissionId);
+    }
+
+    public static string ResolveProcessedBundlePayloadBlobName(
+        string processedBlobNameFormat,
+        string? identifierType,
+        string? identifierValue,
+        string schemaName,
+        int schemaVersion,
+        Guid submissionId,
+        string defaultIdentifierType = SchemaIdentifierConfig.NoneType)
+    {
+        var resolvedBlobName = ResolveProcessedBlobName(
+            processedBlobNameFormat,
+            identifierType,
+            identifierValue,
+            schemaName,
+            schemaVersion,
+            submissionId,
+            defaultIdentifierType);
+
+        var bundlePrefix = ResolveProcessedBundlePrefixFromBlobName(resolvedBlobName, submissionId);
+
+        // Keep the canonical payload inside the self-contained {submissionId}/ bundle folder even when
+        // a legacy flat format (e.g. ".../{submissionId}.json") is still configured in an environment.
+        return resolvedBlobName.StartsWith(bundlePrefix, StringComparison.OrdinalIgnoreCase)
+            ? resolvedBlobName
+            : BuildProcessedPayloadBlobName(bundlePrefix);
+    }
+
+    private static string ResolveProcessedBundlePrefixFromBlobName(string resolvedBlobName, Guid submissionId)
+    {
         var lastSlash = resolvedBlobName.LastIndexOf('/');
         var directory = lastSlash >= 0 ? resolvedBlobName[..(lastSlash + 1)] : string.Empty;
 
