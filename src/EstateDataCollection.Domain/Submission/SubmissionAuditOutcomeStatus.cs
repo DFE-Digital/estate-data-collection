@@ -1,8 +1,9 @@
 using System.Text.Json.Serialization;
+using EstateDataCollection.Common.Converters;
 
 namespace EstateDataCollection.Domain.Submission;
 
-[JsonConverter(typeof(JsonStringEnumConverter<SubmissionAuditOutcomeStatus>))]
+[JsonConverter(typeof(FallbackStringEnumJsonConverter<SubmissionAuditOutcomeStatus>))]
 public enum SubmissionAuditOutcomeStatus
 {
     Unknown = 0,
