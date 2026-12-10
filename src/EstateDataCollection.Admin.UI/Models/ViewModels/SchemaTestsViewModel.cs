@@ -55,7 +55,7 @@ public sealed record SchemaTestsViewModel(
             ? string.Empty
             : AppRoutes.AdminUi.SchemaTests(Detail.SchemaName, Detail.Version);
 
-    public LifecycleTagViewModel? StateTag => Detail is null ? null : LifecycleTagViewModel.From(Detail.State.Name);
+    public LifecycleTagViewModel? StateTag => Detail is null ? null : LifecycleTagViewModel.From(Detail.State);
 
     public int ValidFixturesCount => ValidFixtureRawList.Count;
 

@@ -6,4 +6,5 @@ public sealed record RegisteredValidationEngineRowViewModel(
     string KindLabel,
     string Description,
     string ApplicabilityText,
-    string ApplicabilityTagCssClass);
+    string ApplicabilityTagCssClass,
+    bool IsApplicable = false);

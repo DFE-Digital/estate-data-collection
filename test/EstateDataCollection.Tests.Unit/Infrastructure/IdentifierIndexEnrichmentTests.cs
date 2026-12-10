@@ -80,7 +80,7 @@ public sealed class IdentifierIndexEnrichmentTests
                 e.SubmissionId == submissionId &&
                 e.SchemaName == "edc_payload" &&
                 e.SchemaVersion == 1 &&
-                e.Status == "Draft" &&
+                e.Status == SubmissionLifecycleState.Draft &&
                 e.PayloadPath == $"{submissionId}/draft.json"),
             Arg.Any<CancellationToken>());
     }
@@ -134,7 +134,7 @@ public sealed class IdentifierIndexEnrichmentTests
                 e.SubmissionId == submissionId &&
                 e.SchemaName == "edc" &&
                 e.SchemaVersion == 1 &&
-                e.Status == "Finalised" &&
+                e.Status == SubmissionLifecycleState.Finalised &&
                 e.PayloadPath == $"{expectedPrefix}payload.json" &&
                 e.ProcessedBundlePrefix == expectedPrefix),
             Arg.Any<CancellationToken>());
@@ -176,7 +176,7 @@ public sealed class IdentifierIndexEnrichmentTests
             SubmissionId: submissionId,
             SchemaName: "edc",
             SchemaVersion: 1,
-            Status: "Finalised",
+            Status: SubmissionLifecycleState.Finalised,
             UpdatedAtUtc: DateTimeOffset.UtcNow,
             PayloadPath: legacyPayloadPath,
             ProcessedBundlePrefix: bundlePrefix);

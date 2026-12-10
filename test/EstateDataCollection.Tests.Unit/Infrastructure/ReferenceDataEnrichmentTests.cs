@@ -127,7 +127,7 @@ public sealed class ReferenceDataEnrichmentTests
         report.Errors.Should().BeEmpty();
         report.EffectiveIssues.Values.SelectMany(x => x).Should().BeEmpty();
         report.EngineTraces!.Single(t => t.Descriptor.EngineId == WorkflowStepIds.ReferenceDataEnrichment)
-            .Outcome.Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
+            .Outcome.Key.Should().Be(SubmissionProcessOutcome.Succeeded);
     }
 
     [Fact]

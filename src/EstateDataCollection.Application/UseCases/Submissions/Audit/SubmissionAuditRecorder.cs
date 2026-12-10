@@ -26,7 +26,7 @@ internal static class SubmissionAuditRecorder
         string action,
         string? schemaName,
         int? schemaVersion,
-        string outcomeStatus,
+        SubmissionAuditOutcomeStatus outcomeStatus,
         int httpStatus,
         IReadOnlyList<SubmissionProcessExecution> processesConsumed,
         string? errorCode = null,

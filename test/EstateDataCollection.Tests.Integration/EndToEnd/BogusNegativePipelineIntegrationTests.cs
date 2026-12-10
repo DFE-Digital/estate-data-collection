@@ -10,6 +10,8 @@ using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
+using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fuzzing;
 using EstateDataCollection.Tests.Integration.Builders;
@@ -114,7 +116,7 @@ public sealed class BogusNegativePipelineIntegrationTests(AzuriteFixture fixture
         update.IsSuccessful.Should().BeTrue($"valid Bogus baseline for {profile} must succeed");
         update.PendingErrors.Should().BeEmpty();
         status.IsReadyToFinalise.Should().BeTrue();
-        finalise.Status.Should().Be("Finalised");
+        finalise.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         finalise.IdentifierType.Should().Be(contract.IdentifierConfig.Type);
         finalise.Identifier.Should().NotBeNullOrWhiteSpace();
     }
@@ -165,8 +167,8 @@ public sealed class BogusNegativePipelineIntegrationTests(AzuriteFixture fixture
         auditEntries.Should().HaveCount(4);
         auditEntries.Select(e => e.Action).Should().Equal(
             "CreateSubmission", "UpdateSubmission", "CheckSubmissionStatus", "FinaliseSubmission");
-        auditEntries[1].Outcome.Status.Should().Be("SavedWithPendingErrors");
-        auditEntries[3].Outcome.Status.Should().Be("Rejected");
+        auditEntries[1].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.SavedWithPendingErrors);
+        auditEntries[3].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Rejected);
         auditEntries[3].Outcome.HttpStatus.Should().Be(422);
     }
 
@@ -297,7 +299,7 @@ public sealed class BogusNegativePipelineIntegrationTests(AzuriteFixture fixture
 
         // Assert
         ingestResult.Promoted.Should().BeFalse();
-        ingestResult.Status.Should().Be("Invalid");
+        ingestResult.Status.Key.Should().Be(DraftIngestionStatus.Invalid);
         ingestResult.HasErrorReport.Should().BeTrue();
         (await schemasContainer.GetBlobClient($"{draftSchemaName}/v1.error.json").ExistsAsync()).Value.Should().BeTrue();
         (await _harness.Get<ISchemaRegistry>().ExistsAsync(draftSchemaName, 1)).ShouldSucceed().Should().BeTrue();

@@ -35,7 +35,7 @@ public sealed class SignOffAndDeleteSchemaUseCaseTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        result.Value.State.Name.Should().Be("Validated");
+        result.Value.State.Key.Should().Be(SchemaLifecycleState.Validated);
         result.Value.SignedOffBy.Should().Be("chris.kelly@education.gov.uk");
         meta.State.Should().Be(SchemaLifecycleState.Validated);
         meta.SignedOffBy.Should().Be("chris.kelly@education.gov.uk");
@@ -97,7 +97,7 @@ public sealed class SignOffAndDeleteSchemaUseCaseTests
         result.IsSuccess.Should().BeTrue();
         result.Value.SchemaName.Should().Be("ccd-elem");
         result.Value.Version.Should().Be(1);
-        result.Value.State.Name.Should().Be("Deleted");
+        result.Value.State.Key.Should().Be(SchemaLifecycleState.Deleted);
         result.Value.ErrorReportPreserved.Should().BeTrue();
     }
 }

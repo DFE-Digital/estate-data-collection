@@ -317,7 +317,7 @@ public class BlobSubmissionInfrastructure(
                 ["schema_name"] = schemaName,
                 ["schema_version"] = schemaVersion.ToString(),
                 ["payload_sha256"] = sha256,
-                ["status"] = "ReadyForCde",
+                ["status"] = ProcessedArtifactStatus.ReadyForCde.ToString(),
                 ["finalized_at_utc"] = DateTimeOffset.UtcNow.ToString("O")
             };
 
@@ -400,7 +400,7 @@ public class BlobSubmissionInfrastructure(
                     SubmissionId: submissionId,
                     SchemaName: schemaName,
                     SchemaVersion: schemaVersion,
-                    Status: "Finalised",
+                    Status: SubmissionLifecycleState.Finalised,
                     UpdatedAtUtc: DateTimeOffset.UtcNow,
                     PayloadPath: targetBlobName,
                     ProcessedBundlePrefix: bundlePrefix);

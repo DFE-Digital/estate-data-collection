@@ -65,7 +65,7 @@ public class GetSubmissionStatusUseCaseTests
         var result = (await _sut.ExecuteAsync(request)).ShouldSucceed();
 
         // Assert
-        result.Status.Should().Be("Finalised");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         result.FinalisedAtUtc.Should().NotBeNull();
         result.HasDraftPayload.Should().BeFalse();
         result.IsReadyToFinalise.Should().BeFalse();
@@ -92,7 +92,7 @@ public class GetSubmissionStatusUseCaseTests
         var result = (await _sut.ExecuteAsync(request)).ShouldSucceed();
 
         // Assert
-        result.Status.Should().Be("Draft");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         result.HasDraftPayload.Should().BeFalse();
         result.IsReadyToFinalise.Should().BeFalse();
         result.PendingErrors.Should().ContainSingle(e => e.PropertyPath == "$" && e.Message.Contains("No draft payload"));
@@ -121,7 +121,7 @@ public class GetSubmissionStatusUseCaseTests
         var result = (await _sut.ExecuteAsync(request)).ShouldSucceed();
 
         // Assert
-        result.Status.Should().Be("Draft");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         result.HasDraftPayload.Should().BeTrue();
         result.IsReadyToFinalise.Should().BeFalse();
         result.PendingErrors.Should().NotBeEmpty();
@@ -150,7 +150,7 @@ public class GetSubmissionStatusUseCaseTests
         var result = (await _sut.ExecuteAsync(request)).ShouldSucceed();
 
         // Assert
-        result.Status.Should().Be("Draft");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         result.HasDraftPayload.Should().BeTrue();
         result.IsReadyToFinalise.Should().BeTrue();
         result.PendingErrors.Should().BeEmpty();

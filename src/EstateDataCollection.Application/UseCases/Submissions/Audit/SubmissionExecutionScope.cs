@@ -78,9 +78,9 @@ public sealed class SubmissionExecutionScope : IDisposable
     public bool IsAuditEnabled { get; private set; }
     public string? SchemaName { get; private set; }
     public int? SchemaVersion { get; private set; }
-    public string? OutcomeStatus { get; private set; }
+    public SubmissionAuditOutcomeStatus? OutcomeStatus { get; private set; }
     public int? HttpStatus { get; private set; }
-    public string? FailureOutcomeStatus { get; private set; }
+    public SubmissionAuditOutcomeStatus? FailureOutcomeStatus { get; private set; }
     public string? Message { get; private set; }
     public IReadOnlyList<ValidationError>? ValidationErrors { get; private set; }
     public SubmissionAuditIdentifier? Identifier { get; private set; }
@@ -171,7 +171,7 @@ public sealed class SubmissionExecutionScope : IDisposable
         SubmissionAuditIdentifier? identifier = null,
         IReadOnlyList<ValidationError>? validationErrors = null,
         string? message = null,
-        string? failureOutcomeStatus = null,
+        SubmissionAuditOutcomeStatus? failureOutcomeStatus = null,
         IReadOnlyDictionary<string, string>? details = null)
     {
         if (identifier is not null)
@@ -201,7 +201,7 @@ public sealed class SubmissionExecutionScope : IDisposable
     }
 
     public void SetAuditOutcome(
-        string outcomeStatus,
+        SubmissionAuditOutcomeStatus outcomeStatus,
         int httpStatus = 200,
         string? message = null,
         IReadOnlyList<ValidationError>? validationErrors = null,
@@ -361,7 +361,7 @@ public sealed class SubmissionExecutionScope : IDisposable
     public async Task RecordAuditAsync(
         string? schemaName,
         int? schemaVersion,
-        string outcomeStatus,
+        SubmissionAuditOutcomeStatus outcomeStatus,
         int httpStatus,
         string? errorCode = null,
         string? message = null,
@@ -371,7 +371,7 @@ public sealed class SubmissionExecutionScope : IDisposable
         string? actor = null,
         CancellationToken cancellationToken = default)
     {
-        _rootActivity?.SetTag("outcome.status", outcomeStatus);
+        _rootActivity?.SetTag("outcome.status", outcomeStatus.ToString());
         _rootActivity?.SetTag("http.status", httpStatus);
         if (!string.IsNullOrWhiteSpace(errorCode))
         {
@@ -410,7 +410,7 @@ public sealed class SubmissionExecutionScope : IDisposable
         string? schemaName,
         int? schemaVersion,
         Error error,
-        string? outcomeStatus = null,
+        SubmissionAuditOutcomeStatus? outcomeStatus = null,
         string? message = null,
         IReadOnlyList<ValidationError>? validationErrors = null,
         SubmissionAuditIdentifier? identifier = null,
@@ -419,8 +419,8 @@ public sealed class SubmissionExecutionScope : IDisposable
         CancellationToken cancellationToken = default)
     {
         var resolvedStatus = outcomeStatus ?? (error.Type is ErrorType.Validation or ErrorType.Forbidden or ErrorType.Conflict
-            ? "Rejected"
-            : "Failed");
+            ? SubmissionAuditOutcomeStatus.Rejected
+            : SubmissionAuditOutcomeStatus.Failed);
 
         _rootActivity?.SetStatus(ActivityStatusCode.Error, message ?? error.Description ?? error.Code);
 

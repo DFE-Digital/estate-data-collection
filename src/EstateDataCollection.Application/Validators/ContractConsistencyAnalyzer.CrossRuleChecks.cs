@@ -10,12 +10,13 @@ public sealed partial class ContractConsistencyAnalyser
         string varPath,
         string literalValue,
         string ruleId,
-        string scope,
+        EvaluationScope scope,
         SchemaAstNode rootAst,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
         var allowRootFallback = !varPath.StartsWith("$parent", StringComparison.Ordinal) &&
-                                !varPath.StartsWith("$root", StringComparison.Ordinal);
+                                !varPath.StartsWith("$root", StringComparison.Ordinal) &&
+                                !varPath.StartsWith("__edc_parent", StringComparison.Ordinal);
         var res = ResolveExpressionReference(rootAst, scope, varPath, allowRootFallback);
         if (res.Status != AstLookupStatus.Found || res.Node?.EnumValues is not { Count: > 0 } enumVals)
         {
@@ -32,7 +33,7 @@ public sealed partial class ContractConsistencyAnalyser
 
         addFinding(
             RuleSeverity.Error,
-            ToJsonPointer(res.CanonicalPath ?? scope),
+            ToJsonPointer(res.CanonicalPath ?? scope.AncestorBasePath),
             ConsistencyAnalyserMessages.EnumLiteralMismatch(ruleId, varPath, literalValue, allowedValuesJoined, caseMatch),
             ruleId,
             new Dictionary<string, object?>

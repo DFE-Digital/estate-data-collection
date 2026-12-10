@@ -1,6 +1,7 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.Audit;
 
@@ -50,7 +51,7 @@ public sealed class SubmissionUseCaseAuditDecorator<TResult, TRequest>(
             await scope.RecordAuditAsync(
                 scope.SchemaName,
                 scope.SchemaVersion,
-                scope.OutcomeStatus ?? "Succeeded",
+                scope.OutcomeStatus ?? SubmissionAuditOutcomeStatus.Succeeded,
                 scope.HttpStatus ?? 200,
                 message: scope.Message,
                 validationErrors: scope.ValidationErrors,

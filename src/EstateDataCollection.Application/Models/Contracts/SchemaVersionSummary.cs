@@ -28,7 +28,7 @@ namespace EstateDataCollection.Application.Models.Contracts;
 public sealed record SchemaVersionSummary(
     string SchemaName,
     int Version,
-    Node<int> State,
+    Node<SchemaLifecycleState> State,
     DateTimeOffset? EffectiveFromUtc,
     DateTimeOffset? EffectiveToUtc,
     bool IsActiveNow,

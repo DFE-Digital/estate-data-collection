@@ -7,7 +7,7 @@ namespace EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
 public sealed record SubmitSchemaResult(
     string SchemaName,
     int Version,
-    Node<int> State,
+    Node<SchemaLifecycleState> State,
     string Sha256Hash,
     DateTimeOffset? EffectiveFromUtc,
     DateTimeOffset? EffectiveToUtc,

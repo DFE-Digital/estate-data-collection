@@ -4,6 +4,7 @@ using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Xunit;
 
@@ -83,7 +84,7 @@ public sealed class WorkbenchAndSchemaDetailViewModelTests
             [
                 new ValidationEngineTrace(
                     new WorkflowEngineDescriptor("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema, "Validates structure"),
-                    "Succeeded",
+                    SubmissionProcessOutcome.Succeeded,
                     3,
                     0,
                     2,

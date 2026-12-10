@@ -62,7 +62,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         recorded.Should().NotBeNull();
         recorded!.SubmissionId.Should().Be(result.SubmissionId);
         recorded.Action.Should().Be("CreateSubmission");
-        recorded.Outcome.Status.Should().Be("Succeeded");
+        recorded.Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Succeeded);
         recorded.Outcome.HttpStatus.Should().Be(201);
         recorded.ProcessesConsumed.Select(p => p.ProcessName)
             .Should().Contain(["SchemaResolution", "BlobStorage:CreateSession"]);
@@ -176,7 +176,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         result.IsSuccessful.Should().BeFalse();
         recorded.Should().NotBeNull();
         recorded!.Action.Should().Be("UpdateSubmission");
-        recorded.Outcome.Status.Should().Be("SavedWithPendingErrors");
+        recorded.Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.SavedWithPendingErrors);
         recorded.Outcome.HttpStatus.Should().Be(200);
         recorded.Outcome.ValidationErrorCount.Should().Be(1);
         recorded.ProcessesConsumed.Should().Contain(p => p.ProcessName == "JsonSchemaValidator" && p.Engine == "json-schema");

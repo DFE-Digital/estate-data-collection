@@ -50,8 +50,8 @@ public sealed class JsonSchemaWorkflowStep(
         context.EngineTraces.Add(new ValidationEngineTrace(
             Descriptor: EngineDescriptor,
             Outcome: schemaErrorCount == 0
-                ? nameof(SubmissionProcessOutcome.Succeeded)
-                : nameof(SubmissionProcessOutcome.ValidationErrorsFound),
+                ? SubmissionProcessOutcome.Succeeded
+                : SubmissionProcessOutcome.ValidationErrorsFound,
             ItemsEvaluated: 1,
             ViolationCount: schemaErrorCount,
             DurationMs: schemaDurationMs,

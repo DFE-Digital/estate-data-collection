@@ -7,6 +7,7 @@ using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +35,7 @@ public sealed class SchemaTestsPageRenderingTests
         var detail = new SchemaVersionDetailBuilder()
             .WithSchema("academy-return", 2)
             .WithState(SchemaLifecycleState.Active)
-            .WithQualityRule("capacity-check", "Capacity must be > 0", engine: "jsonlogic", severity: "ERROR", description: "Checks positive capacity")
+            .WithQualityRule("capacity-check", "Capacity must be > 0", engine: "jsonlogic", severity: RuleSeverity.Error, description: "Checks positive capacity")
             .WithIdentifier("URN", "/urn", required: true)
             .WithValidFixtures("""{"urn":123456,"capacity":50}""")
             .WithInvalidFixtures("""{"urn":123456,"capacity":-5}""")
@@ -47,7 +48,7 @@ public sealed class SchemaTestsPageRenderingTests
             .WithItem(
                 "academy-return",
                 version: 2,
-                state: "Active",
+                state: SchemaLifecycleState.Active,
                 passed: true,
                 hasFixtures: true,
                 validFixtureCount: 1,
@@ -59,7 +60,7 @@ public sealed class SchemaTestsPageRenderingTests
                 [
                     new ValidationEngineTrace(
                         new WorkflowEngineDescriptor("jsonlogic", "JsonLogic Engine", ValidationEngineKinds.QualityRule, "JsonLogic"),
-                        "Succeeded",
+                        SubmissionProcessOutcome.Succeeded,
                         2,
                         0,
                         3,

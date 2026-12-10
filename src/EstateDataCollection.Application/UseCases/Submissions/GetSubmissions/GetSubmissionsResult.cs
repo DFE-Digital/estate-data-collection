@@ -1,3 +1,4 @@
+using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissions;
@@ -7,5 +8,5 @@ public sealed record GetSubmissionsResult(
     IReadOnlyList<string> AvailableSchemaNames,
     string? SchemaName,
     int? SchemaVersion,
-    string? Status,
+    Node<SubmissionStatusFilter>? Status,
     string? Query);

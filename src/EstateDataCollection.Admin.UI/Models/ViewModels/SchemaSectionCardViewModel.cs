@@ -22,14 +22,13 @@ public sealed record SchemaSectionCardViewModel(
             .Select(v =>
             {
                 var hasIdConfig = v.IdentifierConfig is not null;
-                var isIdDisabled = hasIdConfig &&
-                    string.Equals(v.IdentifierConfig!.Type, "None", StringComparison.OrdinalIgnoreCase);
+                var isIdDisabled = hasIdConfig && v.IdentifierConfig!.IsDisabled;
                 var hasCustomId = hasIdConfig && !isIdDisabled;
 
-                var isRetired = v.State.Key == (int)SchemaLifecycleState.Retired;
-                var isDeleted = v.State.Key == (int)SchemaLifecycleState.Deleted;
-                var isInvalid = v.State.Key == (int)SchemaLifecycleState.Invalid;
-                var isUnvalidated = v.State.Key == (int)SchemaLifecycleState.Unvalidated;
+                var isRetired = v.State.Key == SchemaLifecycleState.Retired;
+                var isDeleted = v.State.Key == SchemaLifecycleState.Deleted;
+                var isInvalid = v.State.Key == SchemaLifecycleState.Invalid;
+                var isUnvalidated = v.State.Key == SchemaLifecycleState.Unvalidated;
 
                 var (testStatusTagText, testStatusTagCssClass) = ResolveTestStatus(v, isDeleted);
                 var hasTimestamp = v.LastTestRunAtUtc.HasValue;
@@ -59,7 +58,7 @@ public sealed record SchemaSectionCardViewModel(
 
                 return new SchemaVersionRowViewModel(
                     Version: v.Version,
-                    StateTag: LifecycleTagViewModel.From(v.State.Name),
+                    StateTag: LifecycleTagViewModel.From(v.State),
                     TestStatusTagText: testStatusTagText,
                     TestStatusTagCssClass: testStatusTagCssClass,
                     HasTestRunTimestamp: hasTimestamp,

@@ -18,7 +18,7 @@ public sealed record QualityRulesViewerViewModel(
                 Id: r.Id,
                 Description: r.Description ?? string.Empty,
                 Engine: r.Engine ?? string.Empty,
-                Severity: r.Severity ?? string.Empty,
+                Severity: r.Severity,
                 ErrorMessage: r.ErrorMessage))
             .ToList();
 

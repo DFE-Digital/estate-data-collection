@@ -7,6 +7,7 @@ using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,7 +57,7 @@ public sealed class DashboardAndSchemaCardRenderingTests
             .WithItem(
                 "school-site",
                 version: 1,
-                state: "Active",
+                state: SchemaLifecycleState.Active,
                 passed: true,
                 hasFixtures: true,
                 validFixtureCount: 1,
@@ -68,7 +69,7 @@ public sealed class DashboardAndSchemaCardRenderingTests
                 [
                     new ValidationEngineTrace(
                         new WorkflowEngineDescriptor("json-schema", "JsonSchema.Net", ValidationEngineKinds.StructuralSchema, "Schema"),
-                        "Succeeded",
+                        SubmissionProcessOutcome.Succeeded,
                         3,
                         0,
                         1)

@@ -2,6 +2,8 @@ using AwesomeAssertions;
 using EstateDataCollection.Admin.UI.Models;
 using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissions;
+using EstateDataCollection.Common;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Xunit;
@@ -26,7 +28,7 @@ public sealed class SubmissionViewModelPresentationTests
             .LastActivityAt(now)
             .WithIdentifier("URN", "104521")
             .WithDrafts(count: 2, lastDraftAtUtc: now)
-            .WithLastAudit("CheckSubmission", "ReadyToFinalise", 200, now, totalEvents: 3)
+            .WithLastAudit("CheckSubmission", SubmissionAuditOutcomeStatus.ReadyToFinalise, 200, now, totalEvents: 3)
             .Build();
 
         var statsResult = new GetSubmissionStatisticsResultBuilder()
@@ -36,7 +38,7 @@ public sealed class SubmissionViewModelPresentationTests
             .WithSchemaStatistic(
                 "cdc_survey",
                 version: 2,
-                state: "Active",
+                state: SchemaLifecycleState.Active,
                 totalSubmissions: 1,
                 draftSubmissions: 1,
                 draftWithPayloadSubmissions: 1,
@@ -69,9 +71,9 @@ public sealed class SubmissionViewModelPresentationTests
             .LastActivityAt(now)
             .WithIdentifier("URN", "104521")
             .WithDrafts(count: 2, lastDraftAtUtc: now)
-            .WithLastAudit("CheckSubmission", "ReadyToFinalise", 200, now, totalEvents: 3)
+            .WithLastAudit("CheckSubmission", SubmissionAuditOutcomeStatus.ReadyToFinalise, 200, now, totalEvents: 3)
             .Build();
-        var result = new GetSubmissionsResult([summary], ["cdc_survey"], "cdc_survey", 2, "Draft", null);
+        var result = new GetSubmissionsResult([summary], ["cdc_survey"], "cdc_survey", 2, SubmissionStatusFilter.Draft.ToNode(), null);
 
         // Act
         var listVm = new SubmissionsViewModel(CreateMeta("submissions"), result);
@@ -102,7 +104,7 @@ public sealed class SubmissionViewModelPresentationTests
                 .WithTimestamp(now)
                 .WithAction("CheckSubmission")
                 .WithActor("Acme Surveys (sub-acme-01)")
-                .WithOutcome("DraftPendingErrors", 200)
+                .WithOutcome(SubmissionAuditOutcomeStatus.DraftPendingErrors, 200)
                 .WithProcess(
                     SubmissionProcessCatalog.DraftPayloadMerger,
                     p => p.WithDurationMs(2).WithItemCount(1).WithSummary("Merged 1 chunk"))
@@ -156,7 +158,7 @@ public sealed class SubmissionViewModelPresentationTests
                 Sha256Hash: "ABC",
                 SizeBytes: 14,
                 FinalisedAtUtc: DateTimeOffset.UtcNow,
-                Status: "ReadyForCde"))
+                Status: ProcessedArtifactStatus.ReadyForCde))
             .Build();
 
         var bundleSession = SubmissionSession.Create("edc_payload", 1);
@@ -172,7 +174,7 @@ public sealed class SubmissionViewModelPresentationTests
                 Sha256Hash: "ABC",
                 SizeBytes: 14,
                 FinalisedAtUtc: DateTimeOffset.UtcNow,
-                Status: "ReadyForCde"))
+                Status: ProcessedArtifactStatus.ReadyForCde))
             .Build();
 
         // Act

@@ -40,7 +40,7 @@ namespace EstateDataCollection.Application.Models.Contracts;
 public sealed record SchemaVersionDetail(
     string SchemaName,
     int Version,
-    Node<int> State,
+    Node<SchemaLifecycleState> State,
     DateTimeOffset? EffectiveFromUtc,
     DateTimeOffset? EffectiveToUtc,
     bool IsActiveNow,

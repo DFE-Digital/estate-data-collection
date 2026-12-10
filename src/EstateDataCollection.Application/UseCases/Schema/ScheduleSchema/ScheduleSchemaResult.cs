@@ -6,7 +6,7 @@ namespace EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
 public sealed record ScheduleSchemaResult(
     string SchemaName,
     int Version,
-    Node<int> State,
+    Node<SchemaLifecycleState> State,
     DateTimeOffset? EffectiveFromUtc,
     DateTimeOffset? EffectiveToUtc,
     string Sha256Hash,

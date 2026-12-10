@@ -143,7 +143,7 @@ public sealed class BlobIdentifierIndexRepository(
     {
         try
         {
-            if (string.Equals(entry.Status, "Finalised", StringComparison.OrdinalIgnoreCase))
+            if (entry.Status == SubmissionLifecycleState.Finalised)
             {
                 var processedContainer = blobServiceClient.GetBlobContainerClient(options.Value.ProcessedContainerName);
                 if ((await processedContainer.ExistsAsync(cancellationToken)).Value)

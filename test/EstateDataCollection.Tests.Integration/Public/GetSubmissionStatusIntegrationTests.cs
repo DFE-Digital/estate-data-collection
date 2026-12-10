@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
 using EstateDataCollection.AzureFunctions.Public.Routes;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Fixtures;
 using EstateDataCollection.Tests.Integration.Builders;
 using EstateDataCollection.Tests.Integration.Extensions;
@@ -47,7 +48,7 @@ public sealed class GetSubmissionStatusIntegrationTests(AzuriteFixture fixture)
             .ShouldBeApiSuccess<GetSubmissionStatusResult>(StatusCodes.Status200OK);
 
         // Assert
-        status.Status.Should().Be("Draft");
+        status.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         status.HasDraftPayload.Should().BeFalse();
         status.IsReadyToFinalise.Should().BeFalse();
         status.PendingErrors.Should().NotBeEmpty();
@@ -72,7 +73,7 @@ public sealed class GetSubmissionStatusIntegrationTests(AzuriteFixture fixture)
             .ShouldBeApiSuccess<GetSubmissionStatusResult>(StatusCodes.Status200OK);
 
         // Assert
-        status.Status.Should().Be("Draft");
+        status.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         status.HasDraftPayload.Should().BeTrue();
         status.IsReadyToFinalise.Should().BeFalse();
         status.PendingErrors.Should().NotBeEmpty();
@@ -97,7 +98,7 @@ public sealed class GetSubmissionStatusIntegrationTests(AzuriteFixture fixture)
             .ShouldBeApiSuccess<GetSubmissionStatusResult>(StatusCodes.Status200OK);
 
         // Assert
-        status.Status.Should().Be("Draft");
+        status.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         status.HasDraftPayload.Should().BeTrue();
         status.IsReadyToFinalise.Should().BeTrue();
         status.PendingErrors.Should().BeEmpty();
@@ -129,7 +130,7 @@ public sealed class GetSubmissionStatusIntegrationTests(AzuriteFixture fixture)
             .ShouldBeApiSuccess<GetSubmissionStatusResult>(StatusCodes.Status200OK);
 
         // Assert
-        status.Status.Should().Be("Finalised");
+        status.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         status.FinalisedAtUtc.Should().NotBeNull();
         status.IsReadyToFinalise.Should().BeFalse();
         status.PendingErrors.Should().BeEmpty();

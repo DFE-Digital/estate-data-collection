@@ -81,11 +81,11 @@ public sealed class InvalidSchemaAndTombstoneLifecycleTests(AzuriteFixture fixtu
             .ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
 
         // Assert
-        submitted.State!.Name.Should().Be("Invalid");
+        submitted.State!.Key.Should().Be(SchemaLifecycleState.Invalid);
         submitted.HasErrorReport.Should().BeTrue();
         submitted.Issues.Should().ContainKey(RuleSeverity.Error);
         errorJsonExists.Should().BeTrue();
-        detail.State.Name.Should().Be("Invalid");
+        detail.State.Key.Should().Be(SchemaLifecycleState.Invalid);
         detail.HasErrorReport.Should().BeTrue();
         detail.ErrorReport.Should().NotBeNull();
     }
@@ -119,7 +119,7 @@ public sealed class InvalidSchemaAndTombstoneLifecycleTests(AzuriteFixture fixtu
             CancellationToken.None);
 
         // Assert
-        adminList.Schemas.Should().Contain(c => c.SchemaName == schemaName && c.Versions.Any(v => v.State.Name == "Invalid" && v.HasErrorReport));
+        adminList.Schemas.Should().Contain(c => c.SchemaName == schemaName && c.Versions.Any(v => v.State.Key == SchemaLifecycleState.Invalid && v.HasErrorReport));
         publicRes.ShouldHaveStatusCode(StatusCodes.Status404NotFound);
         scheduleResp.ShouldHaveStatusCode(StatusCodes.Status422UnprocessableEntity);
     }
@@ -142,7 +142,7 @@ public sealed class InvalidSchemaAndTombstoneLifecycleTests(AzuriteFixture fixtu
         var schemasContainer = _harness.BlobClient.GetBlobContainerClient(_harness.SchemasContainerName);
 
         // Assert
-        deleted.State.Name.Should().Be("Deleted");
+        deleted.State.Key.Should().Be(SchemaLifecycleState.Deleted);
         deleted.ErrorReportPreserved.Should().BeTrue();
         (await schemasContainer.GetBlobClient($"{schemaName}/v1.schema.json").ExistsAsync()).Value.Should().BeFalse();
         (await schemasContainer.GetBlobClient($"{schemaName}/v1.rules.json").ExistsAsync()).Value.Should().BeFalse();
@@ -195,7 +195,7 @@ public sealed class InvalidSchemaAndTombstoneLifecycleTests(AzuriteFixture fixtu
         draftV1Result.IsFailure.Should().BeTrue();
         draftV1Result.Error.Code.Should().Be("Schema.AlreadyExists");
         v2.Version.Should().Be(2);
-        v2.State!.Name.Should().Be("Validated");
+        v2.State!.Key.Should().Be(SchemaLifecycleState.Validated);
     }
 
     private async Task SubmitInvalidV1Async(string schemaName)

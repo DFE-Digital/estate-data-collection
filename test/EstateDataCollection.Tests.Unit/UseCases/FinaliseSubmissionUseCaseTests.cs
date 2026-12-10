@@ -88,7 +88,7 @@ public sealed class FinaliseSubmissionUseCaseTests
         var result = (await _sut.ExecuteAsync(request)).ShouldSucceed();
 
         // Assert
-        result.Status.Should().Be("Finalised");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         result.Identifier.Should().Be("104521");
         result.IdentifierType.Should().Be("URN");
         result.ProcessedBlobUri.Should().Contain("processed/urn=104521");

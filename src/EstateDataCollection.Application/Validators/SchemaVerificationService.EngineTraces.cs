@@ -91,7 +91,7 @@ public sealed partial class SchemaVerificationService
                 state.ViolationCount += trace.ViolationCount;
                 state.ExplicitDurationMs += trace.DurationMs;
 
-                if (string.Equals(trace.Outcome, nameof(SubmissionProcessOutcome.Failed), StringComparison.Ordinal))
+                if (trace.Outcome.Key == SubmissionProcessOutcome.Failed)
                 {
                     state.HasFailure = true;
                     state.FirstIssue ??= trace.Summary;
@@ -196,7 +196,7 @@ public sealed partial class SchemaVerificationService
         {
             traces.Add(new ValidationEngineTrace(
                 schemaState.Descriptor,
-                nameof(SubmissionProcessOutcome.Skipped),
+                SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: 0,
@@ -205,10 +205,10 @@ public sealed partial class SchemaVerificationService
         else
         {
             var schemaOutcome = schemaState.HasFailure
-                ? nameof(SubmissionProcessOutcome.Failed)
+                ? SubmissionProcessOutcome.Failed
                 : schemaState.ViolationCount > 0
-                    ? nameof(SubmissionProcessOutcome.ValidationErrorsFound)
-                    : nameof(SubmissionProcessOutcome.Succeeded);
+                    ? SubmissionProcessOutcome.ValidationErrorsFound
+                    : SubmissionProcessOutcome.Succeeded;
 
             var schemaSummary = schemaState.HasFailure
                 ? schemaState.FirstIssue ?? SchemaValidationMessages.MalformedJsonSchema
@@ -231,7 +231,7 @@ public sealed partial class SchemaVerificationService
             {
                 traces.Add(new ValidationEngineTrace(
                     ruleState.Descriptor,
-                    nameof(SubmissionProcessOutcome.Skipped),
+                    SubmissionProcessOutcome.Skipped,
                     ItemsEvaluated: 0,
                     ViolationCount: 0,
                     DurationMs: ruleState.TotalDurationMs,
@@ -242,10 +242,10 @@ public sealed partial class SchemaVerificationService
             }
 
             var ruleOutcome = ruleState.HasFailure
-                ? nameof(SubmissionProcessOutcome.Failed)
+                ? SubmissionProcessOutcome.Failed
                 : ruleState.ViolationCount > 0
-                    ? nameof(SubmissionProcessOutcome.ValidationErrorsFound)
-                    : nameof(SubmissionProcessOutcome.Succeeded);
+                    ? SubmissionProcessOutcome.ValidationErrorsFound
+                    : SubmissionProcessOutcome.Succeeded;
 
             var ruleSummary = ruleState.HasFailure
                 ? ruleState.FirstIssue ?? SchemaValidationMessages.QualityRuleEngineEvalFailed
@@ -270,7 +270,7 @@ public sealed partial class SchemaVerificationService
         {
             traces.Add(new ValidationEngineTrace(
                 identifierState.Descriptor,
-                nameof(SubmissionProcessOutcome.Skipped),
+                SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: identifierState.TotalDurationMs,
@@ -281,8 +281,8 @@ public sealed partial class SchemaVerificationService
         else
         {
             var idOutcome = identifierState.ViolationCount > 0
-                ? nameof(SubmissionProcessOutcome.ValidationErrorsFound)
-                : nameof(SubmissionProcessOutcome.Succeeded);
+                ? SubmissionProcessOutcome.ValidationErrorsFound
+                : SubmissionProcessOutcome.Succeeded;
 
             var idSummary = identifierState.ViolationCount > 0
                 ? identifierState.FirstIssue ?? SchemaValidationMessages.IdentifierErrorsCount(identifierState.ViolationCount)
@@ -305,7 +305,7 @@ public sealed partial class SchemaVerificationService
         {
             traces.Add(new ValidationEngineTrace(
                 consistencyState.Descriptor,
-                nameof(SubmissionProcessOutcome.Skipped),
+                SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: consistencyState.TotalDurationMs,
@@ -316,8 +316,8 @@ public sealed partial class SchemaVerificationService
         else
         {
             var consistencyOutcome = consistencyState.ViolationCount > 0
-                ? nameof(SubmissionProcessOutcome.ValidationErrorsFound)
-                : nameof(SubmissionProcessOutcome.Succeeded);
+                ? SubmissionProcessOutcome.ValidationErrorsFound
+                : SubmissionProcessOutcome.Succeeded;
 
             var consistencySummary = consistencyState.ViolationCount > 0
                 ? consistencyState.FirstIssue ?? SchemaValidationMessages.ConsistencyErrorsCount(consistencyState.ViolationCount)

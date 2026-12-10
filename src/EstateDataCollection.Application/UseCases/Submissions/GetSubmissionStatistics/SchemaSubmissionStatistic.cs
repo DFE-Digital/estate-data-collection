@@ -1,9 +1,12 @@
+using EstateDataCollection.Common;
+using EstateDataCollection.Domain.Schema;
+
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatistics;
 
 public sealed record SchemaSubmissionStatistic(
     string SchemaName,
     int Version,
-    string SchemaState,
+    Node<SchemaLifecycleState>? SchemaState,
     int TotalSubmissions,
     int DraftSubmissions,
     int DraftWithPayloadSubmissions,

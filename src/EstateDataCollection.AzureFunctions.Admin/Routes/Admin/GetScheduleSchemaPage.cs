@@ -10,6 +10,7 @@ using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Domain.Schema;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -63,11 +64,11 @@ public sealed class GetScheduleSchemaPage(
         }
 
         var detail = detailResult.Value;
-        var selectedAction = detail.State.Name switch
+        var selectedAction = detail.State.Key switch
         {
-            "Deprecated" => "Deprecate",
-            "Active" => "Activate",
-            _ => "Schedule"
+            SchemaLifecycleState.Deprecated => SchemaLifecycleAction.Deprecate,
+            SchemaLifecycleState.Active => SchemaLifecycleAction.Activate,
+            _ => SchemaLifecycleAction.Schedule
         };
 
         var availableProperties = IdentifierPropertyDiscovery.FromFieldDescriptors(detail.Fields);

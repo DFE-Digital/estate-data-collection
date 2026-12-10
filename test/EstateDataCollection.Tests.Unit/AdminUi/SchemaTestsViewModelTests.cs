@@ -4,6 +4,7 @@ using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Xunit;
 
@@ -100,7 +101,7 @@ public sealed class SchemaTestsViewModelTests
         var detail = new SchemaVersionDetailBuilder()
             .WithSchema("cdc_survey", 1)
             .WithState(SchemaLifecycleState.Active)
-            .WithEngineTrace("json-schema", "JsonSchema.Net", ValidationEngineKinds.StructuralSchema, "Succeeded", 1, 0, 1)
+            .WithEngineTrace("json-schema", "JsonSchema.Net", ValidationEngineKinds.StructuralSchema, SubmissionProcessOutcome.Succeeded, 1, 0, 1)
             .Build();
 
         // Act
@@ -123,13 +124,13 @@ public sealed class SchemaTestsViewModelTests
             .WithItem(
                 "cdc_survey",
                 1,
-                "Active",
+                SchemaLifecycleState.Active,
                 passed: true,
                 engineTraces:
                 [
                     new ValidationEngineTrace(
                         new WorkflowEngineDescriptor("json-schema", "JsonSchema.Net", ValidationEngineKinds.StructuralSchema, "Schema"),
-                        "Succeeded",
+                        SubmissionProcessOutcome.Succeeded,
                         1,
                         0,
                         1)

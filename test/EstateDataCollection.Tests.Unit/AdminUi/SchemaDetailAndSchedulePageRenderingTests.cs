@@ -8,6 +8,7 @@ using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -52,7 +53,7 @@ public sealed class SchemaDetailAndSchedulePageRenderingTests
             .WithIdentifier("URN", "/school/urn", required: null)
             .WithValidFixtures("""{"school":{"urn":123456}}""")
             .WithInvalidFixtures("""{"school":{"urn":0}}""")
-            .WithEngineTrace("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema, "Succeeded", 3, 0, 2, "Schema valid")
+            .WithEngineTrace("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema, SubmissionProcessOutcome.Succeeded, 3, 0, 2, "Schema valid")
             .WithRegisteredEngine("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema)
             .WithRegisteredEngine("cel", "Google CEL Engine", ValidationEngineKinds.QualityRule)
             .Build();
@@ -103,7 +104,7 @@ public sealed class SchemaDetailAndSchedulePageRenderingTests
             SchemaName: "school-site",
             Version: 1,
             Detail: null,
-            SelectedAction: "Activate",
+            SelectedAction: SchemaLifecycleAction.Activate,
             EffectiveFromInput: "2026-11-16T09:00",
             IdentifierMode: "enabled",
             IdentifierProperty: "/establishment/laestab",

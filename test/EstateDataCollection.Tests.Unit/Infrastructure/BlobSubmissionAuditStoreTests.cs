@@ -66,7 +66,7 @@ public sealed class BlobSubmissionAuditStoreTests
             SchemaVersion = 1,
             TimestampUtc = timestamp,
             Action = "FinaliseSubmission",
-            Outcome = new SubmissionAuditOutcome { Status = "Succeeded", HttpStatus = 200, Message = "Promoted" }
+            Outcome = new SubmissionAuditOutcome { Status = SubmissionAuditOutcomeStatus.Succeeded, HttpStatus = 200, Message = "Promoted" }
         };
 
         // Act
@@ -124,7 +124,7 @@ public sealed class BlobSubmissionAuditStoreTests
             SchemaVersion = 1,
             TimestampUtc = timestamp,
             Action = "UpdateSubmission",
-            Outcome = new SubmissionAuditOutcome { Status = "Succeeded", HttpStatus = 200 }
+            Outcome = new SubmissionAuditOutcome { Status = SubmissionAuditOutcomeStatus.Succeeded, HttpStatus = 200 }
         };
 
         // Act

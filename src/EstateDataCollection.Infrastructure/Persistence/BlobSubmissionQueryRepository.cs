@@ -37,7 +37,7 @@ public sealed class BlobSubmissionQueryRepository(
     public async Task<Result<IReadOnlyList<SubmissionSummary>>> ListSubmissionsAsync(
         string? schemaName = null,
         int? schemaVersion = null,
-        string? status = null,
+        SubmissionStatusFilter? status = null,
         string? searchQuery = null,
         CancellationToken cancellationToken = default)
     {
@@ -156,19 +156,23 @@ public sealed class BlobSubmissionQueryRepository(
 
                 var hasDraftPayload = !session.IsFinalised && (acc.HasDraftJson || acc.DraftChunkCount > 0);
                 var lifecycleState = session.IsFinalised
-                    ? "Finalised"
+                    ? SubmissionLifecycleState.Finalised
                     : hasDraftPayload
-                        ? "Draft"
-                        : "AwaitingPayload";
+                        ? SubmissionLifecycleState.Draft
+                        : SubmissionLifecycleState.AwaitingPayload;
 
                 string? lastAuditAction = null;
-                string? lastAuditOutcome = null;
+                SubmissionAuditOutcomeStatus? lastAuditOutcome = null;
                 int? lastAuditHttp = null;
 
                 if (acc.LatestAuditMetadata is not null)
                 {
                     acc.LatestAuditMetadata.TryGetValue("action", out lastAuditAction);
-                    acc.LatestAuditMetadata.TryGetValue("outcome_status", out lastAuditOutcome);
+                    if (acc.LatestAuditMetadata.TryGetValue("outcome_status", out var rawOutcome) &&
+                        Enum.TryParse<SubmissionAuditOutcomeStatus>(rawOutcome, ignoreCase: true, out var parsedOutcome))
+                    {
+                        lastAuditOutcome = parsedOutcome;
+                    }
                     if (acc.LatestAuditMetadata.TryGetValue("http_status", out var rawHttp) &&
                         int.TryParse(rawHttp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedHttp))
                     {
@@ -297,13 +301,17 @@ public sealed class BlobSubmissionQueryRepository(
         var content = download.Value.Content.ToString();
 
         string? sha256 = null;
-        string? status = null;
+        var status = ProcessedArtifactStatus.ReadyForCde;
         DateTimeOffset? finalisedAtUtc = null;
 
         if (props.Value.Metadata is not null)
         {
             props.Value.Metadata.TryGetValue("payload_sha256", out sha256);
-            props.Value.Metadata.TryGetValue("status", out status);
+            if (props.Value.Metadata.TryGetValue("status", out var rawStatus) &&
+                Enum.TryParse<ProcessedArtifactStatus>(rawStatus, ignoreCase: true, out var parsedStatus))
+            {
+                status = parsedStatus;
+            }
             finalisedAtUtc = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(props.Value.Metadata, "finalized_at_utc");
         }
 
@@ -347,35 +355,17 @@ public sealed class BlobSubmissionQueryRepository(
         return true;
     }
 
-    private static bool MatchesStatusFilter(SubmissionSummary summary, string? status)
+    private static bool MatchesStatusFilter(SubmissionSummary summary, SubmissionStatusFilter? status)
     {
-        if (string.IsNullOrWhiteSpace(status) ||
-            string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+        return status switch
         {
-            return true;
-        }
-
-        if (string.Equals(status, "Finalised", StringComparison.OrdinalIgnoreCase))
-        {
-            return summary.IsFinalised;
-        }
-
-        if (string.Equals(status, "Draft", StringComparison.OrdinalIgnoreCase))
-        {
-            return !summary.IsFinalised;
-        }
-
-        if (string.Equals(status, "DraftWithPayload", StringComparison.OrdinalIgnoreCase))
-        {
-            return !summary.IsFinalised && summary.HasDraftPayload;
-        }
-
-        if (string.Equals(status, "AwaitingPayload", StringComparison.OrdinalIgnoreCase))
-        {
-            return !summary.IsFinalised && !summary.HasDraftPayload;
-        }
-
-        return string.Equals(summary.LifecycleState, status.Trim(), StringComparison.OrdinalIgnoreCase);
+            null or SubmissionStatusFilter.All => true,
+            SubmissionStatusFilter.Finalised => summary.IsFinalised,
+            SubmissionStatusFilter.Draft => !summary.IsFinalised,
+            SubmissionStatusFilter.DraftWithPayload => !summary.IsFinalised && summary.HasDraftPayload,
+            SubmissionStatusFilter.AwaitingPayload => !summary.IsFinalised && !summary.HasDraftPayload,
+            _ => false
+        };
     }
 
     private static bool MatchesSearchQuery(SubmissionSummary summary, string? searchQuery)
@@ -390,7 +380,7 @@ public sealed class BlobSubmissionQueryRepository(
                summary.SchemaName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                (summary.IdentifierValue?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.IdentifierType?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-               (summary.LastAuditOutcome?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (summary.LastAuditOutcome?.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.LastAuditAction?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
     }
 

@@ -88,7 +88,7 @@ public sealed class WorkbenchAndSubmissionPageRenderingTests
                     [
                         new ValidationEngineTrace(
                             new WorkflowEngineDescriptor("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema, "Validates JSON Schema"),
-                            "Succeeded",
+                            SubmissionProcessOutcome.Succeeded,
                             2,
                             0,
                             1,
@@ -155,7 +155,7 @@ public sealed class WorkbenchAndSubmissionPageRenderingTests
             .WithSession(session)
             .WithAuditEntry(entry => entry
                 .WithAction("FinaliseSubmission")
-                .WithOutcome("Rejected", 422, errorCode: "Validation.Failed", message: "Validation failed")
+                .WithOutcome(SubmissionAuditOutcomeStatus.Rejected, 422, errorCode: "Validation.Failed", message: "Validation failed")
                 .WithProcess(
                     SubmissionProcessCatalog.QualityRulesValidator,
                     p => p.WithOutcome(SubmissionProcessOutcome.ValidationErrorsFound)

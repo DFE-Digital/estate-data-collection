@@ -5,6 +5,7 @@ using EstateDataCollection.Application.UseCases.Schema.GetSchemaDetail;
 using EstateDataCollection.Application.UseCases.Schema.GetValidationEngines;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using NSubstitute;
@@ -110,7 +111,7 @@ public sealed class GetSchemaDetailAndEnginesUseCaseTests
                     DisplayName: "JsonSchema.Net Validator",
                     Kind: ValidationEngineKinds.StructuralSchema,
                     Description: "Validates JSON Schema",
-                    Outcome: "Succeeded",
+                    Outcome: SubmissionProcessOutcome.Succeeded,
                     ItemsEvaluated: 2,
                     ViolationCount: 0,
                     DurationMs: 5,

@@ -8,7 +8,7 @@ public sealed class SchemaVersionSummaryBuilder
 {
     private string _schemaName = "edc_payload";
     private int _version = 1;
-    private Node<int> _state = SchemaLifecycleState.Active.ToNode();
+    private Node<SchemaLifecycleState> _state = SchemaLifecycleState.Active.ToNode();
     private DateTimeOffset? _effectiveFromUtc;
     private DateTimeOffset? _effectiveToUtc;
     private bool _isActiveNow = true;
@@ -46,7 +46,7 @@ public sealed class SchemaVersionSummaryBuilder
     }
 
     public SchemaVersionSummaryBuilder WithState(
-        Node<int> state,
+        Node<SchemaLifecycleState> state,
         bool? isActiveNow = null,
         bool? canAcceptTraffic = null)
     {

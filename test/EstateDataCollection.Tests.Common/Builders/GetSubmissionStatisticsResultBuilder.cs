@@ -1,4 +1,6 @@
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatistics;
+using EstateDataCollection.Common;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Tests.Common.Builders;
@@ -60,7 +62,7 @@ public sealed class GetSubmissionStatisticsResultBuilder
     public GetSubmissionStatisticsResultBuilder WithSchemaStatistic(
         string schemaName,
         int version = 1,
-        string state = "Active",
+        SchemaLifecycleState? state = SchemaLifecycleState.Active,
         int totalSubmissions = 0,
         int draftSubmissions = 0,
         int draftWithPayloadSubmissions = 0,
@@ -74,7 +76,7 @@ public sealed class GetSubmissionStatisticsResultBuilder
         _schemaStatistics.Add(new SchemaSubmissionStatistic(
             schemaName,
             version,
-            state,
+            state?.ToNode(),
             totalSubmissions,
             draftSubmissions,
             draftWithPayloadSubmissions,

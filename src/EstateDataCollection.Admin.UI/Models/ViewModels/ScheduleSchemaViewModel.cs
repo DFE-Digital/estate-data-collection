@@ -2,6 +2,7 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
@@ -10,7 +11,7 @@ public sealed record ScheduleSchemaViewModel(
     string SchemaName,
     int Version,
     SchemaVersionDetail? Detail,
-    string SelectedAction = "Schedule",
+    SchemaLifecycleAction SelectedAction = SchemaLifecycleAction.Schedule,
     string EffectiveFromInput = "",
     string EffectiveToInput = "",
     string IdentifierMode = "enabled",
@@ -33,20 +34,20 @@ public sealed record ScheduleSchemaViewModel(
 
     public bool HasDetail => Detail is not null;
 
-    public LifecycleTagViewModel? DetailStateTag => Detail is null ? null : LifecycleTagViewModel.From(Detail.State.Name);
+    public LifecycleTagViewModel? DetailStateTag => Detail is null ? null : LifecycleTagViewModel.From(Detail.State);
 
     public string ShortSha256Hash =>
         Detail is null
             ? string.Empty
             : (Detail.Sha256Hash.Length > 12 ? Detail.Sha256Hash[..12] : Detail.Sha256Hash);
 
-    public bool IsScheduleSelected => string.Equals(SelectedAction, "Schedule", StringComparison.Ordinal);
+    public bool IsScheduleSelected => SelectedAction == SchemaLifecycleAction.Schedule;
 
-    public bool IsActivateSelected => string.Equals(SelectedAction, "Activate", StringComparison.Ordinal);
+    public bool IsActivateSelected => SelectedAction == SchemaLifecycleAction.Activate;
 
-    public bool IsDeprecateSelected => string.Equals(SelectedAction, "Deprecate", StringComparison.Ordinal);
+    public bool IsDeprecateSelected => SelectedAction == SchemaLifecycleAction.Deprecate;
 
-    public bool IsRetireSelected => string.Equals(SelectedAction, "Retire", StringComparison.Ordinal);
+    public bool IsRetireSelected => SelectedAction == SchemaLifecycleAction.Retire;
 
     public IdentifierConfigFieldsetViewModel IdentifierConfig
     {

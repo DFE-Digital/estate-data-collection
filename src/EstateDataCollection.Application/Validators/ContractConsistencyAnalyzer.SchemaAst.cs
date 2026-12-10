@@ -36,9 +36,34 @@ public sealed partial class ContractConsistencyAnalyser
         var enumValues = new List<string>();
         double? minNum = null;
         double? maxNum = null;
+        var isObjectType = false;
+        var isClosedAdditionalProperties = false;
 
         foreach (var obj in merged)
         {
+            if (obj.TryGetPropertyValue("type", out var typeNode))
+            {
+                if (typeNode is JsonValue tv && tv.TryGetValue<string>(out var typeStr) &&
+                    string.Equals(typeStr, "object", StringComparison.OrdinalIgnoreCase))
+                {
+                    isObjectType = true;
+                }
+                else if (typeNode is JsonArray typeArr && typeArr.Any(t =>
+                    t is JsonValue itemVal && itemVal.TryGetValue<string>(out var itemType) &&
+                    string.Equals(itemType, "object", StringComparison.OrdinalIgnoreCase)))
+                {
+                    isObjectType = true;
+                }
+            }
+
+            if (obj.TryGetPropertyValue("additionalProperties", out var apNode) &&
+                apNode is JsonValue apVal &&
+                apVal.TryGetValue<bool>(out var allowAdditional) &&
+                !allowAdditional)
+            {
+                isClosedAdditionalProperties = true;
+            }
+
             if (obj.TryGetPropertyValue("required", out var reqNode) && reqNode is JsonArray reqArr)
             {
                 foreach (var item in reqArr)
@@ -86,7 +111,12 @@ public sealed partial class ContractConsistencyAnalyser
             {
                 if (obj.TryGetPropertyValue("properties", out var propsNode) && propsNode is JsonObject propsObj)
                 {
-                    hasExplicitProperties = true;
+                    isObjectType = true;
+                    if (propsObj.Count > 0)
+                    {
+                        hasExplicitProperties = true;
+                    }
+
                     foreach (var (propName, propVal) in propsObj)
                     {
                         if (propVal is JsonObject propSchemaObj && !properties.ContainsKey(propName))
@@ -117,10 +147,36 @@ public sealed partial class ContractConsistencyAnalyser
             }
         }
 
+        // Synthesize AST nodes for fields listed in "required" even when "properties" is omitted or empty ({})
+        foreach (var reqName in requiredSet)
+        {
+            if (!properties.ContainsKey(reqName))
+            {
+                var childPath = string.IsNullOrEmpty(canonicalPath) ? reqName : $"{canonicalPath}.{reqName}";
+                properties[reqName] = new SchemaAstNode(
+                    CanonicalPath: childPath,
+                    Properties: new Dictionary<string, SchemaAstNode>(StringComparer.Ordinal),
+                    HasExplicitProperties: false,
+                    IsObjectType: false,
+                    Items: null,
+                    IsRequiredInParent: true,
+                    EnumValues: null,
+                    Minimum: null,
+                    Maximum: null);
+            }
+        }
+
+        // An empty "properties": {} is only a closed schema when "additionalProperties": false is explicitly set
+        if (isClosedAdditionalProperties)
+        {
+            hasExplicitProperties = true;
+        }
+
         return new SchemaAstNode(
             CanonicalPath: canonicalPath,
             Properties: properties,
             HasExplicitProperties: hasExplicitProperties,
+            IsObjectType: isObjectType,
             Items: itemsNode,
             IsRequiredInParent: isRequired,
             EnumValues: enumValues.Count > 0 ? enumValues.Distinct(StringComparer.Ordinal).ToList() : null,
@@ -190,29 +246,153 @@ public sealed partial class ContractConsistencyAnalyser
         return current as JsonObject;
     }
 
+    /// <summary>
+    /// Mirrors <c>RuleTargetResolver</c>'s runtime evaluation context:
+    /// - Array-element targets (<c>...[]</c>) evaluate on the array item itself.
+    /// - Non-array leaf targets evaluate on the parent object, and if the target leaf is itself an object schema,
+    ///   its properties are merged into the evaluation context alongside the parent object's properties.
+    /// - <c>$parent</c> is always anchored to the target path (for non-array leaves, <c>$parent</c> is the parent object).
+    /// </summary>
+    private static EvaluationScope ResolveEvaluationScope(string normalizedTargetPath, SchemaAstNode? targetAst)
+    {
+        if (IsRootPath(normalizedTargetPath))
+        {
+            return new EvaluationScope(string.Empty, null, string.Empty);
+        }
+
+        var segments = SplitSegments(normalizedTargetPath);
+        if (segments.Length == 0)
+        {
+            return new EvaluationScope(string.Empty, null, string.Empty);
+        }
+
+        var lastSegment = segments[^1];
+        if (lastSegment.EndsWith("[]", StringComparison.Ordinal))
+        {
+            return new EvaluationScope(normalizedTargetPath, null, normalizedTargetPath);
+        }
+
+        var parentPath = segments.Length > 1
+            ? string.Join('.', segments[..^1])
+            : string.Empty;
+
+        var isObjectLeaf = targetAst is not null &&
+                           targetAst.Items is null &&
+                           (targetAst.HasExplicitProperties || targetAst.IsObjectType);
+
+        return new EvaluationScope(
+            ContextPath: parentPath,
+            MergedChildPath: isObjectLeaf ? normalizedTargetPath : null,
+            AncestorBasePath: normalizedTargetPath);
+    }
+
     private static AstLookupResult ResolveExpressionReference(
         SchemaAstNode rootAst,
-        string currentScope,
+        EvaluationScope scope,
         string exprPath,
         bool allowRootFallback)
     {
-        var expandedPath = ExpandRelativeScope(currentScope, exprPath);
-        var primary = ResolvePathInAst(rootAst, expandedPath);
-        if (primary.Status == AstLookupStatus.Found || primary.Status == AstLookupStatus.OpenObject)
+        var normalizedExpr = NormaliseRulePath(exprPath);
+
+        if (string.Equals(normalizedExpr, "$root", StringComparison.Ordinal) ||
+            normalizedExpr.StartsWith("$root.", StringComparison.Ordinal))
         {
-            return primary;
+            return ResolvePathInAst(rootAst, ExpandRelativeScope(string.Empty, normalizedExpr));
         }
 
-        if (allowRootFallback && !IsRootPath(currentScope))
+        if (string.Equals(normalizedExpr, "$parent", StringComparison.Ordinal) ||
+            normalizedExpr.StartsWith("$parent.", StringComparison.Ordinal) ||
+            string.Equals(normalizedExpr, "__edc_parent", StringComparison.Ordinal) ||
+            normalizedExpr.StartsWith("__edc_parent.", StringComparison.Ordinal))
         {
-            var fromRoot = ResolvePathInAst(rootAst, exprPath);
-            if (fromRoot.Status == AstLookupStatus.Found || fromRoot.Status == AstLookupStatus.OpenObject)
+            var ancestorExpanded = ExpandRelativeScope(scope.AncestorBasePath, normalizedExpr);
+            return ResolvePathInAst(rootAst, ancestorExpanded);
+        }
+
+        AstLookupResult? openObjectFallback = null;
+        AstLookupResult? caseMismatchFallback = null;
+        AstLookupResult? missingFallback = null;
+
+        void ConsiderCandidate(AstLookupResult result)
+        {
+            if (result.Status == AstLookupStatus.OpenObject && openObjectFallback is null)
             {
-                return fromRoot;
+                openObjectFallback = result;
+            }
+            else if (result.Status == AstLookupStatus.CaseMismatch && caseMismatchFallback is null)
+            {
+                caseMismatchFallback = result;
+            }
+            else if (result.Status == AstLookupStatus.Missing)
+            {
+                if (missingFallback is null || (missingFallback.SuggestedPath is null && result.SuggestedPath is not null))
+                {
+                    missingFallback = result;
+                }
             }
         }
 
-        return primary;
+        // 1. Check merged child object properties first (when targeting a non-array object leaf, e.g. "replacement")
+        if (!string.IsNullOrWhiteSpace(scope.MergedChildPath))
+        {
+            var mergedLookup = ResolvePathInAst(rootAst, ExpandRelativeScope(scope.MergedChildPath, normalizedExpr));
+            if (mergedLookup.Status == AstLookupStatus.Found)
+            {
+                return mergedLookup;
+            }
+
+            ConsiderCandidate(mergedLookup);
+        }
+
+        // 2. Check primary context object (array element for "...[]", or parent object for non-array leaf)
+        var primaryLookup = ResolvePathInAst(rootAst, ExpandRelativeScope(scope.ContextPath, normalizedExpr));
+        if (primaryLookup.Status == AstLookupStatus.Found)
+        {
+            return primaryLookup;
+        }
+
+        ConsiderCandidate(primaryLookup);
+
+        // 3. Root fallback (RuleTargetResolver attaches root top-level properties to enriched contexts)
+        if (allowRootFallback && !IsRootPath(scope.ContextPath))
+        {
+            var fromRoot = ResolvePathInAst(rootAst, normalizedExpr);
+            if (fromRoot.Status == AstLookupStatus.Found)
+            {
+                return fromRoot;
+            }
+
+            if (fromRoot.Status == AstLookupStatus.OpenObject)
+            {
+                ConsiderCandidate(fromRoot);
+            }
+        }
+
+        return openObjectFallback ?? caseMismatchFallback ?? missingFallback ?? primaryLookup;
+    }
+
+    private static string ResolveScopedCollectionPath(
+        SchemaAstNode? rootAst,
+        EvaluationScope scope,
+        string collectionExpr)
+    {
+        if (rootAst is not null)
+        {
+            var allowRootFallback = !collectionExpr.StartsWith("$parent", StringComparison.Ordinal) &&
+                                    !collectionExpr.StartsWith("$root", StringComparison.Ordinal) &&
+                                    !collectionExpr.StartsWith("__edc_parent", StringComparison.Ordinal);
+            var lookup = ResolveExpressionReference(rootAst, scope, collectionExpr, allowRootFallback);
+            if (lookup.Status == AstLookupStatus.Found && !string.IsNullOrWhiteSpace(lookup.CanonicalPath))
+            {
+                return lookup.CanonicalPath;
+            }
+        }
+
+        var baseScope = collectionExpr.StartsWith("$parent", StringComparison.Ordinal) ||
+                        collectionExpr.StartsWith("__edc_parent", StringComparison.Ordinal)
+            ? scope.AncestorBasePath
+            : scope.ContextPath;
+        return ExpandRelativeScope(baseScope, collectionExpr);
     }
 
     private static string ExpandRelativeScope(string currentScope, string exprPath)
@@ -244,14 +424,8 @@ public sealed partial class ContractConsistencyAnalyser
         return string.Join('.', scopeSegments);
     }
 
-    private static string CombineScope(string currentScope, string childExpr)
+    private static string CanonicalizeFieldKey(SchemaAstNode? rootAst, EvaluationScope scope, string fieldExpr)
     {
-        return ExpandRelativeScope(currentScope, childExpr);
-    }
-
-    private static string CanonicalizeFieldKey(SchemaAstNode? rootAst, string scope, string fieldExpr)
-    {
-        var expanded = ExpandRelativeScope(scope, fieldExpr);
         if (rootAst is not null)
         {
             var res = ResolveExpressionReference(rootAst, scope, fieldExpr, allowRootFallback: true);
@@ -261,6 +435,7 @@ public sealed partial class ContractConsistencyAnalyser
             }
         }
 
+        var expanded = ExpandRelativeScope(scope.ContextPath, fieldExpr);
         return expanded.Replace("[]", string.Empty, StringComparison.Ordinal);
     }
 
@@ -289,12 +464,6 @@ public sealed partial class ContractConsistencyAnalyser
                 continue;
             }
 
-            if (!current.HasExplicitProperties)
-            {
-                // Open object / untyped schema node — cannot prove field missing
-                return new AstLookupResult(AstLookupStatus.OpenObject, null, null, null);
-            }
-
             if (current.Properties.TryGetValue(segName, out var exactChild))
             {
                 canonicalMatched.Add(exactChild.Items is not null && hadIndexSuffix ? $"{segName}[]" : segName);
@@ -302,6 +471,12 @@ public sealed partial class ContractConsistencyAnalyser
                     ? exactChild.Items
                     : exactChild;
                 continue;
+            }
+
+            if (!current.HasExplicitProperties)
+            {
+                // Open object / untyped schema node — cannot prove field missing
+                return new AstLookupResult(AstLookupStatus.OpenObject, null, null, null);
             }
 
             // Case-insensitive exact match
@@ -334,6 +509,10 @@ public sealed partial class ContractConsistencyAnalyser
     private static void ReportReferenceFinding(
         string ruleId,
         string exprToken,
+        string lookupExpr,
+        EvaluationScope scope,
+        string? originalRulePath,
+        SchemaAstNode rootAst,
         AstLookupResult lookup,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
@@ -342,24 +521,136 @@ public sealed partial class ContractConsistencyAnalyser
             return;
         }
 
+        var scopeDescription = DescribeEvaluationScope(scope, lookupExpr, originalRulePath);
+        var metadata = new Dictionary<string, object?>
+        {
+            ["scope"] = string.IsNullOrWhiteSpace(scope.ContextPath) ? "/" : scope.ContextPath,
+            ["suggestion"] = lookup.SuggestedPath
+        };
+
+        if (!string.IsNullOrWhiteSpace(originalRulePath))
+        {
+            metadata["rulePath"] = originalRulePath;
+        }
+
         if (lookup.Status == AstLookupStatus.CaseMismatch)
         {
+            metadata["check"] = "field_casing";
             addFinding(
                 RuleSeverity.Error,
                 ToJsonPointer(exprToken),
-                ConsistencyAnalyserMessages.FieldCasingMismatch(ruleId, exprToken, lookup.SuggestedPath),
+                ConsistencyAnalyserMessages.FieldCasingMismatch(ruleId, exprToken, scopeDescription, lookup.SuggestedPath),
                 ruleId,
-                new Dictionary<string, object?> { ["check"] = "field_casing", ["suggestion"] = lookup.SuggestedPath });
+                metadata);
         }
         else if (lookup.Status == AstLookupStatus.Missing)
         {
+            metadata["check"] = "missing_field";
+            IReadOnlyList<string>? foundElsewhere = null;
+            if (lookup.SuggestedPath is null)
+            {
+                var matches = FindFieldLocationsInAst(rootAst, lookupExpr, maxMatches: 3);
+                if (matches.Count > 0)
+                {
+                    foundElsewhere = matches;
+                    metadata["foundElsewhere"] = matches.ToArray();
+                }
+            }
+
             addFinding(
                 RuleSeverity.Error,
                 ToJsonPointer(exprToken),
-                ConsistencyAnalyserMessages.FieldMissingInSchema(ruleId, exprToken, lookup.SuggestedPath),
+                ConsistencyAnalyserMessages.FieldMissingInSchema(ruleId, exprToken, scopeDescription, lookup.SuggestedPath, foundElsewhere),
                 ruleId,
-                new Dictionary<string, object?> { ["check"] = "missing_field", ["suggestion"] = lookup.SuggestedPath });
+                metadata);
         }
+    }
+
+    private static string DescribeEvaluationScope(EvaluationScope scope, string lookupExpr, string? originalRulePath)
+    {
+        var normalizedExpr = NormaliseRulePath(lookupExpr);
+        if (string.Equals(normalizedExpr, "$root", StringComparison.Ordinal) ||
+            normalizedExpr.StartsWith("$root.", StringComparison.Ordinal))
+        {
+            return "root scope '/'";
+        }
+
+        if (normalizedExpr.StartsWith("$parent.", StringComparison.Ordinal) ||
+            normalizedExpr.StartsWith("__edc_parent.", StringComparison.Ordinal))
+        {
+            var ancestorBase = string.IsNullOrWhiteSpace(scope.AncestorBasePath) ? "/" : scope.AncestorBasePath;
+            return $"ancestor of '{ancestorBase}'";
+        }
+
+        var contextDisplay = string.IsNullOrWhiteSpace(scope.ContextPath)
+            ? "root scope '/'"
+            : $"scope '{scope.ContextPath}'";
+
+        if (!string.IsNullOrWhiteSpace(scope.MergedChildPath))
+        {
+            contextDisplay = string.IsNullOrWhiteSpace(scope.ContextPath)
+                ? $"scope '{scope.MergedChildPath}' (or root '/')"
+                : $"scope '{scope.MergedChildPath}' (or parent '{scope.ContextPath}')";
+        }
+
+        if (!string.IsNullOrWhiteSpace(originalRulePath) &&
+            !string.Equals(originalRulePath, scope.ContextPath, StringComparison.Ordinal) &&
+            !string.Equals(originalRulePath, scope.MergedChildPath, StringComparison.Ordinal))
+        {
+            return $"{contextDisplay} for rule path '{originalRulePath}'";
+        }
+
+        return contextDisplay;
+    }
+
+    private static List<string> FindFieldLocationsInAst(SchemaAstNode rootAst, string lookupExpr, int maxMatches)
+    {
+        var normalized = NormaliseRulePath(lookupExpr);
+        var parts = SplitSegments(normalized)
+            .Where(s => s is not ("$parent" or "__edc_parent" or "$root" or "root" or "__edc_root"))
+            .Select(StripBracketIndex)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToArray();
+
+        if (parts.Length == 0)
+        {
+            return [];
+        }
+
+        var searchSuffix = string.Join('.', parts);
+        var dottedSuffix = "." + searchSuffix;
+        var results = new List<string>();
+        var queue = new Queue<SchemaAstNode>();
+        queue.Enqueue(rootAst);
+
+        while (queue.Count > 0 && results.Count < maxMatches)
+        {
+            var node = queue.Dequeue();
+            if (!string.IsNullOrWhiteSpace(node.CanonicalPath))
+            {
+                var comparablePath = node.CanonicalPath.Replace("[]", string.Empty, StringComparison.Ordinal);
+                if (string.Equals(comparablePath, searchSuffix, StringComparison.Ordinal) ||
+                    comparablePath.EndsWith(dottedSuffix, StringComparison.Ordinal))
+                {
+                    if (!results.Contains(node.CanonicalPath, StringComparer.Ordinal))
+                    {
+                        results.Add(node.CanonicalPath);
+                    }
+                }
+            }
+
+            foreach (var child in node.Properties.Values)
+            {
+                queue.Enqueue(child);
+            }
+
+            if (node.Items is not null)
+            {
+                queue.Enqueue(node.Items);
+            }
+        }
+
+        return results;
     }
 
     private static string? FindClosestPropertyName(string candidate, IEnumerable<string> options)

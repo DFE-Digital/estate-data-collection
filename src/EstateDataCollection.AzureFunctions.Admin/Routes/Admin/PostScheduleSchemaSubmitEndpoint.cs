@@ -13,6 +13,7 @@ using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Domain.Schema;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -40,11 +41,8 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
         InstrumentInvoked(EndpointName, $"{schemaName} v{version}");
 
         var form = await ReadFormSafeAsync(http, cancellationToken);
-        var lifecycleAction = form["lifecycleAction"].ToString().Trim();
-        if (string.IsNullOrWhiteSpace(lifecycleAction))
-        {
-            lifecycleAction = "Schedule";
-        }
+        var lifecycleActionRaw = form["lifecycleAction"].ToString().Trim();
+        var lifecycleAction = SchemaLifecycleAction.Schedule;
 
         var effectiveFromRaw = form["effectiveFromUtc"].ToString().Trim();
         var effectiveToRaw = form["effectiveToUtc"].ToString().Trim();
@@ -52,6 +50,21 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
         var requestedLabel = form["identifierLabel"].ToString().Trim();
 
         var validationErrors = new List<ValidationError>();
+        if (!string.IsNullOrWhiteSpace(lifecycleActionRaw))
+        {
+            if (Enum.TryParse<SchemaLifecycleAction>(lifecycleActionRaw, ignoreCase: true, out var parsedAction)
+                && Enum.IsDefined(parsedAction))
+            {
+                lifecycleAction = parsedAction;
+            }
+            else
+            {
+                validationErrors.Add(new ValidationError(
+                    "lifecycleAction",
+                    SchemaValidationMessages.UnsupportedLifecycleAction(lifecycleActionRaw)));
+            }
+        }
+
         var identifierConfig = WorkbenchFormParser.ParseIdentifierConfig(form, validationErrors);
 
         DateTimeOffset? effectiveFromUtc = null;

@@ -7,4 +7,4 @@ public sealed record SubmissionProcessedArtifact(
     string? Sha256Hash,
     long SizeBytes,
     DateTimeOffset? FinalisedAtUtc,
-    string? Status);
+    ProcessedArtifactStatus Status = ProcessedArtifactStatus.ReadyForCde);

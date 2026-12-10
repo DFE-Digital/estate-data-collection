@@ -57,7 +57,7 @@ public class ScheduleSchemaUseCaseTests
         var result = (await sut.ExecuteAsync(request, CancellationToken.None)).ShouldSucceed();
 
         // Assert
-        result.State.Name.Should().Be(nameof(SchemaLifecycleState.Active));
+        result.State.Key.Should().Be(SchemaLifecycleState.Active);
         result.EffectiveFromUtc.Should().Be(from);
         result.EffectiveToUtc.Should().Be(to);
         result.IdentifierConfig!.JsonPointer.Should().Be("/school/urn");
@@ -153,7 +153,7 @@ public class ScheduleSchemaUseCaseTests
         var result = (await sut.ExecuteAsync(request, CancellationToken.None)).ShouldSucceed();
 
         // Assert
-        result.State.Name.Should().Be(nameof(SchemaLifecycleState.Validated));
+        result.State.Key.Should().Be(SchemaLifecycleState.Validated);
         result.IdentifierConfig!.Type.Should().Be("None");
         result.IdentifierConfig.Required.Should().BeFalse();
     }

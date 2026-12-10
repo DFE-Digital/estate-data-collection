@@ -85,7 +85,7 @@ public sealed class ValidationEngineIsolationTests
 
         report.EngineTraces.Should().NotBeNull();
         report.EngineTraces!.Should().HaveCount(4);
-        report.EngineTraces.Should().OnlyContain(t => t.Outcome == nameof(SubmissionProcessOutcome.Succeeded));
+        report.EngineTraces.Should().OnlyContain(t => t.Outcome.Key == SubmissionProcessOutcome.Succeeded);
 
         var celTrace = report.EngineTraces.Single(t => t.Descriptor.EngineId == "cel");
         celTrace.ItemsEvaluated.Should().Be(1);
@@ -122,12 +122,12 @@ public sealed class ValidationEngineIsolationTests
         report.Errors.Should().ContainSingle(e => e.RuleId == "CEL-IS-COMPLETE");
 
         var jlTrace = report.EngineTraces!.Single(t => t.Descriptor.EngineId == "jsonlogic");
-        jlTrace.Outcome.Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
+        jlTrace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Succeeded);
         jlTrace.ItemsEvaluated.Should().Be(1);
         jlTrace.ViolationCount.Should().Be(0);
 
         var celTrace = report.EngineTraces!.Single(t => t.Descriptor.EngineId == "cel");
-        celTrace.Outcome.Should().Be(nameof(SubmissionProcessOutcome.ValidationErrorsFound));
+        celTrace.Outcome.Key.Should().Be(SubmissionProcessOutcome.ValidationErrorsFound);
         celTrace.ItemsEvaluated.Should().Be(1);
         celTrace.ViolationCount.Should().Be(1);
     }
@@ -166,14 +166,14 @@ public sealed class ValidationEngineIsolationTests
 
         // Assert
         draftReport.Errors.Should().BeEmpty();
-        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
-        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
-        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "cel").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
-        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "identifier-extractor").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
+        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Succeeded);
+        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
+        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "cel").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
+        draftReport.EngineTraces!.Single(t => t.Descriptor.EngineId == "identifier-extractor").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
     }
 
     [Fact]
@@ -202,11 +202,11 @@ public sealed class ValidationEngineIsolationTests
 
         // Assert
         report.Errors.Should().NotBeEmpty();
-        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.ValidationErrorsFound));
-        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
-        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "cel").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
+        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.ValidationErrorsFound);
+        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
+        report.EngineTraces!.Single(t => t.Descriptor.EngineId == "cel").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
     }
 }

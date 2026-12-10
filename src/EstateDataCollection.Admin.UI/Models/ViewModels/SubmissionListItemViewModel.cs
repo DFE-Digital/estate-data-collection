@@ -25,14 +25,30 @@ public sealed record SubmissionListItemViewModel(
     string CreatedAtDisplay,
     string LastActivityDisplay)
 {
+    public static string MapAuditOutcomeTagCss(SubmissionAuditOutcomeStatus? status)
+    {
+        return status switch
+        {
+            SubmissionAuditOutcomeStatus.Succeeded
+                or SubmissionAuditOutcomeStatus.ReadyToFinalise
+                or SubmissionAuditOutcomeStatus.Finalised => "govuk-tag govuk-tag--green",
+            SubmissionAuditOutcomeStatus.SavedWithPendingErrors
+                or SubmissionAuditOutcomeStatus.DraftPendingErrors
+                or SubmissionAuditOutcomeStatus.DraftAwaitingPayload => "govuk-tag govuk-tag--yellow",
+            SubmissionAuditOutcomeStatus.Rejected
+                or SubmissionAuditOutcomeStatus.Failed => "govuk-tag govuk-tag--red",
+            _ => "govuk-tag govuk-tag--grey"
+        };
+    }
+
     public static SubmissionListItemViewModel From(SubmissionSummary summary)
     {
         var (stateText, stateCss) = summary.LifecycleState switch
         {
-            "Finalised" => (AdminUiMessages.SubmissionFinalisedText, "govuk-tag govuk-tag--green"),
-            "Draft" => (AdminUiMessages.SubmissionDraftPayloadSavedText, "govuk-tag govuk-tag--blue"),
-            "AwaitingPayload" => (AdminUiMessages.SubmissionDraftAwaitingPayloadText, "govuk-tag govuk-tag--grey"),
-            _ => (summary.LifecycleState, "govuk-tag govuk-tag--grey")
+            SubmissionLifecycleState.Finalised => (AdminUiMessages.SubmissionFinalisedText, "govuk-tag govuk-tag--green"),
+            SubmissionLifecycleState.Draft => (AdminUiMessages.SubmissionDraftPayloadSavedText, "govuk-tag govuk-tag--blue"),
+            SubmissionLifecycleState.AwaitingPayload => (AdminUiMessages.SubmissionDraftAwaitingPayloadText, "govuk-tag govuk-tag--grey"),
+            _ => (summary.LifecycleState.ToString(), "govuk-tag govuk-tag--grey")
         };
 
         var hasIdentifier = !string.IsNullOrWhiteSpace(summary.IdentifierValue);
@@ -42,19 +58,13 @@ public sealed record SubmissionListItemViewModel(
                 : summary.IdentifierValue!)
             : AdminUiMessages.IdentifierUnassigned;
 
-        var hasAudit = !string.IsNullOrWhiteSpace(summary.LastAuditOutcome);
+        var hasAudit = summary.LastAuditOutcome.HasValue;
         var auditSummary = hasAudit
-            ? $"{summary.LastAuditAction}: {summary.LastAuditOutcome}" +
+            ? $"{summary.LastAuditAction}: {summary.LastAuditOutcome!.Value}" +
               (summary.LastAuditHttpStatus.HasValue ? $" ({summary.LastAuditHttpStatus.Value})" : string.Empty)
             : AdminUiMessages.NoneLabel;
 
-        var auditCss = (summary.LastAuditOutcome ?? string.Empty).ToLowerInvariant() switch
-        {
-            "succeeded" or "readytofinalise" or "finalised" => "govuk-tag govuk-tag--green",
-            "savedwithpendingerrors" or "draftpendingerrors" or "draftawaitingpayload" => "govuk-tag govuk-tag--yellow",
-            "rejected" or "failed" => "govuk-tag govuk-tag--red",
-            _ => "govuk-tag govuk-tag--grey"
-        };
+        var auditCss = MapAuditOutcomeTagCss(summary.LastAuditOutcome);
 
         var idText = summary.SubmissionId.ToString();
         var shortId = idText.Length >= 13 ? $"{idText[..8]}…{idText[^4..]}" : idText;

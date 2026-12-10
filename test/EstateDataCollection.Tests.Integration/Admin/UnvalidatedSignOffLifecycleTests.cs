@@ -85,7 +85,7 @@ public sealed class UnvalidatedSignOffLifecycleTests(AzuriteFixture fixture)
             CancellationToken.None);
 
         // Assert
-        submitted.State!.Name.Should().Be("Unvalidated");
+        submitted.State!.Key.Should().Be(SchemaLifecycleState.Unvalidated);
         submitted.HasErrorReport.Should().BeTrue();
         submitted.Issues.Should().ContainKey(RuleSeverity.Warning);
         prematureScheduleRes.ShouldHaveStatusCode(StatusCodes.Status422UnprocessableEntity);
@@ -132,7 +132,7 @@ public sealed class UnvalidatedSignOffLifecycleTests(AzuriteFixture fixture)
             .ShouldBeApiSuccess<SchemaCatalogueEntry>(StatusCodes.Status200OK);
 
         // Assert
-        signOffResult.State.Name.Should().Be("Validated");
+        signOffResult.State.Key.Should().Be(SchemaLifecycleState.Validated);
         signOffResult.SignedOffBy.Should().Be("estates-lead@education.gov.uk");
         scheduleRes.ShouldHaveStatusCode(StatusCodes.Status200OK);
         pub.ActiveVersion.Should().Be(1);

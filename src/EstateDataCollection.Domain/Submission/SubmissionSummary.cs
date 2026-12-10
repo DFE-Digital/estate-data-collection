@@ -8,7 +8,7 @@ public sealed record SubmissionSummary(
     DateTimeOffset? FinalisedAtUtc,
     DateTimeOffset LastActivityAtUtc,
     bool IsFinalised,
-    string LifecycleState,
+    SubmissionLifecycleState LifecycleState,
     string? IdentifierType,
     string? IdentifierValue,
     bool HasDraftPayload,
@@ -16,6 +16,6 @@ public sealed record SubmissionSummary(
     DateTimeOffset? LastDraftAtUtc,
     int AuditEventCount,
     string? LastAuditAction,
-    string? LastAuditOutcome,
+    SubmissionAuditOutcomeStatus? LastAuditOutcome,
     int? LastAuditHttpStatus,
     DateTimeOffset? LastAuditAtUtc);

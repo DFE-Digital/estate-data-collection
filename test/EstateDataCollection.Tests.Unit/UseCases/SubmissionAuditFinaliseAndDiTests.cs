@@ -64,7 +64,7 @@ public sealed class SubmissionAuditFinaliseAndDiTests
         result.ShouldFailWith("Submission.AlreadyFinalised");
         recorded.Should().NotBeNull();
         recorded!.Action.Should().Be("FinaliseSubmission");
-        recorded.Outcome.Status.Should().Be("Rejected");
+        recorded.Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Rejected);
         recorded.Outcome.HttpStatus.Should().Be(403);
         recorded.Outcome.ErrorCode.Should().Be("Submission.AlreadyFinalised");
         recorded.Identifier?.Type.Should().Be("URN");
@@ -112,7 +112,7 @@ public sealed class SubmissionAuditFinaliseAndDiTests
         // Assert
         result.IsFailure.Should().BeTrue();
         recorded.Should().NotBeNull();
-        recorded!.Outcome.Status.Should().Be("Rejected");
+        recorded!.Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Rejected);
 
         var schemaStep = recorded.ProcessesConsumed.Single(p => p.ProcessName == "JsonSchemaValidator");
         schemaStep.Outcome.Should().Be(SubmissionProcessOutcome.Succeeded);
@@ -160,10 +160,10 @@ public sealed class SubmissionAuditFinaliseAndDiTests
 
         // Assert
         resolvedUseCase.Should().BeOfType<SubmissionUseCaseAuditDecorator<GetSubmissionStatusResult, GetSubmissionStatusRequest>>();
-        result.Status.Should().Be("Draft");
+        result.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         recorded.Should().NotBeNull();
         recorded!.Action.Should().Be("CheckSubmission");
-        recorded.Outcome.Status.Should().Be("DraftAwaitingPayload");
+        recorded.Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.DraftAwaitingPayload);
         recorded.ProcessesConsumed.Select(p => p.ProcessName)
             .Should().Contain(["BlobStorage:GetSession", "BlobStorage:GetDraftItems", "BlobStorage:GetDraftPayload"]);
     }

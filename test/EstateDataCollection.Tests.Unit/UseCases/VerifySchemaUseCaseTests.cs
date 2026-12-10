@@ -5,6 +5,7 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Fixtures;
 using NSubstitute;
 using Xunit;
@@ -29,7 +30,7 @@ public class VerifySchemaUseCaseTests
         [
             new(
                 new WorkflowEngineDescriptor("json-schema", "JsonSchema.Net Validator", ValidationEngineKinds.StructuralSchema, "Validates structure"),
-                "Succeeded",
+                SubmissionProcessOutcome.Succeeded,
                 ItemsEvaluated: 3,
                 ViolationCount: 0,
                 DurationMs: 2,

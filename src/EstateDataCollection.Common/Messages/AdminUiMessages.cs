@@ -84,6 +84,7 @@ public static class AdminUiMessages
     public const string BannerHeadingSuccess = "Success";
     public const string BannerHeadingImportant = "Important";
     public const string LifecycleStateUndetermined = "Undetermined";
+    public const string LifecycleStateUnregistered = "Unregistered";
 
     public static string BackToSchemaDetails(string schemaName, int version) => $"Back to {schemaName} V{version}";
     public static string ManageSchemaHeading(string schemaName, int version) => $"Manage {schemaName}, V{version}";

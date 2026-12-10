@@ -9,7 +9,7 @@ public interface ISubmissionQueryRepository : IInfrastructure
     Task<Result<IReadOnlyList<SubmissionSummary>>> ListSubmissionsAsync(
         string? schemaName = null,
         int? schemaVersion = null,
-        string? status = null,
+        SubmissionStatusFilter? status = null,
         string? searchQuery = null,
         CancellationToken cancellationToken = default);
 

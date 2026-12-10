@@ -6,6 +6,7 @@ using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Integration.Builders;
 using EstateDataCollection.Tests.Integration.Extensions;
@@ -71,7 +72,7 @@ public sealed class TimestampedDraftMergeAndFinaliseIntegrationTests(AzuriteFixt
         put1.DraftCount.Should().Be(1);
         put1.NextSteps.Should().NotBeNullOrEmpty();
 
-        midCheck.Status.Should().Be("Draft");
+        midCheck.Status.Key.Should().Be(SubmissionLifecycleState.Draft);
         midCheck.DraftCount.Should().Be(1);
         midCheck.IsReadyToFinalise.Should().BeFalse();
         midCheck.PendingErrors.Should().NotBeEmpty();
@@ -167,7 +168,7 @@ public sealed class TimestampedDraftMergeAndFinaliseIntegrationTests(AzuriteFixt
         processedDoc.RootElement.GetProperty("blocks").EnumerateArray().Select(x => x.GetString())
             .Should().Equal("Block A", "Block B");
 
-        finalisedCheck.Status.Should().Be("Finalised");
+        finalisedCheck.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         finalisedCheck.DraftCount.Should().Be(2);
         finalisedCheck.NextSteps.Should().ContainSingle(s => s.Contains("No further action", StringComparison.OrdinalIgnoreCase));
     }
