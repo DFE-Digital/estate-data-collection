@@ -1,3 +1,6 @@
+using EstateDataCollection.Common;
+using EstateDataCollection.Domain.Submission;
+
 namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
@@ -8,7 +11,7 @@ public sealed record SchemaEngineTraceRecord(
     string DisplayName,
     string Kind,
     string Description,
-    string Outcome,
+    Node<SubmissionProcessOutcome> Outcome,
     int ItemsEvaluated,
     int ViolationCount,
     long DurationMs,

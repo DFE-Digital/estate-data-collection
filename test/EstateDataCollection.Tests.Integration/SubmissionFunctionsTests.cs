@@ -5,6 +5,7 @@ using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Integration.Builders;
 using EstateDataCollection.Tests.Integration.Extensions;
 using Microsoft.AspNetCore.Http;
@@ -123,7 +124,7 @@ public class SubmissionFunctionsTests
             SubmissionId: submissionId,
             SchemaName: "edc_payload",
             SchemaVersion: 1,
-            Status: "Finalised",
+            Status: SubmissionLifecycleState.Finalised,
             ProcessedBlobUri: "https://storage/processed/urn=104521/final.json",
             FinalisedAtUtc: DateTimeOffset.UtcNow,
             Identifier: "104521",

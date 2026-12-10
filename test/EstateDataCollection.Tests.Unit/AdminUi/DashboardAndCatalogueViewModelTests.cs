@@ -4,6 +4,7 @@ using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using Xunit;
 
@@ -23,7 +24,7 @@ public sealed class DashboardAndCatalogueViewModelTests
             .WithItem(
                 "a",
                 version: 1,
-                state: "Active",
+                state: SchemaLifecycleState.Active,
                 passed: true,
                 hasFixtures: true,
                 validFixtureCount: 1,
@@ -32,18 +33,18 @@ public sealed class DashboardAndCatalogueViewModelTests
                 [
                     new ValidationEngineTrace(
                         new WorkflowEngineDescriptor("json-schema", "JSON Schema", ValidationEngineKinds.StructuralSchema, "Schema"),
-                        "Succeeded",
+                        SubmissionProcessOutcome.Succeeded,
                         2,
                         0,
                         1),
                     new ValidationEngineTrace(
                         new WorkflowEngineDescriptor("jsonlogic", "JsonLogic", ValidationEngineKinds.QualityRule, "Rules"),
-                        "Skipped",
+                        SubmissionProcessOutcome.Skipped,
                         0,
                         0,
                         0)
                 ])
-            .WithItem("b", version: 2, state: "Validated", passed: true, hasFixtures: true, validFixtureCount: 0, invalidFixtureCount: 1, warnings: ["warn-1"])
+            .WithItem("b", version: 2, state: SchemaLifecycleState.Validated, passed: true, hasFixtures: true, validFixtureCount: 0, invalidFixtureCount: 1, warnings: ["warn-1"])
             .Build();
 
         // Act

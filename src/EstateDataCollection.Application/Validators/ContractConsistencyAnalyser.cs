@@ -36,7 +36,13 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
     {
         "ambient", "$ancestors", "$index", "answers",
         "valid_site_ids", "valid_block_ids", "valid_evidence_ids", "valid_element_ids", "valid_product_types",
+        "value_is_numeric", "value_is_boolean",
         "__edc_ancestors", "__edc_index"
+    };
+
+    private static readonly HashSet<string> SpecialAmbientPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "question.expected_asset_type"
     };
 
     public static WorkflowEngineDescriptor EngineDescriptor { get; } = new(
@@ -130,6 +136,10 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 {
                     targetAst = pathRes.Node;
                 }
+                else if (pathRes.Status == AstLookupStatus.OpenObject)
+                {
+                    targetAst = null;
+                }
                 else if (pathRes.Status == AstLookupStatus.CaseMismatch)
                 {
                     AddFinding(
@@ -152,6 +162,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 }
             }
 
+            var evalScope = ResolveEvaluationScope(normalizedTargetPath, targetAst);
             var engine = rule.ResolveEngine();
 
             // Check 2b: Unique composite keys
@@ -166,8 +177,9 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                             continue;
                         }
 
-                        var fieldRes = ResolveExpressionReference(rootAst, normalizedTargetPath, fieldExpr.Trim(), allowRootFallback: false);
-                        ReportReferenceFinding(ruleId, fieldExpr.Trim(), fieldRes, AddFinding);
+                        var trimmedField = fieldExpr.Trim();
+                        var fieldRes = ResolveExpressionReference(rootAst, evalScope, trimmedField, allowRootFallback: false);
+                        ReportReferenceFinding(ruleId, trimmedField, trimmedField, evalScope, normalizedTargetPath, rootAst, fieldRes, AddFinding);
                     }
                 }
 
@@ -180,7 +192,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 AnalyzeJsonLogicRule(
                     rule,
                     ruleId,
-                    normalizedTargetPath,
+                    evalScope,
                     rootAst,
                     targetAst,
                     AddFinding,
@@ -197,7 +209,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                     AnalyzeCelRule(
                         rule,
                         ruleId,
-                        normalizedTargetPath,
+                        evalScope,
                         expr,
                         rootAst,
                         targetAst,
@@ -268,7 +280,13 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
 
     private static bool IsSpecialReference(string pathOrSegment)
     {
-        var first = pathOrSegment.Split('.')[0];
+        var trimmed = pathOrSegment.Trim();
+        if (SpecialAmbientPaths.Contains(trimmed))
+        {
+            return true;
+        }
+
+        var first = trimmed.Split('.')[0];
         return SpecialAmbientRoots.Contains(first) || first.StartsWith("__STR_", StringComparison.Ordinal);
     }
 
@@ -309,10 +327,16 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         OpenObject
     }
 
+    private sealed record EvaluationScope(
+        string ContextPath,
+        string? MergedChildPath,
+        string AncestorBasePath);
+
     private sealed record SchemaAstNode(
         string CanonicalPath,
         Dictionary<string, SchemaAstNode> Properties,
         bool HasExplicitProperties,
+        bool IsObjectType,
         SchemaAstNode? Items,
         bool IsRequiredInParent,
         List<string>? EnumValues,

@@ -1,3 +1,5 @@
+using EstateDataCollection.Domain.Schema;
+
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
 public sealed record SchemaVersionRowViewModel(
@@ -30,4 +32,12 @@ public sealed record SchemaVersionRowViewModel(
     string DeletedDisplay = "")
 {
     public bool HasErrorSummary => !string.IsNullOrWhiteSpace(ErrorSummary);
+
+    public bool IsStateRecoverable => StateTag.Key is null
+                                       || (StateTag.Key != SchemaLifecycleState.Retired
+                                           && StateTag.Key != SchemaLifecycleState.Deleted);
+
+    public bool RenderErrorReport => HasErrorReport && IsStateRecoverable;
+
+    public bool RenderErrorSummary => HasErrorSummary && IsStateRecoverable;
 }

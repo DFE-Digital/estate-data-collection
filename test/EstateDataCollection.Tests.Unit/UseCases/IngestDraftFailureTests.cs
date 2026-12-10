@@ -79,8 +79,8 @@ public sealed class IngestDraftFailureTests
 
         // Assert
         result.Promoted.Should().BeFalse();
-        result.Status.Should().Be("Invalid");
-        result.State!.Name.Should().Be("Invalid");
+        result.Status.Key.Should().Be(DraftIngestionStatus.Invalid);
+        result.State!.Key.Should().Be(SchemaLifecycleState.Invalid);
         result.HasErrorReport.Should().BeTrue();
         result.Issues.Should().ContainKey(RuleSeverity.Error);
 

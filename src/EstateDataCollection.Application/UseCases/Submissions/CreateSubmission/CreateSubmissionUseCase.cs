@@ -87,7 +87,7 @@ public class CreateSubmissionUseCase(
         }
 
         SubmissionExecutionScope.Current?.SetAuditOutcome(
-            outcomeStatus: "Succeeded",
+            outcomeStatus: SubmissionAuditOutcomeStatus.Succeeded,
             httpStatus: 201,
             message: SubmissionMessages.DraftSessionCreatedAudit(submission.SchemaName, submission.SchemaVersion));
 

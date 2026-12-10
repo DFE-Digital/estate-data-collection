@@ -2,8 +2,8 @@ namespace EstateDataCollection.Common;
 
 public static class NodeExtensions
 {
-    public static Node<int> ToNode(this Enum enumValue)
+    public static Node<TEnum> ToNode<TEnum>(this TEnum enumValue) where TEnum : struct, Enum
     {
-        return new Node<int>((int)(object)enumValue, enumValue.ToString());
+        return new Node<TEnum>(enumValue, Enum.GetName(enumValue) ?? enumValue.ToString());
     }
 }

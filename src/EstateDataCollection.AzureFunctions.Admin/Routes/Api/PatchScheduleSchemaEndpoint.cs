@@ -7,6 +7,7 @@ using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Extensions;
+using EstateDataCollection.Domain.Schema;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -62,12 +63,27 @@ public sealed class PatchScheduleSchemaEndpoint(
         }
 
         var body = dtoResult.Value;
+
+        SchemaLifecycleAction? lifecycleAction = null;
+        if (!string.IsNullOrWhiteSpace(body.LifecycleAction))
+        {
+            if (!Enum.TryParse<SchemaLifecycleAction>(body.LifecycleAction.Trim(), ignoreCase: true, out var parsedAction)
+                || !Enum.IsDefined(parsedAction))
+            {
+                return Error.Validation(
+                    ErrorCodes.SchemaInvalidSchedule,
+                    SchemaValidationMessages.UnsupportedLifecycleAction(body.LifecycleAction));
+            }
+
+            lifecycleAction = parsedAction;
+        }
+
         return new ScheduleSchemaRequest(
             SchemaName: schemaName,
             Version: version,
             EffectiveFromUtc: body.EffectiveFromUtc,
             EffectiveToUtc: body.EffectiveToUtc,
-            LifecycleAction: body.LifecycleAction,
+            LifecycleAction: lifecycleAction,
             IdentifierConfig: body.IdentifierConfig,
             ValidationPolicy: body.ValidationPolicy);
     }

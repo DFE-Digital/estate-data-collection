@@ -7,6 +7,7 @@ using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
 using Json.Schema;
@@ -52,7 +53,7 @@ public sealed class RunSchemaTestsUseCaseTests
         [
             new(
                 new WorkflowEngineDescriptor("cel", "Google CEL Engine", ValidationEngineKinds.QualityRule, "CEL expressions"),
-                "Succeeded",
+                SubmissionProcessOutcome.Succeeded,
                 ItemsEvaluated: 3,
                 ViolationCount: 0,
                 DurationMs: 4,
@@ -96,7 +97,7 @@ public sealed class RunSchemaTestsUseCaseTests
         metadata.LastTestRunAtUtc.Should().NotBeNull();
         metadata.LastTestRunErrors.Should().BeEmpty();
         metadata.LastTestRunEngineTraces.Should().ContainSingle(t =>
-            t.EngineId == "cel" && t.Outcome == "Succeeded" && t.ItemsEvaluated == 3);
+            t.EngineId == "cel" && t.Outcome.Key == SubmissionProcessOutcome.Succeeded && t.ItemsEvaluated == 3);
 
         await _registry.Received(1).UpdateSchemaMetadataAsync(metadata, Arg.Any<CancellationToken>());
     }

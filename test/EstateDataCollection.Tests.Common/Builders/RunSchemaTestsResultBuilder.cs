@@ -1,5 +1,6 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
+using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Tests.Common.Builders;
@@ -42,7 +43,7 @@ public sealed class RunSchemaTestsResultBuilder
     public RunSchemaTestsResultBuilder WithItem(
         string schemaName,
         int version = 1,
-        string state = "Active",
+        SchemaLifecycleState state = SchemaLifecycleState.Active,
         bool passed = true,
         bool hasFixtures = true,
         int validFixtureCount = 1,
@@ -58,7 +59,7 @@ public sealed class RunSchemaTestsResultBuilder
         _results.Add(new SchemaTestSuiteItemResult(
             SchemaName: schemaName,
             Version: version,
-            State: state,
+            State: state.ToNode(),
             Passed: passed,
             HasFixtures: hasFixtures,
             ValidFixtureCount: validFixtureCount,

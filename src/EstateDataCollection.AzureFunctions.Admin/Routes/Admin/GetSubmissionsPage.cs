@@ -8,6 +8,7 @@ using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Domain.Submission;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -39,9 +40,14 @@ public sealed class GetSubmissionsPage(
             schemaVersion = parsedVersion;
         }
 
-        var status = http.Query.TryGetValue("status", out var rawStatus) && !string.IsNullOrWhiteSpace(rawStatus)
-            ? rawStatus.ToString().Trim()
-            : null;
+        SubmissionStatusFilter? status = null;
+        if (http.Query.TryGetValue("status", out var rawStatus) &&
+            !string.IsNullOrWhiteSpace(rawStatus) &&
+            Enum.TryParse<SubmissionStatusFilter>(rawStatus.ToString().Trim(), ignoreCase: true, out var parsedStatus) &&
+            Enum.IsDefined(parsedStatus))
+        {
+            status = parsedStatus;
+        }
 
         var query = http.Query.TryGetValue("q", out var rawQuery) && !string.IsNullOrWhiteSpace(rawQuery)
             ? rawQuery.ToString().Trim()

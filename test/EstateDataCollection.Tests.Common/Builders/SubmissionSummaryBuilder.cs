@@ -11,7 +11,7 @@ public sealed class SubmissionSummaryBuilder
     private DateTimeOffset? _finalisedAtUtc;
     private DateTimeOffset _lastActivityAtUtc = DateTimeOffset.UtcNow;
     private bool _isFinalised;
-    private string _lifecycleState = "Draft";
+    private SubmissionLifecycleState _lifecycleState = SubmissionLifecycleState.Draft;
     private string? _identifierType;
     private string? _identifierValue;
     private bool _hasDraftPayload;
@@ -19,7 +19,7 @@ public sealed class SubmissionSummaryBuilder
     private DateTimeOffset? _lastDraftAtUtc;
     private int _auditEventCount = 1;
     private string? _lastAuditAction = "CreateSubmission";
-    private string? _lastAuditOutcome = "Succeeded";
+    private SubmissionAuditOutcomeStatus? _lastAuditOutcome = SubmissionAuditOutcomeStatus.Succeeded;
     private int? _lastAuditHttpStatus = 201;
     private DateTimeOffset? _lastAuditAtUtc = DateTimeOffset.UtcNow;
 
@@ -51,12 +51,12 @@ public sealed class SubmissionSummaryBuilder
     public SubmissionSummaryBuilder Finalised(DateTimeOffset? finalisedAtUtc = null)
     {
         _isFinalised = true;
-        _lifecycleState = "Finalised";
+        _lifecycleState = SubmissionLifecycleState.Finalised;
         _finalisedAtUtc = finalisedAtUtc ?? DateTimeOffset.UtcNow;
         return this;
     }
 
-    public SubmissionSummaryBuilder WithLifecycleState(string lifecycleState)
+    public SubmissionSummaryBuilder WithLifecycleState(SubmissionLifecycleState lifecycleState)
     {
         _lifecycleState = lifecycleState;
         return this;
@@ -79,7 +79,7 @@ public sealed class SubmissionSummaryBuilder
 
     public SubmissionSummaryBuilder WithLastAudit(
         string action,
-        string outcome,
+        SubmissionAuditOutcomeStatus? outcome,
         int httpStatus,
         DateTimeOffset? atUtc = null,
         int totalEvents = 1)

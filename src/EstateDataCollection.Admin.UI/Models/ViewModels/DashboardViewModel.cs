@@ -2,6 +2,7 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
@@ -30,7 +31,7 @@ public sealed record DashboardViewModel(
         {
             return Schemas
                 .SelectMany(s => s.Versions)
-                .Count(v => string.Equals(v.State.Name, "Validated", StringComparison.OrdinalIgnoreCase));
+                .Count(v => v.State.Key == SchemaLifecycleState.Validated);
         }
     }
 
@@ -40,7 +41,7 @@ public sealed record DashboardViewModel(
         {
             return Schemas
                 .SelectMany(s => s.Versions)
-                .Count(v => v.HasErrorReport && !string.Equals(v.State.Name, "Deleted", StringComparison.OrdinalIgnoreCase));
+                .Count(v => v.HasErrorReport && v.State.Key is not (SchemaLifecycleState.Deleted or SchemaLifecycleState.Retired));
         }
     }
 
@@ -50,7 +51,7 @@ public sealed record DashboardViewModel(
         {
             return Schemas
                 .SelectMany(s => s.Versions)
-                .Count(v => string.Equals(v.State.Name, "Invalid", StringComparison.OrdinalIgnoreCase));
+                .Count(v => v.State.Key == SchemaLifecycleState.Invalid);
         }
     }
 
@@ -60,7 +61,7 @@ public sealed record DashboardViewModel(
         {
             return Schemas
                 .SelectMany(s => s.Versions)
-                .Count(v => string.Equals(v.State.Name, "Unvalidated", StringComparison.OrdinalIgnoreCase));
+                .Count(v => v.State.Key == SchemaLifecycleState.Unvalidated);
         }
     }
 
@@ -86,21 +87,12 @@ public sealed record DashboardViewModel(
 
     public bool HasTestRunResult => TestRunResult is not null;
 
-    public DashboardTestRunSummaryViewModel? TestRunSummary
-    {
-        get { return _testRunSummary ??= DashboardTestRunSummaryViewModel.From(TestRunResult); }
-    }
-
-    private DashboardTestRunSummaryViewModel? _testRunSummary;
+    public DashboardTestRunSummaryViewModel? TestRunSummary => field ??= DashboardTestRunSummaryViewModel.From(TestRunResult);
 
     public bool HasSchemas => Schemas.Count > 0;
 
     public bool NoSchemas => Schemas.Count == 0;
 
-    public IReadOnlyList<SchemaSectionCardViewModel> SchemaCards
-    {
-        get { return _schemaCards ??= Schemas.Select(s => SchemaSectionCardViewModel.From(s)).ToList(); }
-    }
-
-    private IReadOnlyList<SchemaSectionCardViewModel>? _schemaCards;
+    public IReadOnlyList<SchemaSectionCardViewModel> SchemaCards 
+        => field ??= Schemas.Select(s => SchemaSectionCardViewModel.From(s)).ToList();
 }

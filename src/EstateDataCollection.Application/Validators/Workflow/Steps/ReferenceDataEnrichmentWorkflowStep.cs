@@ -89,7 +89,7 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
         {
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: EngineDescriptor,
-                Outcome: nameof(SubmissionProcessOutcome.Failed),
+                Outcome: SubmissionProcessOutcome.Failed,
                 ItemsEvaluated: 0,
                 ViolationCount: 1,
                 DurationMs: elapsedMs,
@@ -100,7 +100,7 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
         var count = stepResult.Value;
         context.EngineTraces.Add(new ValidationEngineTrace(
             Descriptor: EngineDescriptor,
-            Outcome: nameof(SubmissionProcessOutcome.Succeeded),
+            Outcome: SubmissionProcessOutcome.Succeeded,
             ItemsEvaluated: count,
             ViolationCount: 0,
             DurationMs: elapsedMs,
@@ -120,7 +120,7 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
 
         context.EngineTraces.Add(new ValidationEngineTrace(
             Descriptor: EngineDescriptor,
-            Outcome: nameof(SubmissionProcessOutcome.Skipped),
+            Outcome: SubmissionProcessOutcome.Skipped,
             ItemsEvaluated: 0,
             ViolationCount: 0,
             DurationMs: 0,

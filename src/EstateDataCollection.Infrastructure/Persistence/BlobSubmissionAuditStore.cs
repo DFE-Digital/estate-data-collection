@@ -50,7 +50,7 @@ public sealed class BlobSubmissionAuditStore(
                 ["submission_id"] = entry.SubmissionId.ToString(),
                 ["event_id"] = entry.EventId.ToString(),
                 ["action"] = entry.Action,
-                ["outcome_status"] = entry.Outcome.Status,
+                ["outcome_status"] = entry.Outcome.Status.ToString(),
                 ["http_status"] = entry.Outcome.HttpStatus.ToString(),
                 ["timestamp_utc"] = entry.TimestampUtc.ToUniversalTime().ToString("O")
             };
@@ -87,7 +87,7 @@ public sealed class BlobSubmissionAuditStore(
                 entry.SubmissionId,
                 entry.EventId,
                 entry.Action,
-                entry.Outcome.Status,
+                entry.Outcome.Status.ToString(),
                 blobName);
 
             return blobName;

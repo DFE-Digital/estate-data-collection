@@ -53,20 +53,20 @@ public class GetSubmissionStatusUseCase(
                 pendingErrors: []);
 
             SubmissionExecutionScope.Current?.SetAuditOutcome(
-                outcomeStatus: "Finalised",
+                outcomeStatus: SubmissionAuditOutcomeStatus.Finalised,
                 httpStatus: 200,
                 message: finalisedGuidance.Summary,
                 identifier: evaluationService.BuildAuditIdentifier(session));
 
             _instrumentation.SubmissionStatusChecked(
                 session.SubmissionId,
-                "Finalised",
+                nameof(SubmissionLifecycleState.Finalised),
                 isReadyToFinalise: false,
                 pendingErrorCount: 0);
 
             return new GetSubmissionStatusResult(
                 SubmissionId: session.SubmissionId,
-                Status: "Finalised",
+                Status: SubmissionLifecycleState.Finalised,
                 SchemaName: session.SchemaName,
                 SchemaVersion: session.SchemaVersion,
                 CreatedAtUtc: session.CreatedAtUtc,
@@ -106,20 +106,20 @@ public class GetSubmissionStatusUseCase(
                     pendingErrors: missingDraftErrors);
 
                 SubmissionExecutionScope.Current?.SetAuditOutcome(
-                    outcomeStatus: "DraftAwaitingPayload",
+                    outcomeStatus: SubmissionAuditOutcomeStatus.DraftAwaitingPayload,
                     httpStatus: 200,
                     message: emptyGuidance.Summary,
                     validationErrors: missingDraftErrors);
 
                 _instrumentation.SubmissionStatusChecked(
                     session.SubmissionId,
-                    "Draft",
+                    nameof(SubmissionLifecycleState.Draft),
                     isReadyToFinalise: false,
                     pendingErrorCount: missingDraftErrors.Count);
 
                 return new GetSubmissionStatusResult(
                     SubmissionId: session.SubmissionId,
-                    Status: "Draft",
+                    Status: SubmissionLifecycleState.Draft,
                     SchemaName: session.SchemaName,
                     SchemaVersion: session.SchemaVersion,
                     CreatedAtUtc: session.CreatedAtUtc,
@@ -166,7 +166,9 @@ public class GetSubmissionStatusUseCase(
             pendingErrors: pendingErrors);
 
         SubmissionExecutionScope.Current?.SetAuditOutcome(
-            outcomeStatus: isReadyToFinalise ? "ReadyToFinalise" : "DraftPendingErrors",
+            outcomeStatus: isReadyToFinalise
+                ? SubmissionAuditOutcomeStatus.ReadyToFinalise
+                : SubmissionAuditOutcomeStatus.DraftPendingErrors,
             httpStatus: 200,
             message: draftGuidance.Summary,
             validationErrors: pendingErrors,
@@ -174,13 +176,13 @@ public class GetSubmissionStatusUseCase(
 
         _instrumentation.SubmissionStatusChecked(
             session.SubmissionId,
-            "Draft",
+            nameof(SubmissionLifecycleState.Draft),
             isReadyToFinalise,
             pendingErrors.Count);
 
         return new GetSubmissionStatusResult(
             SubmissionId: session.SubmissionId,
-            Status: "Draft",
+            Status: SubmissionLifecycleState.Draft,
             SchemaName: session.SchemaName,
             SchemaVersion: session.SchemaVersion,
             CreatedAtUtc: session.CreatedAtUtc,

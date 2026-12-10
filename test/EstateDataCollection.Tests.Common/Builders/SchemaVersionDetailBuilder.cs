@@ -3,6 +3,7 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Tests.Common.Builders;
 
@@ -10,7 +11,7 @@ public sealed class SchemaVersionDetailBuilder
 {
     private string _schemaName = "edc_payload";
     private int _version = 1;
-    private Node<int> _state = SchemaLifecycleState.Active.ToNode();
+    private Node<SchemaLifecycleState> _state = SchemaLifecycleState.Active.ToNode();
     private DateTimeOffset? _effectiveFromUtc = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
     private DateTimeOffset? _effectiveToUtc;
     private bool _isActiveNow = true;
@@ -56,7 +57,7 @@ public sealed class SchemaVersionDetailBuilder
     }
 
     public SchemaVersionDetailBuilder WithState(
-        Node<int> state,
+        Node<SchemaLifecycleState> state,
         bool? isActiveNow = null,
         bool? canAcceptTraffic = null)
     {
@@ -135,14 +136,14 @@ public sealed class SchemaVersionDetailBuilder
         string errorMessage,
         string? engine = "cel",
         string? dimension = "validity",
-        string? severity = "error",
+        RuleSeverity severity = RuleSeverity.Error,
         string? targetPath = "",
         string? description = null)
     {
         _qualityRules.Add(new SchemaQualityRuleSummary(
             Id: id,
             Dimension: dimension,
-            Severity: severity,
+            Severity: severity.ToNode(),
             TargetPath: targetPath,
             Engine: engine,
             ErrorMessage: errorMessage,
@@ -253,7 +254,7 @@ public sealed class SchemaVersionDetailBuilder
         string engineId,
         string displayName,
         string kind,
-        string outcome = "Succeeded",
+        Node<SubmissionProcessOutcome>? outcome = null,
         int itemsEvaluated = 1,
         int violationCount = 0,
         long durationMs = 1,
@@ -267,7 +268,7 @@ public sealed class SchemaVersionDetailBuilder
                 displayName,
                 kind,
                 description ?? $"{displayName} engine"),
-            outcome,
+            outcome ?? SubmissionProcessOutcome.Succeeded,
             itemsEvaluated,
             violationCount,
             durationMs,

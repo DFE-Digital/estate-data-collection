@@ -101,7 +101,7 @@ public sealed class SchemaToSubmissionLifecycleIntegrationTests(AzuriteFixture f
             .ShouldBeApiSuccess<FinaliseSubmissionResult>(StatusCodes.Status200OK);
 
         // Assert
-        detail.State.Name.Should().Be("Active");
+        detail.State.Key.Should().Be(SchemaLifecycleState.Active);
         detail.IsActiveNow.Should().BeTrue();
         detail.EffectiveFromUtc.Should().BeCloseTo(effectiveFrom, TimeSpan.FromSeconds(1));
         detail.EffectiveToUtc.Should().BeCloseTo(effectiveTo, TimeSpan.FromSeconds(1));

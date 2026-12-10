@@ -11,7 +11,7 @@ public sealed record ScheduleSchemaRequest(
     int Version,
     DateTimeOffset? EffectiveFromUtc = null,
     DateTimeOffset? EffectiveToUtc = null,
-    string? LifecycleAction = null,
+    SchemaLifecycleAction? LifecycleAction = null,
     SchemaIdentifierConfig? IdentifierConfig = null,
     SchemaValidationPolicy? ValidationPolicy = null
 );

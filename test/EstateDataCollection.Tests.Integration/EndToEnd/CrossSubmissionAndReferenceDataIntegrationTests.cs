@@ -10,6 +10,7 @@ using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -78,7 +79,7 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
         var indexEntriesAfterDraft = (await _harness.Get<IIdentifierIndexRepository>().GetEntriesAsync("URN", urn.ToString())).ShouldSucceed();
 
         // Assert
-        indexEntriesAfterDraft.Should().ContainSingle(e => e.SubmissionId == baselineSubId && e.Status == "Draft");
+        indexEntriesAfterDraft.Should().ContainSingle(e => e.SubmissionId == baselineSubId && e.Status == SubmissionLifecycleState.Draft);
         surveyDraft.IsSuccessful.Should().BeTrue();
         surveyDraft.PendingErrors.Should().BeEmpty();
         prematureFinalise.ShouldHaveStatusCode(StatusCodes.Status422UnprocessableEntity);
@@ -122,7 +123,7 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
         baselineFinalise.Identifier.Should().Be(urn.ToString());
         indexEntriesAfterFinalise.Should().ContainSingle(e =>
             e.SubmissionId == baselineSubId &&
-            e.Status == "Finalised" &&
+            e.Status == SubmissionLifecycleState.Finalised &&
             !string.IsNullOrWhiteSpace(e.ProcessedBundlePrefix));
 
         surveyFinalise.Identifier.Should().Be(urn.ToString());

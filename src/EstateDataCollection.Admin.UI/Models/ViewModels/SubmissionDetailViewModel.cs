@@ -166,7 +166,8 @@ public sealed record SubmissionDetailViewModel(
 
     public string ProcessedSha256 => Detail?.ProcessedArtifact?.Sha256Hash ?? "—";
 
-    public string ProcessedStatus => Detail?.ProcessedArtifact?.Status ?? "ReadyForCde";
+    public ProcessedArtifactStatus ProcessedStatus =>
+        Detail?.ProcessedArtifact?.Status ?? ProcessedArtifactStatus.ReadyForCde;
 
     public string ProcessedSizeDisplay => Detail?.ProcessedArtifact is { } art ? FormatBytes(art.SizeBytes) : "—";
 
@@ -204,14 +205,7 @@ public sealed record SubmissionDetailViewModel(
             return field ??= (Detail?.AuditEntries ?? [])
                 .Select((entry, idx) =>
                 {
-                    var outcomeCss = entry.Outcome.Status.ToLowerInvariant() switch
-                    {
-                        "succeeded" or "readytofinalise" or "finalised" => "govuk-tag govuk-tag--green",
-                        "savedwithpendingerrors" or "draftpendingerrors" or "draftawaitingpayload" =>
-                            "govuk-tag govuk-tag--yellow",
-                        "rejected" or "failed" => "govuk-tag govuk-tag--red",
-                        _ => "govuk-tag govuk-tag--grey"
-                    };
+                    var outcomeCss = SubmissionListItemViewModel.MapAuditOutcomeTagCss(entry.Outcome.Status);
 
                     var processes = entry.ProcessesConsumed
                         .Select(p =>
@@ -259,7 +253,7 @@ public sealed record SubmissionDetailViewModel(
                         TimestampDisplay: entry.TimestampUtc.ToUniversalTime()
                             .ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture),
                         Action: entry.Action,
-                        OutcomeStatusText: entry.Outcome.Status,
+                        OutcomeStatusText: entry.Outcome.Status.ToString(),
                         OutcomeTagCssClass: outcomeCss,
                         HttpStatusDisplay: entry.Outcome.HttpStatus > 0
                             ? $"HTTP {entry.Outcome.HttpStatus}"

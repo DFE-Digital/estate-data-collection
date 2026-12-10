@@ -1,6 +1,7 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatistics;
 
@@ -34,13 +35,12 @@ public sealed class GetSubmissionStatisticsUseCase(
         var submissions = submissionsResult.Value;
         var allSchemas = schemasResult.Value;
 
-        var schemaLookup = new Dictionary<(string SchemaName, int Version), string>(
+        var schemaLookup = new Dictionary<(string SchemaName, int Version), SchemaLifecycleState>(
             new SchemaVersionKeyComparer());
 
         foreach (var meta in allSchemas)
         {
-            var effectiveState = meta.GetEffectiveStateAt(now).ToNode().Name;
-            schemaLookup[(meta.Name, meta.Version)] = effectiveState;
+            schemaLookup[(meta.Name, meta.Version)] = meta.GetEffectiveStateAt(now);
         }
 
         var submissionsBySchemaVersion = submissions
@@ -79,9 +79,9 @@ public sealed class GetSubmissionStatisticsUseCase(
             var rate = total > 0 ? (int)Math.Round(finalised * 100.0 / total, MidpointRounding.AwayFromZero) : 0;
             DateTimeOffset? lastActivity = groupItems.Count > 0 ? groupItems.Max(s => s.LastActivityAtUtc) : null;
 
-            var schemaState = schemaLookup.TryGetValue(key, out var foundState)
-                ? foundState
-                : "Unregistered";
+            Node<SchemaLifecycleState>? schemaState = schemaLookup.TryGetValue(key, out var foundState)
+                ? foundState.ToNode()
+                : null;
 
             schemaStats.Add(new SchemaSubmissionStatistic(
                 SchemaName: key.SchemaName,

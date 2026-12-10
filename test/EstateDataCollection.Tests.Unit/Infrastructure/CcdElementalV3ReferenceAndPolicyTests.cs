@@ -5,6 +5,7 @@ using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
@@ -27,7 +28,7 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
             siblingId,
             "edc-survey-sites",
             1,
-            "Finalised",
+            SubmissionLifecycleState.Finalised,
             DateTimeOffset.UtcNow.AddMinutes(-5),
             ProcessedBundlePrefix: $"urn=104521/schema=edc-survey-sites/v=1/{siblingId}/");
 

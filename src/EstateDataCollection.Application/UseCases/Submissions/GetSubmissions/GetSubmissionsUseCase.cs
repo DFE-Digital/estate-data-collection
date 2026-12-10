@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissions;
@@ -42,7 +43,7 @@ public sealed class GetSubmissionsUseCase(
             AvailableSchemaNames: availableSchemas,
             SchemaName: request.SchemaName,
             SchemaVersion: request.SchemaVersion,
-            Status: request.Status,
+            Status: request.Status?.ToNode(),
             Query: request.Query);
     }
 }

@@ -125,7 +125,7 @@ public class FinaliseSubmissionUseCase(
         }
 
         SubmissionExecutionScope.Current?.SetAuditOutcome(
-            outcomeStatus: "Succeeded",
+            outcomeStatus: SubmissionAuditOutcomeStatus.Succeeded,
             httpStatus: 200,
             message: SubmissionMessages.SubmissionFinalisedAuditMessage,
             identifier: auditIdentifier,
@@ -146,7 +146,7 @@ public class FinaliseSubmissionUseCase(
             session.Value.SubmissionId,
             session.Value.SchemaName,
             session.Value.SchemaVersion,
-            "Finalised",
+            SubmissionLifecycleState.Finalised,
             promotion.Value,
             DateTimeOffset.UtcNow,
             Identifier: extractedIdentifier?.Value,

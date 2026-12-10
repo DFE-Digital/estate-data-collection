@@ -1,4 +1,6 @@
+using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 
@@ -18,7 +20,7 @@ public sealed record FinaliseSubmissionResult(
     Guid SubmissionId,
     string SchemaName,
     int SchemaVersion,
-    string Status,
+    Node<SubmissionLifecycleState> Status,
     string ProcessedBlobUri,
     DateTimeOffset FinalisedAtUtc,
     string? Identifier = null,

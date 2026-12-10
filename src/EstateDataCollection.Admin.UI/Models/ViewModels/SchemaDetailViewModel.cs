@@ -33,15 +33,15 @@ public sealed record SchemaDetailViewModel(
         ? AppRoutes.AdminUi.Dashboard 
         : AppRoutes.AdminUi.SchemaVersions(Detail.SchemaName);
 
-    public bool IsRetired => Detail is not null && Detail.State.Key == (int)SchemaLifecycleState.Retired;
+    public bool IsRetired => Detail is not null && Detail.State.Key == SchemaLifecycleState.Retired;
 
-    public bool IsInvalid => Detail is not null &&  Detail.State.Key == (int)SchemaLifecycleState.Invalid;
+    public bool IsInvalid => Detail is not null && Detail.State.Key == SchemaLifecycleState.Invalid;
 
-    public bool IsUnvalidated => Detail is not null &&  Detail.State.Key == (int)SchemaLifecycleState.Unvalidated;
+    public bool IsUnvalidated => Detail is not null && Detail.State.Key == SchemaLifecycleState.Unvalidated;
 
     public bool IsDeleted =>
         Detail is not null &&
-        (Detail.State.Key == (int)SchemaLifecycleState.Deleted || Detail.DeletedAtUtc.HasValue);
+        (Detail.State.Key == SchemaLifecycleState.Deleted || Detail.DeletedAtUtc.HasValue);
 
     public bool CanModifyLifecycle => Detail is not null && !IsRetired && !IsDeleted && !IsInvalid && !IsUnvalidated;
 
@@ -83,7 +83,7 @@ public sealed record SchemaDetailViewModel(
     public int StoredTestsCount => ValidFixturesCount + InvalidFixturesCount;
 
     public LifecycleTagViewModel? StateTag => Detail is not null 
-        ? LifecycleTagViewModel.From(Detail.State.Name) 
+        ? LifecycleTagViewModel.From(Detail.State) 
         : null;
 
     public string AcceptsTrafficDisplay =>

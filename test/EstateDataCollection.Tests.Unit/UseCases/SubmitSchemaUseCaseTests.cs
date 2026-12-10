@@ -79,7 +79,7 @@ public class SubmitSchemaUseCaseTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        result.Value.State!.Name.Should().Be("Invalid");
+        result.Value.State!.Key.Should().Be(SchemaLifecycleState.Invalid);
         result.Value.HasErrorReport.Should().BeTrue();
         result.Value.Issues.Should().ContainKey(RuleSeverity.Error);
 
@@ -122,7 +122,7 @@ public class SubmitSchemaUseCaseTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        result.Value.State.Name.Should().Be("Validated");
+        result.Value.State.Key.Should().Be(SchemaLifecycleState.Validated);
         result.Value.EffectiveFromUtc.Should().BeNull();
         result.Value.EffectiveToUtc.Should().BeNull();
 

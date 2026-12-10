@@ -129,7 +129,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                         continue;
                     }
 
-                    var isDraft = string.Equals(entry.Status, "Draft", StringComparison.OrdinalIgnoreCase);
+                    var isDraft = entry.Status == SubmissionLifecycleState.Draft;
                     if (isDraft)
                     {
                         draftIds.Add(entry.SubmissionId.ToString());
@@ -144,7 +144,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                         ["submissionId"] = entry.SubmissionId.ToString(),
                         ["schemaName"] = entry.SchemaName,
                         ["schemaVersion"] = entry.SchemaVersion,
-                        ["status"] = entry.Status,
+                        ["status"] = entry.Status.ToString(),
                         ["updatedAtUtc"] = entry.UpdatedAtUtc.ToString("O"),
                         ["siteIds"] = siteIdsForSibling,
                         ["blockIds"] = blockIdsForSibling,
@@ -195,7 +195,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
             var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: EngineDescriptor,
-                Outcome: nameof(SubmissionProcessOutcome.Failed),
+                Outcome: SubmissionProcessOutcome.Failed,
                 ItemsEvaluated: 0,
                 ViolationCount: 1,
                 DurationMs: elapsedMs,
@@ -215,7 +215,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
 
         context.EngineTraces.Add(new ValidationEngineTrace(
             Descriptor: EngineDescriptor,
-            Outcome: nameof(SubmissionProcessOutcome.Skipped),
+            Outcome: SubmissionProcessOutcome.Skipped,
             ItemsEvaluated: 0,
             ViolationCount: 0,
             DurationMs: 0,
@@ -276,8 +276,8 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
         context.EngineTraces.Add(new ValidationEngineTrace(
             Descriptor: EngineDescriptor,
             Outcome: issueCount > 0 && !succeeded
-                ? nameof(SubmissionProcessOutcome.ValidationErrorsFound)
-                : nameof(SubmissionProcessOutcome.Succeeded),
+                ? SubmissionProcessOutcome.ValidationErrorsFound
+                : SubmissionProcessOutcome.Succeeded,
             ItemsEvaluated: eval.SiblingCount,
             ViolationCount: issueCount,
             DurationMs: elapsedMs,
@@ -422,7 +422,8 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
             {
                 if (item is JsonObject obj &&
                     obj.TryGetPropertyValue("status", out var statusNode) &&
-                    string.Equals(statusNode?.ToString(), "Draft", StringComparison.OrdinalIgnoreCase))
+                    Enum.TryParse<SubmissionLifecycleState>(statusNode?.ToString(), ignoreCase: true, out var fixtureStatus) &&
+                    fixtureStatus == SubmissionLifecycleState.Draft)
                 {
                     var id = obj["submissionId"]?.ToString() ?? "fixture-draft";
                     ids.Add(id);

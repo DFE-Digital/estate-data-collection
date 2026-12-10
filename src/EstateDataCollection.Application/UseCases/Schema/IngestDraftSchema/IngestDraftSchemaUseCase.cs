@@ -47,7 +47,7 @@ public sealed partial class IngestDraftSchemaUseCase(
                 SchemaName: artifact.SchemaName ?? string.Empty,
                 Version: artifact.Version ?? 0,
                 Promoted: false,
-                Status: "IgnoredCompanionBlob");
+                Status: DraftIngestionStatus.IgnoredCompanionBlob);
         }
 
         string? prelimSchemaId = null;
@@ -192,7 +192,7 @@ public sealed partial class IngestDraftSchemaUseCase(
                 SchemaName: schemaName,
                 Version: version,
                 Promoted: false,
-                Status: "Invalid",
+                Status: DraftIngestionStatus.Invalid,
                 State: invalidMeta.State.ToNode(),
                 Sha256Hash: invalidMeta.Sha256Hash,
                 HasErrorReport: true,
@@ -251,7 +251,9 @@ public sealed partial class IngestDraftSchemaUseCase(
             SchemaName: schemaName,
             Version: version,
             Promoted: true,
-            Status: metadata.State == SchemaLifecycleState.Unvalidated ? "PromotedUnvalidated" : "Promoted",
+            Status: metadata.State == SchemaLifecycleState.Unvalidated
+                ? DraftIngestionStatus.PromotedUnvalidated
+                : DraftIngestionStatus.Promoted,
             State: metadata.State.ToNode(),
             Sha256Hash: metadata.Sha256Hash,
             HasErrorReport: metadata.HasErrorReport,
@@ -306,7 +308,7 @@ public sealed partial class IngestDraftSchemaUseCase(
             SchemaName: schemaName,
             Version: version,
             Promoted: false,
-            Status: "StagedAwaitingSchema");
+            Status: DraftIngestionStatus.StagedAwaitingSchema);
     }
 
     private async Task<Error?> CheckConsumedConflictAsync(
@@ -370,7 +372,7 @@ public sealed partial class IngestDraftSchemaUseCase(
             SchemaName: schemaName,
             Version: version,
             Promoted: false,
-            Status: "Invalid",
+            Status: DraftIngestionStatus.Invalid,
             State: metadata.State.ToNode(),
             Sha256Hash: metadata.Sha256Hash,
             HasErrorReport: true,

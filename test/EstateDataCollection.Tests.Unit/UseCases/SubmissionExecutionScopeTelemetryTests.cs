@@ -101,7 +101,7 @@ public sealed class SubmissionExecutionScopeTelemetryTests
                 val => new ProcessStepDetails(Summary: val));
 
             scope.RecordSkipped(SubmissionProcessCatalog.QualityRulesValidator, itemCount: 2, summary: "Skipped");
-            await scope.RecordAuditAsync("edc_payload", 1, "Succeeded", 200, message: "OK");
+            await scope.RecordAuditAsync("edc_payload", 1, SubmissionAuditOutcomeStatus.Succeeded, 200, message: "OK");
             recordedProcesses = scope.Processes.ToList();
         }
 

@@ -14,7 +14,7 @@ public sealed partial class ContractConsistencyAnalyser
     private static void AnalyzeJsonLogicRule(
         BusinessRule rule,
         string ruleId,
-        string normalizedTargetPath,
+        EvaluationScope evalScope,
         SchemaAstNode? rootAst,
         SchemaAstNode? targetAst,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding,
@@ -28,14 +28,14 @@ public sealed partial class ContractConsistencyAnalyser
             return;
         }
 
-        var localScopes = new Stack<string>();
-        localScopes.Push(normalizedTargetPath);
+        var localScopes = new Stack<EvaluationScope>();
+        localScopes.Push(evalScope);
 
         TraverseJsonLogicNode(
             assertion,
             rule,
             ruleId,
-            normalizedTargetPath,
+            evalScope.AncestorBasePath,
             localScopes,
             inIterationReduce: false,
             isTopLevel: true,
@@ -52,7 +52,7 @@ public sealed partial class ContractConsistencyAnalyser
         BusinessRule rule,
         string ruleId,
         string baseRulePath,
-        Stack<string> scopeStack,
+        Stack<EvaluationScope> scopeStack,
         bool inIterationReduce,
         bool isTopLevel,
         SchemaAstNode? rootAst,
@@ -87,10 +87,12 @@ public sealed partial class ContractConsistencyAnalyser
                 var varPath = ExtractJsonLogicVarPath(varNode);
                 if (!string.IsNullOrWhiteSpace(varPath) && !IsNumericIndex(varPath) && !IsSpecialReference(varPath))
                 {
-                    var allowRootFallback = !varPath.StartsWith("$parent", StringComparison.Ordinal) &&
-                                            !varPath.StartsWith("$root", StringComparison.Ordinal);
-                    var lookup = ResolveExpressionReference(rootAst, currentScope, varPath, allowRootFallback);
-                    ReportReferenceFinding(ruleId, varPath, lookup, addFinding);
+                    // JsonLogicQualityEngine binds virtual ".length" on arrays/strings at runtime
+                    var lookupPath = StripJsonLogicVirtualLength(varPath);
+                    var allowRootFallback = !lookupPath.StartsWith("$parent", StringComparison.Ordinal) &&
+                                            !lookupPath.StartsWith("$root", StringComparison.Ordinal);
+                    var lookup = ResolveExpressionReference(rootAst, currentScope, lookupPath, allowRootFallback);
+                    ReportReferenceFinding(ruleId, varPath, lookupPath, currentScope, baseRulePath, rootAst, lookup, addFinding);
                 }
             }
 
@@ -110,8 +112,8 @@ public sealed partial class ContractConsistencyAnalyser
                     var arrVar = ExtractJsonLogicVarPath(arrVarNode);
                     if (!string.IsNullOrWhiteSpace(arrVar) && !IsSpecialReference(arrVar))
                     {
-                        var childScope = CombineScope(currentScope, arrVar);
-                        scopeStack.Push(childScope);
+                        var childPath = ResolveScopedCollectionPath(rootAst, currentScope, arrVar);
+                        scopeStack.Push(new EvaluationScope(childPath, null, childPath));
                         pushedScope = true;
                     }
                 }
@@ -158,10 +160,15 @@ public sealed partial class ContractConsistencyAnalyser
         }
     }
 
+    private static string StripJsonLogicVirtualLength(string varPath) =>
+        varPath.EndsWith(".length", StringComparison.Ordinal) && varPath.Length > ".length".Length
+            ? varPath[..^".length".Length]
+            : varPath;
+
     private static void CheckJsonLogicEnumComparison(
         JsonObject obj,
         string ruleId,
-        string currentScope,
+        EvaluationScope currentScope,
         SchemaAstNode rootAst,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
@@ -195,7 +202,7 @@ public sealed partial class ContractConsistencyAnalyser
         JsonNode? varCandidate,
         JsonNode? literalCandidate,
         string ruleId,
-        string currentScope,
+        EvaluationScope currentScope,
         SchemaAstNode rootAst,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
@@ -241,7 +248,7 @@ public sealed partial class ContractConsistencyAnalyser
         JsonObject obj,
         BusinessRule rule,
         string ruleId,
-        string scope,
+        EvaluationScope scope,
         SchemaAstNode? rootAst,
         List<NumericBoundRecord> numericBounds)
     {
@@ -262,7 +269,7 @@ public sealed partial class ContractConsistencyAnalyser
                     Severity: rule.Severity,
                     CanonicalFieldKey: canonicalField,
                     FieldName: leftVar,
-                    PropertyPath: ToJsonPointer(scope),
+                    PropertyPath: ToJsonPointer(scope.AncestorBasePath),
                     Direction: op is "<" or "<=" ? BoundDirection.Upper : BoundDirection.Lower,
                     IsInclusive: op is "<=" or ">=",
                     Threshold: rightNum));
@@ -277,7 +284,7 @@ public sealed partial class ContractConsistencyAnalyser
                     Severity: rule.Severity,
                     CanonicalFieldKey: canonicalField,
                     FieldName: rightVar,
-                    PropertyPath: ToJsonPointer(scope),
+                    PropertyPath: ToJsonPointer(scope.AncestorBasePath),
                     Direction: flippedDirection,
                     IsInclusive: op is "<=" or ">=",
                     Threshold: leftNum));
@@ -288,7 +295,7 @@ public sealed partial class ContractConsistencyAnalyser
     private static void CheckJsonLogicRequiredPattern(
         JsonObject obj,
         string ruleId,
-        string scope,
+        EvaluationScope scope,
         SchemaAstNode? rootAst,
         Dictionary<string, string> unconditionalRequiredRules,
         List<(string CanonicalFieldKey, string FieldName, string RuleId, string PropertyPath)> conditionalOptionalRules)
@@ -315,7 +322,7 @@ public sealed partial class ContractConsistencyAnalyser
                 CollectJsonLogicVars(ifArr[2], varsInIf);
                 foreach (var v in varsInIf)
                 {
-                    conditionalOptionalRules.Add((CanonicalizeFieldKey(rootAst, scope, v), v, ruleId, ToJsonPointer(scope)));
+                    conditionalOptionalRules.Add((CanonicalizeFieldKey(rootAst, scope, v), v, ruleId, ToJsonPointer(scope.AncestorBasePath)));
                 }
             }
         }
@@ -352,7 +359,7 @@ public sealed partial class ContractConsistencyAnalyser
     private static void AnalyzeCelRule(
         BusinessRule rule,
         string ruleId,
-        string normalizedTargetPath,
+        EvaluationScope evalScope,
         string rawExpr,
         SchemaAstNode? rootAst,
         SchemaAstNode? targetAst,
@@ -369,17 +376,17 @@ public sealed partial class ContractConsistencyAnalyser
         {
             var collectionExpr = compMatch.Groups["coll"].Value;
             var loopVar = compMatch.Groups["var"].Value;
-            var normColl = NormalizeCelFieldForLookup(collectionExpr, normalizedTargetPath, out var collScope);
+            var normColl = NormalizeCelFieldForLookup(collectionExpr, evalScope, out var collScope);
             if (normColl is not null)
             {
                 var collParts = normColl.Split('.');
                 if (collParts.Length > 1 && loopVariables.TryGetValue(collParts[0], out var outerLoopScope) && !string.IsNullOrWhiteSpace(outerLoopScope))
                 {
-                    collScope = outerLoopScope;
+                    collScope = new EvaluationScope(outerLoopScope, null, outerLoopScope);
                     normColl = string.Join('.', collParts.Skip(1));
                 }
 
-                loopVariables[loopVar] = CombineScope(collScope, normColl);
+                loopVariables[loopVar] = ResolveScopedCollectionPath(rootAst, collScope, normColl);
             }
         }
 
@@ -424,13 +431,13 @@ public sealed partial class ContractConsistencyAnalyser
                     continue;
                 }
 
-                if (IsSpecialReference(firstSeg))
+                if (IsSpecialReference(effectiveToken))
                 {
                     continue;
                 }
 
                 // Normalize this.X / self.X / item.X
-                string lookupScope = normalizedTargetPath;
+                var lookupScope = evalScope;
                 string lookupExpr = effectiveToken;
                 bool allowRootFallback = true;
 
@@ -442,6 +449,11 @@ public sealed partial class ContractConsistencyAnalyser
                     }
 
                     lookupExpr = string.Join('.', dotParts.Skip(1));
+                    if (IsSpecialReference(lookupExpr))
+                    {
+                        continue;
+                    }
+
                     allowRootFallback = false;
                 }
                 else if (firstSeg is "$root" or "root" or "__edc_root")
@@ -451,7 +463,7 @@ public sealed partial class ContractConsistencyAnalyser
                         continue;
                     }
 
-                    lookupScope = string.Empty;
+                    lookupScope = new EvaluationScope(string.Empty, null, string.Empty);
                     lookupExpr = string.Join('.', dotParts.Skip(1));
                     allowRootFallback = false;
                 }
@@ -462,7 +474,7 @@ public sealed partial class ContractConsistencyAnalyser
                         continue;
                     }
 
-                    lookupScope = loopScope;
+                    lookupScope = new EvaluationScope(loopScope, null, loopScope);
                     lookupExpr = string.Join('.', dotParts.Skip(1));
                     allowRootFallback = false;
                 }
@@ -472,7 +484,7 @@ public sealed partial class ContractConsistencyAnalyser
                 }
 
                 var lookup = ResolveExpressionReference(rootAst, lookupScope, lookupExpr, allowRootFallback);
-                ReportReferenceFinding(ruleId, effectiveToken, lookup, addFinding);
+                ReportReferenceFinding(ruleId, effectiveToken, lookupExpr, lookupScope, evalScope.AncestorBasePath, rootAst, lookup, addFinding);
             }
 
             // Enum / Literal comparisons in CEL: field == __STR_0__ or __STR_0__ == field or field != __STR_0__ or field in [...]
@@ -482,7 +494,7 @@ public sealed partial class ContractConsistencyAnalyser
                 var strIdx = int.Parse(eqMatch.Groups["idx1"].Success ? eqMatch.Groups["idx1"].Value : eqMatch.Groups["idx2"].Value, CultureInfo.InvariantCulture);
                 if (strIdx >= 0 && strIdx < stringLiterals.Count)
                 {
-                    var normalizedRef = NormalizeCelFieldForLookup(fieldRef, normalizedTargetPath, out var effectiveScope);
+                    var normalizedRef = NormalizeCelFieldForLookup(fieldRef, evalScope, out var effectiveScope);
                     if (normalizedRef is not null && !IsSpecialReference(normalizedRef))
                     {
                         ValidateEnumLiteral(normalizedRef, stringLiterals[strIdx], ruleId, effectiveScope, rootAst, addFinding);
@@ -494,7 +506,7 @@ public sealed partial class ContractConsistencyAnalyser
             {
                 var fieldRef = inMatch.Groups["field"].Value;
                 var listBody = inMatch.Groups["items"].Value;
-                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, normalizedTargetPath, out var effectiveScope);
+                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, evalScope, out var effectiveScope);
                 if (normalizedRef is not null && !IsSpecialReference(normalizedRef))
                 {
                     foreach (Match idxMatch in StringPlaceholderRegex().Matches(listBody))
@@ -519,7 +531,7 @@ public sealed partial class ContractConsistencyAnalyser
                 continue;
             }
 
-            var normalizedRef = NormalizeCelFieldForLookup(fieldRef, normalizedTargetPath, out var effectiveScope);
+            var normalizedRef = NormalizeCelFieldForLookup(fieldRef, evalScope, out var effectiveScope);
             if (normalizedRef is null || IsSpecialReference(normalizedRef))
             {
                 continue;
@@ -536,7 +548,7 @@ public sealed partial class ContractConsistencyAnalyser
                 Severity: rule.Severity,
                 CanonicalFieldKey: CanonicalizeFieldKey(rootAst, effectiveScope, normalizedRef),
                 FieldName: normalizedRef,
-                PropertyPath: ToJsonPointer(effectiveScope),
+                PropertyPath: ToJsonPointer(effectiveScope.AncestorBasePath),
                 Direction: op is "<" or "<=" ? BoundDirection.Upper : BoundDirection.Lower,
                 IsInclusive: op is "<=" or ">=",
                 Threshold: numVal));
@@ -549,7 +561,7 @@ public sealed partial class ContractConsistencyAnalyser
             foreach (Match reqMatch in CelUnconditionalNotNullRegex().Matches(masked))
             {
                 var fieldRef = reqMatch.Groups["field"].Value;
-                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, normalizedTargetPath, out var effectiveScope);
+                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, evalScope, out var effectiveScope);
                 if (normalizedRef is not null && !IsSpecialReference(normalizedRef))
                 {
                     unconditionalRequiredRules.TryAdd(CanonicalizeFieldKey(rootAst, effectiveScope, normalizedRef), ruleId);
@@ -562,20 +574,20 @@ public sealed partial class ContractConsistencyAnalyser
             foreach (Match optMatch in CelConditionalOptionalFieldRegex().Matches(masked))
             {
                 var fieldRef = optMatch.Groups["field"].Value;
-                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, normalizedTargetPath, out var effectiveScope);
+                var normalizedRef = NormalizeCelFieldForLookup(fieldRef, evalScope, out var effectiveScope);
                 if (normalizedRef is not null && !IsSpecialReference(normalizedRef))
                 {
                     conditionalOptionalRules.Add((
                         CanonicalizeFieldKey(rootAst, effectiveScope, normalizedRef),
                         normalizedRef,
                         ruleId,
-                        ToJsonPointer(effectiveScope)));
+                        ToJsonPointer(effectiveScope.AncestorBasePath)));
                 }
             }
         }
     }
 
-    private static string? NormalizeCelFieldForLookup(string rawRef, string currentScope, out string effectiveScope)
+    private static string? NormalizeCelFieldForLookup(string rawRef, EvaluationScope currentScope, out EvaluationScope effectiveScope)
     {
         effectiveScope = currentScope;
         if (string.IsNullOrWhiteSpace(rawRef))
@@ -591,7 +603,7 @@ public sealed partial class ContractConsistencyAnalyser
 
         if (parts[0] is "$root" or "root" or "__edc_root")
         {
-            effectiveScope = string.Empty;
+            effectiveScope = new EvaluationScope(string.Empty, null, string.Empty);
             return parts.Length > 1 ? string.Join('.', parts.Skip(1)) : null;
         }
 

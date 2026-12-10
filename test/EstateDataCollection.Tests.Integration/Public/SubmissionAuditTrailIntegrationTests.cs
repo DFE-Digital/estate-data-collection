@@ -78,18 +78,18 @@ public sealed class SubmissionAuditTrailIntegrationTests(AzuriteFixture fixture)
             "CheckSubmissionStatus",
             "FinaliseSubmission");
 
-        entries[0].Outcome.Status.Should().Be("Succeeded");
+        entries[0].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Succeeded);
         entries[0].Outcome.HttpStatus.Should().Be(201);
         entries[0].ProcessesConsumed.Select(p => p.ProcessName).Should().Contain(["SchemaResolution", "BlobStorage:CreateSession"]);
 
-        entries[1].Outcome.Status.Should().Be("SavedWithPendingErrors");
+        entries[1].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.SavedWithPendingErrors);
         entries[1].Outcome.ValidationErrorCount.Should().Be(1);
         entries[1].ProcessesConsumed.Should().Contain(p =>
             p.ProcessName == "QualityRulesValidator" &&
             p.Engine != null &&
             p.Engine.Contains("cel", StringComparison.OrdinalIgnoreCase));
 
-        entries[3].Outcome.Status.Should().Be("Rejected");
+        entries[3].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Rejected);
         entries[3].Outcome.HttpStatus.Should().Be(422);
         entries[3].Outcome.ErrorCode.Should().Be("Schema.ContractViolation");
     }
@@ -130,18 +130,18 @@ public sealed class SubmissionAuditTrailIntegrationTests(AzuriteFixture fixture)
             "FinaliseSubmission",
             "FinaliseSubmission");
 
-        entries[2].Outcome.Status.Should().Be("ReadyToFinalise");
+        entries[2].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.ReadyToFinalise);
         entries[2].Identifier?.Type.Should().Be("URN");
         entries[2].Identifier?.Value.Should().Be("104521");
 
-        entries[3].Outcome.Status.Should().Be("Succeeded");
+        entries[3].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Succeeded);
         entries[3].Outcome.HttpStatus.Should().Be(200);
         entries[3].ProcessesConsumed.Should().Contain(p =>
             p.ProcessName == "BlobStorage:PromoteToProcessed" &&
             p.Outcome == SubmissionProcessOutcome.Succeeded);
         entries[3].Details.Should().ContainKey("processedBlobUri");
 
-        entries[4].Outcome.Status.Should().Be("Rejected");
+        entries[4].Outcome.Status.Should().Be(SubmissionAuditOutcomeStatus.Rejected);
         entries[4].Outcome.HttpStatus.Should().Be(403);
         entries[4].Outcome.ErrorCode.Should().Be("Submission.AlreadyFinalised");
 

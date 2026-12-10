@@ -78,7 +78,7 @@ public sealed class SubmitSchemaEndpointTests(AzuriteFixture fixture)
 
         // Assert
         var data = result.ShouldBeApiSuccess<SubmitSchemaResult>(StatusCodes.Status201Created);
-        data.State.Name.Should().Be("Invalid");
+        data.State.Key.Should().Be(SchemaLifecycleState.Invalid);
         data.EffectiveFromUtc.Should().BeNull();
         data.HasErrorReport.Should().BeTrue();
         data.IdentifierConfig.Should().NotBeNull();

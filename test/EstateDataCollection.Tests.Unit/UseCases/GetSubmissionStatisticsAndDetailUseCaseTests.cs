@@ -40,18 +40,18 @@ public sealed class GetSubmissionStatisticsAndDetailUseCaseTests
                 .WithSchema("school_site", 1)
                 .CreatedAt(now.AddHours(-2))
                 .LastActivityAt(now.AddHours(-1))
-                .WithLifecycleState("Draft")
+                .WithLifecycleState(SubmissionLifecycleState.Draft)
                 .WithIdentifier("URN", "100001")
                 .WithDrafts(3, now.AddHours(-1))
-                .WithLastAudit("UpdateSubmission", "SavedWithPendingErrors", 200, now.AddHours(-1), totalEvents: 4)
+                .WithLastAudit("UpdateSubmission", SubmissionAuditOutcomeStatus.SavedWithPendingErrors, 200, now.AddHours(-1), totalEvents: 4)
                 .Build(),
             new SubmissionSummaryBuilder()
                 .WithSchema("school_site", 1)
                 .CreatedAt(now.AddDays(-3))
                 .LastActivityAt(now.AddDays(-3))
-                .WithLifecycleState("AwaitingPayload")
+                .WithLifecycleState(SubmissionLifecycleState.AwaitingPayload)
                 .WithDrafts(0, null, hasDraftPayload: false)
-                .WithLastAudit("CreateSubmission", "Succeeded", 201, now.AddDays(-3), totalEvents: 1)
+                .WithLastAudit("CreateSubmission", SubmissionAuditOutcomeStatus.Succeeded, 201, now.AddDays(-3), totalEvents: 1)
                 .Build(),
             new SubmissionSummaryBuilder()
                 .WithSchema("school_site", 1)
@@ -60,7 +60,7 @@ public sealed class GetSubmissionStatisticsAndDetailUseCaseTests
                 .Finalised(now.AddHours(-2))
                 .WithIdentifier("URN", "100002")
                 .WithDrafts(2, now.AddHours(-3), hasDraftPayload: false)
-                .WithLastAudit("FinaliseSubmission", "Succeeded", 200, now.AddHours(-2), totalEvents: 4)
+                .WithLastAudit("FinaliseSubmission", SubmissionAuditOutcomeStatus.Succeeded, 200, now.AddHours(-2), totalEvents: 4)
                 .Build()
         ];
 
@@ -173,16 +173,16 @@ public sealed class GetSubmissionStatisticsAndDetailUseCaseTests
                 new SchemaMetadataBuilder().WithName("alpha_schema").Build()
             ]));
 
-        queryRepo.ListSubmissionsAsync("alpha_schema", 1, "Draft", "1045", Arg.Any<CancellationToken>())
+        queryRepo.ListSubmissionsAsync("alpha_schema", 1, SubmissionStatusFilter.Draft, "1045", Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<SubmissionSummary>>.Success([]));
 
         var sut = new GetSubmissionsUseCase(registry, queryRepo);
 
         // Act
-        var res = (await sut.ExecuteAsync(new GetSubmissionsRequest("alpha_schema", 1, "Draft", "1045"))).ShouldSucceed();
+        var res = (await sut.ExecuteAsync(new GetSubmissionsRequest("alpha_schema", 1, SubmissionStatusFilter.Draft, "1045"))).ShouldSucceed();
 
         // Assert
         res.AvailableSchemaNames.Should().Equal("alpha_schema", "beta_schema");
-        res.Status.Should().Be("Draft");
+        res.Status!.Key.Should().Be(SubmissionStatusFilter.Draft);
     }
 }

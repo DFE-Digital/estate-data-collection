@@ -67,8 +67,7 @@ public sealed record ValidationEngineDiagnosticsViewModel(
         var resolvedTraceSubtitle = traceSubtitle ?? (traceRows.Count > 0
             ? AdminUiMessages.LastTestRunEngineDiagnosticsSubtitle(traceRows.Count)
             : null);
-        var applicableCount = registeredRows.Count(r =>
-            string.Equals(r.ApplicabilityTagCssClass, "govuk-tag govuk-tag--green", StringComparison.Ordinal));
+        var applicableCount = registeredRows.Count(r => r.IsApplicable);
         var resolvedRegisteredSubtitle = registeredSubtitle ?? (registeredRows.Count > 0
             ? AdminUiMessages.RegisteredEnginesApplicabilitySubtitle(applicableCount, registeredRows.Count)
             : null);
@@ -90,7 +89,7 @@ public sealed record ValidationEngineDiagnosticsViewModel(
         }
 
         var active = traces
-            .Where(t => !string.Equals(t.Outcome, nameof(SubmissionProcessOutcome.Skipped), StringComparison.OrdinalIgnoreCase))
+            .Where(t => t.Outcome.Key != SubmissionProcessOutcome.Skipped)
             .ToList();
         var selected = active.Count > 0 ? active : traces;
 
@@ -111,8 +110,8 @@ public sealed record ValidationEngineDiagnosticsViewModel(
                 DisplayName: t.Descriptor.DisplayName,
                 KindLabel: FormatKindLabel(t.Descriptor.Kind),
                 Description: t.Descriptor.Description,
-                OutcomeText: t.Outcome,
-                OutcomeTagCssClass: MapOutcomeTagCss(t.Outcome),
+                OutcomeText: t.Outcome.Name,
+                OutcomeTagCssClass: MapOutcomeTagCss(t.Outcome.Key),
                 ItemsEvaluatedDisplay: t.ItemsEvaluated.ToString(CultureInfo.InvariantCulture),
                 ViolationCountDisplay: t.ViolationCount.ToString(CultureInfo.InvariantCulture),
                 DurationDisplay: $"{t.DurationMs} ms",
@@ -137,11 +136,13 @@ public sealed record ValidationEngineDiagnosticsViewModel(
             {
                 string appText;
                 string appCss;
+                bool isApplicable;
 
                 if (string.Equals(d.Kind, ValidationEngineKinds.StructuralSchema, StringComparison.OrdinalIgnoreCase))
                 {
                     appText = AdminUiMessages.EngineApplicableLabel;
                     appCss = "govuk-tag govuk-tag--green";
+                    isApplicable = true;
                 }
                 else if (string.Equals(d.Kind, ValidationEngineKinds.IdentifierExtraction, StringComparison.OrdinalIgnoreCase))
                 {
@@ -149,11 +150,13 @@ public sealed record ValidationEngineDiagnosticsViewModel(
                     {
                         appText = AdminUiMessages.EngineDisabledLabel;
                         appCss = "govuk-tag govuk-tag--grey";
+                        isApplicable = false;
                     }
                     else
                     {
                         appText = AdminUiMessages.EngineApplicableLabel;
                         appCss = "govuk-tag govuk-tag--green";
+                        isApplicable = true;
                     }
                 }
                 else
@@ -164,11 +167,13 @@ public sealed record ValidationEngineDiagnosticsViewModel(
                     {
                         appText = AdminUiMessages.EngineActiveRulesLabel(matchingCount);
                         appCss = "govuk-tag govuk-tag--green";
+                        isApplicable = true;
                     }
                     else
                     {
                         appText = AdminUiMessages.EngineIdleZeroRulesLabel;
                         appCss = "govuk-tag govuk-tag--grey";
+                        isApplicable = false;
                     }
                 }
 
@@ -178,7 +183,8 @@ public sealed record ValidationEngineDiagnosticsViewModel(
                     KindLabel: FormatKindLabel(d.Kind),
                     Description: d.Description,
                     ApplicabilityText: appText,
-                    ApplicabilityTagCssClass: appCss);
+                    ApplicabilityTagCssClass: appCss,
+                    IsApplicable: isApplicable);
             })
             .ToList();
     }
@@ -194,15 +200,15 @@ public sealed record ValidationEngineDiagnosticsViewModel(
         };
     }
 
-    private static string MapOutcomeTagCss(string outcome)
+    private static string MapOutcomeTagCss(SubmissionProcessOutcome outcome)
     {
         return outcome switch
         {
-            nameof(SubmissionProcessOutcome.Succeeded) => "govuk-tag govuk-tag--green",
-            nameof(SubmissionProcessOutcome.ValidationErrorsFound) => "govuk-tag govuk-tag--yellow",
-            nameof(SubmissionProcessOutcome.Failed) => "govuk-tag govuk-tag--red",
-            nameof(SubmissionProcessOutcome.Skipped)
-                or nameof(SubmissionProcessOutcome.Missing) => "govuk-tag govuk-tag--grey",
+            SubmissionProcessOutcome.Succeeded => "govuk-tag govuk-tag--green",
+            SubmissionProcessOutcome.ValidationErrorsFound => "govuk-tag govuk-tag--yellow",
+            SubmissionProcessOutcome.Failed => "govuk-tag govuk-tag--red",
+            SubmissionProcessOutcome.Skipped
+                or SubmissionProcessOutcome.Missing => "govuk-tag govuk-tag--grey",
             _ => "govuk-tag govuk-tag--grey"
         };
     }

@@ -96,7 +96,7 @@ public sealed class BogusNegativePipelineTests
         update.PendingErrors.Should().BeEmpty();
         status.IsReadyToFinalise.Should().BeTrue();
         status.PendingErrors.Should().BeEmpty();
-        finalise.Status.Should().Be("Finalised");
+        finalise.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         finalise.Identifier.Should().NotBeNullOrWhiteSpace();
         harness.Infrastructure.PromotionCount.Should().Be(1);
     }
@@ -174,7 +174,7 @@ public sealed class BogusNegativePipelineTests
         blockedFinalise.IsFailure.Should().BeTrue();
         blockedFinalise.Error.Code.Should().Be("Schema.ContractViolation");
         recoveryUpdate.IsSuccessful.Should().BeTrue();
-        repairedFinalise.Status.Should().Be("Finalised");
+        repairedFinalise.Status.Key.Should().Be(SubmissionLifecycleState.Finalised);
         harness.Infrastructure.PromotionCount.Should().Be(1);
     }
 

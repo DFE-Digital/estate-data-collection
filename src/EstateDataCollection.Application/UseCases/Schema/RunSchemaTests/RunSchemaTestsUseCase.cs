@@ -166,7 +166,7 @@ public sealed class RunSchemaTestsUseCase(
             itemResults.Add(new SchemaTestSuiteItemResult(
                 SchemaName: meta.Name,
                 Version: meta.Version,
-                State: meta.GetEffectiveStateAt(now).ToNode().Name,
+                State: meta.GetEffectiveStateAt(now).ToNode(),
                 Passed: passed,
                 HasFixtures: validFixtures.Count > 0 || invalidFixtures.Count > 0,
                 ValidFixtureCount: validFixtures.Count,

@@ -25,7 +25,7 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
         {
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: EngineDescriptor,
-                Outcome: nameof(SubmissionProcessOutcome.Skipped),
+                Outcome: SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: 0,
@@ -73,7 +73,7 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
         {
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: EngineDescriptor,
-                Outcome: nameof(SubmissionProcessOutcome.Skipped),
+                Outcome: SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: idDurationMs,
@@ -90,8 +90,8 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: EngineDescriptor,
                 Outcome: identifierEval.IsValid
-                    ? nameof(SubmissionProcessOutcome.Succeeded)
-                    : nameof(SubmissionProcessOutcome.ValidationErrorsFound),
+                    ? SubmissionProcessOutcome.Succeeded
+                    : SubmissionProcessOutcome.ValidationErrorsFound,
                 ItemsEvaluated: 1,
                 ViolationCount: identifierEval.IsValid ? 0 : 1,
                 DurationMs: idDurationMs,

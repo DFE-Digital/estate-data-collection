@@ -47,9 +47,9 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
             HttpRequestBuilder.Empty(), draftSchemaName, CancellationToken.None);
 
         // Assert
-        ingest.Status.Should().Be("Promoted");
+        ingest.Status.Key.Should().Be(DraftIngestionStatus.Promoted);
         var adminDetail = adminDetailRes.ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
-        adminDetail.State.Name.Should().Be("Validated");
+        adminDetail.State.Key.Should().Be(SchemaLifecycleState.Validated);
         adminDetail.EffectiveFromUtc.Should().BeNull();
         adminDetail.EffectiveToUtc.Should().BeNull();
         adminDetail.IdentifierConfig.Should().BeNull();
@@ -85,7 +85,7 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
         scheduleRes.ShouldHaveStatusCode(StatusCodes.Status200OK);
         var catalogueEntry = publicRes.ShouldBeApiSuccess<SchemaCatalogueEntry>(StatusCodes.Status200OK);
         catalogueEntry.ActiveVersion.Should().Be(1);
-        catalogueEntry.Versions.Should().ContainSingle(v => v.Version == 1 && v.State.Name == "Active");
+        catalogueEntry.Versions.Should().ContainSingle(v => v.Version == 1 && v.State.Key == SchemaLifecycleState.Active);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
 
         // Assert
         ingest.Promoted.Should().BeTrue();
-        ingest.Status.Should().Be("Promoted");
+        ingest.Status.Key.Should().Be(DraftIngestionStatus.Promoted);
 
         var adminDetail = adminDetailRes.ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
         adminDetail.Fields.Should().Contain(f => f.Name == "override_field");
@@ -202,7 +202,7 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
 
         // Assert
         ingest.Promoted.Should().BeTrue();
-        ingest.Status.Should().Be("Promoted");
+        ingest.Status.Key.Should().Be(DraftIngestionStatus.Promoted);
 
         var adminDetail = adminDetailRes.ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
         adminDetail.IdentifierConfig.Should().NotBeNull();
@@ -249,8 +249,8 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
 
         // Assert
         result.Promoted.Should().BeFalse();
-        result.Status.Should().Be("Invalid");
-        result.State!.Name.Should().Be("Invalid");
+        result.Status.Key.Should().Be(DraftIngestionStatus.Invalid);
+        result.State!.Key.Should().Be(SchemaLifecycleState.Invalid);
         result.HasErrorReport.Should().BeTrue();
 
         (await draftContainer.GetBlobClient(schemaPath).ExistsAsync()).Value.Should().BeFalse();
@@ -258,7 +258,7 @@ public sealed class DraftBlobIngestionLifecycleIntegrationTests(AzuriteFixture f
         (await _harness.Get<ISchemaRegistry>().ExistsAsync(draftSchemaName, 1)).ShouldSucceed().Should().BeTrue();
 
         var adminDetail = adminDetailRes.ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
-        adminDetail.State.Name.Should().Be("Invalid");
+        adminDetail.State.Key.Should().Be(SchemaLifecycleState.Invalid);
         adminDetail.HasErrorReport.Should().BeTrue();
         adminDetail.ErrorReport.Should().NotBeNull();
 

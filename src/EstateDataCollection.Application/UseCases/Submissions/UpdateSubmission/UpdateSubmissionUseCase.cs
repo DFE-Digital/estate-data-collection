@@ -114,7 +114,7 @@ public class UpdateSubmissionUseCase(
                 SubmissionId: request.SubmissionId,
                 SchemaName: session.Value.SchemaName,
                 SchemaVersion: session.Value.SchemaVersion,
-                Status: "Draft",
+                Status: SubmissionLifecycleState.Draft,
                 UpdatedAtUtc: DateTimeOffset.UtcNow,
                 PayloadPath: $"{request.SubmissionId}/draft.json");
 
@@ -141,7 +141,9 @@ public class UpdateSubmissionUseCase(
             pendingErrors: errors);
 
         SubmissionExecutionScope.Current?.SetAuditOutcome(
-            outcomeStatus: isValid ? "Succeeded" : "SavedWithPendingErrors",
+            outcomeStatus: isValid
+                ? SubmissionAuditOutcomeStatus.Succeeded
+                : SubmissionAuditOutcomeStatus.SavedWithPendingErrors,
             httpStatus: 200,
             message: isValid
                 ? SubmissionMessages.DraftSavedNoErrors(draftCountAfterSave)

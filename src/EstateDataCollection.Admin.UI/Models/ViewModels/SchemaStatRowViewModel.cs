@@ -2,6 +2,7 @@ using System.Globalization;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatistics;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
@@ -32,11 +33,11 @@ public sealed record SchemaStatRowViewModel(
             SchemaName: stat.SchemaName,
             Version: stat.Version,
             SchemaDisplayName: $"{stat.SchemaName} v{stat.Version}",
-            SchemaStateTag: LifecycleTagViewModel.From(stat.SchemaState),
+            SchemaStateTag: LifecycleTagViewModel.From(stat.SchemaState, AdminUiMessages.LifecycleStateUnregistered),
             SchemaDetailUrl: AppRoutes.AdminUi.SchemaDetail(stat.SchemaName, stat.Version),
             AllSubmissionsUrl: AppRoutes.AdminUi.SubmissionsFiltered(stat.SchemaName, stat.Version),
-            DraftSubmissionsUrl: AppRoutes.AdminUi.SubmissionsFiltered(stat.SchemaName, stat.Version, status: "Draft"),
-            FinalisedSubmissionsUrl: AppRoutes.AdminUi.SubmissionsFiltered(stat.SchemaName, stat.Version, status: "Finalised"),
+            DraftSubmissionsUrl: AppRoutes.AdminUi.SubmissionsFiltered(stat.SchemaName, stat.Version, status: nameof(SubmissionStatusFilter.Draft)),
+            FinalisedSubmissionsUrl: AppRoutes.AdminUi.SubmissionsFiltered(stat.SchemaName, stat.Version, status: nameof(SubmissionStatusFilter.Finalised)),
             TotalSubmissions: stat.TotalSubmissions,
             DraftSubmissions: stat.DraftSubmissions,
             DraftWithPayloadSubmissions: stat.DraftWithPayloadSubmissions,

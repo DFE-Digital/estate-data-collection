@@ -2,6 +2,7 @@ using System.Globalization;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
@@ -16,15 +17,14 @@ public sealed record SubmissionsViewModel(
 
     public string SelectedVersionDisplay => Result?.SchemaVersion?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
-    public string SelectedStatus => Result?.Status ?? "All";
+    public SubmissionStatusFilter SelectedStatus => Result?.Status?.Key ?? SubmissionStatusFilter.All;
 
     public string SearchQuery => Result?.Query ?? string.Empty;
 
     public bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(SelectedSchemaName) ||
         Result?.SchemaVersion is not null ||
-        (!string.IsNullOrWhiteSpace(SelectedStatus) &&
-         !string.Equals(SelectedStatus, "All", StringComparison.OrdinalIgnoreCase)) ||
+        SelectedStatus != SubmissionStatusFilter.All ||
         !string.IsNullOrWhiteSpace(SearchQuery);
 
     public IReadOnlyList<SelectSchemaFilterOptionViewModel> SchemaOptions
@@ -48,17 +48,16 @@ public sealed record SubmissionsViewModel(
         {
             return _statusOptions ??=
             [
-                new("All", AdminUiMessages.FilterStatusAllStates,
-                    string.Equals(SelectedStatus, "All", StringComparison.OrdinalIgnoreCase) ||
-                    string.IsNullOrWhiteSpace(SelectedStatus)),
-                new("Draft", AdminUiMessages.FilterStatusDraftAllInProgress,
-                    string.Equals(SelectedStatus, "Draft", StringComparison.OrdinalIgnoreCase)),
-                new("DraftWithPayload", AdminUiMessages.SubmissionDraftPayloadSavedText,
-                    string.Equals(SelectedStatus, "DraftWithPayload", StringComparison.OrdinalIgnoreCase)),
-                new("AwaitingPayload", AdminUiMessages.SubmissionDraftAwaitingPayloadText,
-                    string.Equals(SelectedStatus, "AwaitingPayload", StringComparison.OrdinalIgnoreCase)),
-                new("Finalised", AdminUiMessages.FilterStatusFinalisedReadyForCde,
-                    string.Equals(SelectedStatus, "Finalised", StringComparison.OrdinalIgnoreCase))
+                new(nameof(SubmissionStatusFilter.All), AdminUiMessages.FilterStatusAllStates,
+                    SelectedStatus == SubmissionStatusFilter.All),
+                new(nameof(SubmissionStatusFilter.Draft), AdminUiMessages.FilterStatusDraftAllInProgress,
+                    SelectedStatus == SubmissionStatusFilter.Draft),
+                new(nameof(SubmissionStatusFilter.DraftWithPayload), AdminUiMessages.SubmissionDraftPayloadSavedText,
+                    SelectedStatus == SubmissionStatusFilter.DraftWithPayload),
+                new(nameof(SubmissionStatusFilter.AwaitingPayload), AdminUiMessages.SubmissionDraftAwaitingPayloadText,
+                    SelectedStatus == SubmissionStatusFilter.AwaitingPayload),
+                new(nameof(SubmissionStatusFilter.Finalised), AdminUiMessages.FilterStatusFinalisedReadyForCde,
+                    SelectedStatus == SubmissionStatusFilter.Finalised)
             ];
         }
     }

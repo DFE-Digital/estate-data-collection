@@ -1,4 +1,6 @@
+using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
 
@@ -23,7 +25,7 @@ namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionSta
 /// <param name="Issues">Validation issues grouped by severity level.</param>
 public sealed record GetSubmissionStatusResult(
     Guid SubmissionId,
-    string Status,
+    Node<SubmissionLifecycleState> Status,
     string SchemaName,
     int SchemaVersion,
     DateTimeOffset CreatedAtUtc,

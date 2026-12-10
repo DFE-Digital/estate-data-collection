@@ -1,3 +1,6 @@
+using EstateDataCollection.Common;
+using EstateDataCollection.Domain.Submission;
+
 namespace EstateDataCollection.Application.Abstraction;
 
 /// <summary>
@@ -5,7 +8,7 @@ namespace EstateDataCollection.Application.Abstraction;
 /// </summary>
 public sealed record ValidationEngineTrace(
     WorkflowEngineDescriptor Descriptor,
-    string Outcome,
+    Node<SubmissionProcessOutcome> Outcome,
     int ItemsEvaluated,
     int ViolationCount,
     long DurationMs,

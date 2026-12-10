@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
 using Xunit;
@@ -146,7 +147,7 @@ public sealed class RunbookSeverityAndExecutionTests
 
         // Assert
         eval.Errors.Should().ContainSingle(e => e.RuleId == "STAGE1-PREREQ" && e.Severity == RuleSeverity.Critical);
-        eval.EngineTraces.Should().Contain(t => t.Descriptor.EngineId == "jsonlogic" && t.Outcome == "Skipped");
+        eval.EngineTraces.Should().Contain(t => t.Descriptor.EngineId == "jsonlogic" && t.Outcome.Key == SubmissionProcessOutcome.Skipped);
     }
 
     [Fact]

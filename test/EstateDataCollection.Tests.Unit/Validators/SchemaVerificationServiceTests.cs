@@ -47,12 +47,12 @@ public sealed class SchemaVerificationServiceTests
         result.EngineTraces.Should().NotBeNull();
         result.EngineTraces!.Select(t => t.Descriptor.EngineId).Should().BeEquivalentTo(
             ["json-schema", "jsonlogic", "cel", "unique", "identifier-extractor", "contract-consistency-analyser"]);
-        result.EngineTraces.Single(t => t.Descriptor.EngineId == "json-schema").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
-        result.EngineTraces.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
-        result.EngineTraces.Single(t => t.Descriptor.EngineId == "cel").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
+        result.EngineTraces.Single(t => t.Descriptor.EngineId == "json-schema").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Succeeded);
+        result.EngineTraces.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Succeeded);
+        result.EngineTraces.Single(t => t.Descriptor.EngineId == "cel").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
     }
 
     [Fact]
@@ -114,13 +114,13 @@ public sealed class SchemaVerificationServiceTests
         // Assert
         result.IsSuccessful.Should().BeFalse();
         result.EngineTraces.Should().NotBeNull();
-        result.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
-        result.EngineTraces.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome
-            .Should().Be(nameof(SubmissionProcessOutcome.Skipped));
+        result.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Succeeded);
+        result.EngineTraces.Single(t => t.Descriptor.EngineId == "jsonlogic").Outcome.Key
+            .Should().Be(SubmissionProcessOutcome.Skipped);
 
         var celFailTrace = result.EngineTraces.Single(t => t.Descriptor.EngineId == "cel");
-        celFailTrace.Outcome.Should().Be(nameof(SubmissionProcessOutcome.ValidationErrorsFound));
+        celFailTrace.Outcome.Key.Should().Be(SubmissionProcessOutcome.ValidationErrorsFound);
         celFailTrace.ViolationCount.Should().Be(1);
     }
 
@@ -140,7 +140,7 @@ public sealed class SchemaVerificationServiceTests
         // Assert
         result.IsSuccessful.Should().BeFalse();
         var schemaFailTrace = result.EngineTraces!.Single(t => t.Descriptor.EngineId == "json-schema");
-        schemaFailTrace.Outcome.Should().Be(nameof(SubmissionProcessOutcome.Failed));
+        schemaFailTrace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Failed);
         schemaFailTrace.ViolationCount.Should().Be(1);
     }
 

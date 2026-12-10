@@ -138,7 +138,7 @@ public sealed class QualityRulesWorkflowStep(
 
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: ResolveRuleEngineDescriptor(engineId),
-                Outcome: nameof(SubmissionProcessOutcome.Skipped),
+                Outcome: SubmissionProcessOutcome.Skipped,
                 ItemsEvaluated: countForEngine,
                 ViolationCount: 0,
                 DurationMs: 0,

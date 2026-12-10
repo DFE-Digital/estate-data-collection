@@ -46,12 +46,12 @@ public sealed class CrossSubmissionEnrichmentTests
 
         var indexRepo = Substitute.For<IIdentifierIndexRepository>();
         var draftSibling = new IdentifierIndexEntry(
-            draftSiblingId, "site-baseline", 1, "Draft", DateTimeOffset.UtcNow.AddMinutes(-2), $"{draftSiblingId}/draft.json");
+            draftSiblingId, "site-baseline", 1, SubmissionLifecycleState.Draft, DateTimeOffset.UtcNow.AddMinutes(-2), $"{draftSiblingId}/draft.json");
         var finalisedSibling = new IdentifierIndexEntry(
-            finalisedSiblingId, "block-baseline", 1, "Finalised", DateTimeOffset.UtcNow.AddMinutes(-10),
+            finalisedSiblingId, "block-baseline", 1, SubmissionLifecycleState.Finalised, DateTimeOffset.UtcNow.AddMinutes(-10),
             ProcessedBundlePrefix: $"laestab=201-3614/schema=block-baseline/v=1/{finalisedSiblingId}/");
         var selfEntry = new IdentifierIndexEntry(
-            currentSubId, "elemental-survey", 1, "Draft", DateTimeOffset.UtcNow);
+            currentSubId, "elemental-survey", 1, SubmissionLifecycleState.Draft, DateTimeOffset.UtcNow);
 
         indexRepo.GetEntriesAsync("LAEstab", "201-3614", Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<IdentifierIndexEntry>>.Success([selfEntry, draftSibling, finalisedSibling]));
@@ -113,7 +113,7 @@ public sealed class CrossSubmissionEnrichmentTests
         // Assert
         report.Errors.Should().BeEmpty();
         var crossTrace = report.EngineTraces!.Single(t => t.Descriptor.EngineId == WorkflowStepIds.CrossSubmissionEnrichment);
-        crossTrace.Outcome.Should().Be(nameof(SubmissionProcessOutcome.Succeeded));
+        crossTrace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Succeeded);
         crossTrace.ItemsEvaluated.Should().Be(2);
     }
 

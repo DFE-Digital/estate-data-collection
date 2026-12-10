@@ -212,25 +212,26 @@ public partial class QualityRuleCoordinator
             {
                 return new ValidationEngineTrace(
                     Descriptor,
-                    nameof(SubmissionProcessOutcome.Skipped),
+                    SubmissionProcessOutcome.Skipped,
                     ItemsEvaluated: totalSkipped,
                     ViolationCount: 0,
                     DurationMs: durationMs,
                     Summary: LastErrorSummary ?? WorkflowMessages.SkippedRulesCount(totalSkipped));
             }
 
-            string outcome;
+            SubmissionProcessOutcome outcome;
+            
             if (HasFailure)
             {
-                outcome = nameof(SubmissionProcessOutcome.Failed);
+                outcome = SubmissionProcessOutcome.Failed;
             }
             else if (ViolationCount > 0)
             {
-                outcome = nameof(SubmissionProcessOutcome.ValidationErrorsFound);
+                outcome = SubmissionProcessOutcome.ValidationErrorsFound;
             }
             else
             {
-                outcome = nameof(SubmissionProcessOutcome.Succeeded);
+                outcome = SubmissionProcessOutcome.Succeeded;
             }
 
             var skipSuffix = totalSkipped > 0 ? WorkflowMessages.SkippedSuffix(totalSkipped) : string.Empty;

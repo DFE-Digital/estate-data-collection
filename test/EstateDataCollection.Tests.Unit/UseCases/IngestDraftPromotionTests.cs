@@ -74,7 +74,7 @@ public sealed class IngestDraftPromotionTests
 
         // Assert
         result.Promoted.Should().BeTrue();
-        result.Status.Should().Be("Promoted");
+        result.Status.Key.Should().Be(DraftIngestionStatus.Promoted);
         result.SchemaName.Should().Be("edc-survey-sites");
         result.Version.Should().Be(1);
 

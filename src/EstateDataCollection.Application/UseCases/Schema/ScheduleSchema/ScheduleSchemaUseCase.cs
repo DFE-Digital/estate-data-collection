@@ -68,10 +68,10 @@ public sealed class ScheduleSchemaUseCase(
             }
         }
 
-        var action = request.LifecycleAction?.Trim();
+        var action = request.LifecycleAction;
         var isRetireOrDeprecateOnly = request.IdentifierConfig is null &&
-                                      (string.Equals(action, "Retire", StringComparison.OrdinalIgnoreCase) ||
-                                       string.Equals(action, "Deprecate", StringComparison.OrdinalIgnoreCase) && !request.EffectiveFromUtc.HasValue);
+                                      (action == SchemaLifecycleAction.Retire ||
+                                       (action == SchemaLifecycleAction.Deprecate && !request.EffectiveFromUtc.HasValue));
 
         if (!isRetireOrDeprecateOnly)
         {
@@ -111,31 +111,32 @@ public sealed class ScheduleSchemaUseCase(
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(action))
+            if (action.HasValue)
             {
-                if (string.Equals(action, "Deprecate", StringComparison.OrdinalIgnoreCase))
+                switch (action.Value)
                 {
-                    if (request.EffectiveFromUtc.HasValue)
-                    {
-                        metadata.ScheduleActivation(request.EffectiveFromUtc.Value, request.EffectiveToUtc);
-                    }
-                    metadata.Deprecate();
-                }
-                else if (string.Equals(action, "Retire", StringComparison.OrdinalIgnoreCase))
-                {
-                    metadata.Retire();
-                }
-                else if (string.Equals(action, "Schedule", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(action, "Activate", StringComparison.OrdinalIgnoreCase))
-                {
-                    var effectiveFrom = request.EffectiveFromUtc ?? DateTimeOffset.UtcNow;
-                    metadata.ScheduleActivation(effectiveFrom, request.EffectiveToUtc);
-                }
-                else
-                {
-                    var msg = SchemaValidationMessages.UnsupportedLifecycleAction(request.LifecycleAction);
-                    _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
-                    return Error.Validation(ErrorCodes.SchemaInvalidSchedule, msg);
+                    case SchemaLifecycleAction.Deprecate:
+                        if (request.EffectiveFromUtc.HasValue)
+                        {
+                            metadata.ScheduleActivation(request.EffectiveFromUtc.Value, request.EffectiveToUtc);
+                        }
+                        metadata.Deprecate();
+                        break;
+
+                    case SchemaLifecycleAction.Retire:
+                        metadata.Retire();
+                        break;
+
+                    case SchemaLifecycleAction.Schedule:
+                    case SchemaLifecycleAction.Activate:
+                        var effectiveFrom = request.EffectiveFromUtc ?? DateTimeOffset.UtcNow;
+                        metadata.ScheduleActivation(effectiveFrom, request.EffectiveToUtc);
+                        break;
+
+                    default:
+                        var msg = SchemaValidationMessages.UnsupportedLifecycleAction(action.Value.ToString());
+                        _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
+                        return Error.Validation(ErrorCodes.SchemaInvalidSchedule, msg);
                 }
             }
             else if (request.EffectiveFromUtc.HasValue)

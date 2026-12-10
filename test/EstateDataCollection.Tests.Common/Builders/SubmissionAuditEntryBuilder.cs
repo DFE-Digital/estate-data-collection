@@ -12,7 +12,7 @@ public sealed class SubmissionAuditEntryBuilder
     private string? _actor;
     private string? _schemaName = "edc_payload";
     private int? _schemaVersion = 1;
-    private SubmissionAuditOutcome _outcome = new() { Status = "Succeeded", HttpStatus = 200 };
+    private SubmissionAuditOutcome _outcome = new() { Status = SubmissionAuditOutcomeStatus.Succeeded, HttpStatus = 200 };
     private SubmissionAuditIdentifier? _identifier;
     private readonly List<SubmissionProcessExecution> _processes = [];
     private Dictionary<string, string>? _details;
@@ -61,7 +61,7 @@ public sealed class SubmissionAuditEntryBuilder
     }
 
     public SubmissionAuditEntryBuilder WithOutcome(
-        string status,
+        SubmissionAuditOutcomeStatus status,
         int httpStatus = 200,
         string? errorCode = null,
         string? message = null,

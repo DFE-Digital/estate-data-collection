@@ -106,12 +106,12 @@ public sealed partial class ProcessExecutionInstrumentation(
         EstateDataCollectionTelemetry.ProcessDurationMs.Record(execution.DurationMs, tags);
     }
 
-    public void RecordAuditAction(string action, string outcomeStatus, int httpStatus)
+    public void RecordAuditAction(string action, SubmissionAuditOutcomeStatus outcomeStatus, int httpStatus)
     {
         var tags = new TagList
         {
             { "submission.action", action },
-            { "outcome.status", outcomeStatus },
+            { "outcome.status", outcomeStatus.ToString() },
             { "http.status", httpStatus }
         };
 

@@ -56,7 +56,7 @@ public sealed class GetSchemaDetailUseCase(
             .Select(r => new SchemaQualityRuleSummary(
                 Id: r.Id,
                 Dimension: r.Type,
-                Severity: r.Severity.ToKeyString().ToUpperInvariant(),
+                Severity: r.Severity.ToNode(),
                 TargetPath: r.Path,
                 Engine: r.ResolveEngine(),
                 ErrorMessage: r.EffectiveMessage,

@@ -42,8 +42,21 @@ public static class ConsistencyAnalyserMessages
     public static string RequiredByRuleVsConditionalOptional(string fieldName, string reqRuleId, string ruleId) =>
         $"Field '{fieldName}' is unconditionally required by rule '{reqRuleId}', conflicting with conditional-optional exemption in rule '{ruleId}'.";
 
-    public static string FieldCasingMismatch(string ruleId, string exprToken, string? suggestedPath) =>
-        $"Rule '{ruleId}' references '{exprToken}', which has mismatched casing against JSON Schema. Did you mean '{suggestedPath}'?";
-    public static string FieldMissingInSchema(string ruleId, string exprToken, string? suggestedPath) =>
-        $"Rule '{ruleId}' references field '{exprToken}', which does not exist in JSON Schema.{(suggestedPath is not null ? $" Did you mean '{suggestedPath}'?" : string.Empty)}";
+    public static string FieldCasingMismatch(string ruleId, string exprToken, string scopeDescription, string? suggestedPath) =>
+        $"Rule '{ruleId}' references '{exprToken}', which has mismatched casing against JSON Schema at {scopeDescription}. Did you mean '{suggestedPath}'?";
+    public static string FieldMissingInSchema(
+        string ruleId,
+        string exprToken,
+        string scopeDescription,
+        string? suggestedPath,
+        IReadOnlyList<string>? foundElsewhere = null)
+    {
+        var suggestionClause = suggestedPath is not null
+            ? $" Did you mean '{suggestedPath}'?"
+            : foundElsewhere is { Count: > 0 }
+                ? $" Found elsewhere in schema at: {string.Join(", ", foundElsewhere.Select(p => $"'{p}'"))}."
+                : string.Empty;
+
+        return $"Rule '{ruleId}' references field '{exprToken}', which does not exist at {scopeDescription}.{suggestionClause}";
+    }
 }

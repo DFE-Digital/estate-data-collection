@@ -6,4 +6,27 @@ namespace EstateDataCollection.Common;
 /// <typeparam name="T">Underlying integral key type.</typeparam>
 /// <param name="Key">Numeric identifier of the node.</param>
 /// <param name="Name">Human-readable display name of the node.</param>
-public record Node<T>(T Key, string Name) where T : struct;
+public record Node<T>(T Key, string Name) where T : struct
+{
+    public override string ToString()
+    {
+        return Name;
+    }
+
+    public static implicit operator T(Node<T> node)
+    {
+        return node.Key;
+    }
+
+    public static implicit operator string(Node<T> node)
+    {
+        return node.Name;
+    }
+
+    public static implicit operator Node<T>(T key)
+    {
+        return typeof(T).IsEnum 
+            ? new Node<T>(key, Enum.GetName(typeof(T), key) ?? string.Empty) 
+            : new Node<T>(key, key.ToString() ?? string.Empty);
+    }
+};
