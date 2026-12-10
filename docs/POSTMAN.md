@@ -170,7 +170,7 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 
 | Variable | Description | Local Default | Azure Cloud Example |
 | :--- | :--- | :--- | :--- |
-| `baseUrl` | Public API base URL (use FaUAPI gateway URL in Azure) | `http://localhost:7071/api` | `https://<fauapi-gateway>/api` |
+| `baseUrl` | Public API base URL (use FaUAPI gateway URL without `/api` in Azure) | `http://localhost:7071/api` | `https://pp-api.education.gov.uk/edc-public-submissions` |
 | `adminBaseUrl` | Internal Admin API base URL | `http://localhost:7072/api` | `https://func-edc-admin-dev-uksouth.azurewebsites.net/api` |
 | `adminManageBaseUrl` | Admin UI root URL (without `/api`) | `http://localhost:7072` | `https://func-edc-admin-dev-uksouth.azurewebsites.net` |
 | `schemaName` | Generic schema partition key | `edc_payload` | `edc_payload` |
@@ -179,14 +179,14 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 | `ccdV3SchemaName` | CCD Elemental Dataset v3 schema key (Folder 7) | `ccd-elemental-v3` | `ccd-elemental-v3` |
 | `ccdBaselineSchemaName` | Cross-submission baseline sites schema key (Folder 7) | `edc-sites-baseline` | `edc-sites-baseline` |
 | `lifecycleSchemaName` | Schema key used for `Invalid`/`Deleted`/`Unvalidated` lifecycle demos (Steps 2.10–2.15) | `edc-lifecycle-demo` | `edc-lifecycle-demo` |
-| `functionKey` | Public Azure Function key *(injected by APIM in Azure)* | *(Empty locally)* | *(Empty when calling via FaUAPI)* |
-| `adminFunctionKey` | Admin Azure Function key | *(Empty locally)* | `YW5vdGhlci1hZG1pbi1rZXk=` |
+| `adminFunctionKey` | Admin Azure Function key (`x-functions-key` on Admin API requests) | *(Empty locally)* | `YW5vdGhlci1hZG1pbi1rZXk=` |
 | `entraTenantId` | Microsoft Entra ID tenant GUID | *(Empty for `Disabled`)* | `9c7d9dd3-840c-4b3f-818e-552865082e16` |
 | `publicOAuthClientId` | Public consumer OAuth 2.0 `client_id` | *(Empty)* | `<so-client-id>` |
 | `publicOAuthClientSecret` | Public consumer OAuth 2.0 `client_secret` | *(Empty)* | `<so-client-secret>` |
 | `publicOAuthScope` | Public API OAuth 2.0 scope | *(Empty)* | `api://<edc-public-app-id>/.default` |
 | `publicAccessToken` | Auto-populated by **Step 8.1** (used across Folders 3–7) | *(Managed dynamically)* | *(Managed dynamically)* |
-| `fauapiSubscriptionKey` | FaUAPI `Ocp-Apim-Subscription-Key` | *(Empty)* | `<fauapi-subscription-key>` |
+| `fauapiVersion` | FaUAPI / APIM `X-Version` routing header injected on all Public API requests when populated (required by FaUAPI; omitted locally) | *(Empty)* | `1` |
+| `fauapiSubscriptionKey` | FaUAPI `Ocp-Apim-Subscription-Key` sent on Public API requests (Folders 3–7, plus `0.1 /about` when populated; omitted when empty) | *(Empty)* | `<fauapi-subscription-key>` |
 | `fauapiSubscriptionId` | Simulated `X-FaUAPI-Subscription-Id` (local testing only) | `sub-local-surveyor-01` | *(Empty — APIM overrides this)* |
 | `fauapiSubscriptionName` | Simulated `X-FaUAPI-Subscription-Name` (local testing only) | `Local Pilot Surveyor` | *(Empty — APIM overrides this)* |
 | `adminOAuthClientId` | Admin Automation Service Principal `client_id` | *(Empty)* | `<admin-automation-client-id>` |

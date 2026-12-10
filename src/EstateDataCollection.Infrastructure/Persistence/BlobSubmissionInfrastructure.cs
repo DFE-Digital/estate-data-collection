@@ -261,7 +261,7 @@ public class BlobSubmissionInfrastructure(
         var draftBlob = payloadContainer.GetBlobClient(options.Value.PayloadBlobNameFormat.FormatWith(new { submissionId }));
         var sessionBlob = payloadContainer.GetBlobClient(options.Value.SessionBlobNameFormat.FormatWith(new { submissionId }));
 
-        var targetBlobName = SubmissionBlobPathResolver.ResolveProcessedBlobName(
+        var targetBlobName = SubmissionBlobPathResolver.ResolveProcessedBundlePayloadBlobName(
             options.Value.ProcessedBlobNameFormat,
             identifierType,
             identifierValue,

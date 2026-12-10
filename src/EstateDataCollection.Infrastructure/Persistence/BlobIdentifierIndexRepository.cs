@@ -148,16 +148,25 @@ public sealed class BlobIdentifierIndexRepository(
                 var processedContainer = blobServiceClient.GetBlobContainerClient(options.Value.ProcessedContainerName);
                 if ((await processedContainer.ExistsAsync(cancellationToken)).Value)
                 {
-                    var processedPath = !string.IsNullOrWhiteSpace(entry.ProcessedBundlePrefix)
-                        ? SubmissionBlobPathResolver.BuildProcessedPayloadBlobName(entry.ProcessedBundlePrefix)
-                        : entry.PayloadPath;
-
-                    if (!string.IsNullOrWhiteSpace(processedPath))
+                    string? bundlePayloadPath = null;
+                    if (!string.IsNullOrWhiteSpace(entry.ProcessedBundlePrefix))
                     {
-                        var processedBlob = processedContainer.GetBlobClient(processedPath);
-                        if ((await processedBlob.ExistsAsync(cancellationToken)).Value)
+                        bundlePayloadPath = SubmissionBlobPathResolver.BuildProcessedPayloadBlobName(entry.ProcessedBundlePrefix);
+                        var bundleBlob = processedContainer.GetBlobClient(bundlePayloadPath);
+                        if ((await bundleBlob.ExistsAsync(cancellationToken)).Value)
                         {
-                            var dl = await processedBlob.DownloadContentAsync(cancellationToken);
+                            var dl = await bundleBlob.DownloadContentAsync(cancellationToken);
+                            return dl.Value.Content.ToString();
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(entry.PayloadPath) &&
+                        !string.Equals(entry.PayloadPath, bundlePayloadPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var directBlob = processedContainer.GetBlobClient(entry.PayloadPath);
+                        if ((await directBlob.ExistsAsync(cancellationToken)).Value)
+                        {
+                            var dl = await directBlob.DownloadContentAsync(cancellationToken);
                             return dl.Value.Content.ToString();
                         }
                     }

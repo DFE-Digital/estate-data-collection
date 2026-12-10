@@ -139,4 +139,52 @@ public sealed class IdentifierIndexEnrichmentTests
                 e.ProcessedBundlePrefix == expectedPrefix),
             Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task ReadSiblingPayloadAsync_When_BundlePayload_Missing_Should_Fallback_To_Recorded_PayloadPath()
+    {
+        // Arrange
+        var submissionId = Guid.NewGuid();
+        var bundlePrefix = $"urn=104521/schema=edc/v=1/{submissionId}/";
+        var legacyPayloadPath = $"urn=104521/schema=edc/v=1/{submissionId}.json";
+
+        var blobServiceClient = Substitute.For<Azure.Storage.Blobs.BlobServiceClient>();
+        var processedContainer = Substitute.For<Azure.Storage.Blobs.BlobContainerClient>();
+        var missingBundleBlob = Substitute.For<Azure.Storage.Blobs.BlobClient>();
+        var legacyPayloadBlob = Substitute.For<Azure.Storage.Blobs.BlobClient>();
+
+        processedContainer.ExistsAsync(Arg.Any<CancellationToken>())
+            .Returns(Azure.Response.FromValue(true, Substitute.For<Azure.Response>()));
+        missingBundleBlob.ExistsAsync(Arg.Any<CancellationToken>())
+            .Returns(Azure.Response.FromValue(false, Substitute.For<Azure.Response>()));
+        legacyPayloadBlob.ExistsAsync(Arg.Any<CancellationToken>())
+            .Returns(Azure.Response.FromValue(true, Substitute.For<Azure.Response>()));
+        legacyPayloadBlob.DownloadContentAsync(Arg.Any<CancellationToken>())
+            .Returns(Azure.Response.FromValue(
+                Azure.Storage.Blobs.Models.BlobsModelFactory.BlobDownloadResult(BinaryData.FromString("""{"urn":104521,"source":"legacy"}""")),
+                Substitute.For<Azure.Response>()));
+
+        blobServiceClient.GetBlobContainerClient("processed").Returns(processedContainer);
+        processedContainer.GetBlobClient($"{bundlePrefix}payload.json").Returns(missingBundleBlob);
+        processedContainer.GetBlobClient(legacyPayloadPath).Returns(legacyPayloadBlob);
+
+        var repo = new BlobIdentifierIndexRepository(
+            blobServiceClient,
+            Options.Create(new BlobSubmissionRepositoryOptions()));
+
+        var entry = new IdentifierIndexEntry(
+            SubmissionId: submissionId,
+            SchemaName: "edc",
+            SchemaVersion: 1,
+            Status: "Finalised",
+            UpdatedAtUtc: DateTimeOffset.UtcNow,
+            PayloadPath: legacyPayloadPath,
+            ProcessedBundlePrefix: bundlePrefix);
+
+        // Act
+        var payload = (await repo.ReadSiblingPayloadAsync(entry)).ShouldSucceed();
+
+        // Assert
+        payload.Should().Be("""{"urn":104521,"source":"legacy"}""");
+    }
 }

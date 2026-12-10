@@ -141,4 +141,50 @@ public sealed class SubmissionViewModelPresentationTests
         ruleProcess.Errors[0].PropertyPath.Should().Be("$.school_capacity");
         ruleProcess.Errors[0].Message.Should().Be("[RULE-CAP] Capacity must be positive");
     }
+
+    [Fact]
+    public void SubmissionDetailViewModel_ProcessedBundlePrefix_Should_Omit_Legacy_Flat_Blob_And_Display_Bundle_Folder()
+    {
+        // Arrange
+        var legacySession = SubmissionSession.Create("edc_payload", 1);
+        legacySession.Finalise();
+        var legacyBlobName = $"urn=104521/schema=edc_payload/v=1/{legacySession.SubmissionId}.json";
+        var legacyDetail = new GetSubmissionDetailResultBuilder()
+            .WithSession(legacySession)
+            .WithProcessedArtefact(new SubmissionProcessedArtifact(
+                BlobName: legacyBlobName,
+                BlobUri: $"https://storage.local/processed/{legacyBlobName}",
+                PayloadJson: """{"urn":104521}""",
+                Sha256Hash: "ABC",
+                SizeBytes: 14,
+                FinalisedAtUtc: DateTimeOffset.UtcNow,
+                Status: "ReadyForCde"))
+            .Build();
+
+        var bundleSession = SubmissionSession.Create("edc_payload", 1);
+        var expectedPrefix = $"urn=104521/schema=edc_payload/v=1/{bundleSession.SubmissionId}/";
+        bundleSession.Finalise(expectedPrefix);
+        var bundleBlobName = $"{expectedPrefix}payload.json";
+        var bundleDetail = new GetSubmissionDetailResultBuilder()
+            .WithSession(bundleSession)
+            .WithProcessedArtefact(new SubmissionProcessedArtifact(
+                BlobName: bundleBlobName,
+                BlobUri: $"https://storage.local/processed/{bundleBlobName}",
+                PayloadJson: """{"urn":104521}""",
+                Sha256Hash: "ABC",
+                SizeBytes: 14,
+                FinalisedAtUtc: DateTimeOffset.UtcNow,
+                Status: "ReadyForCde"))
+            .Build();
+
+        // Act
+        var legacyVm = new SubmissionDetailViewModel(CreateMeta("submissions"), legacyDetail);
+        var bundleVm = new SubmissionDetailViewModel(CreateMeta("submissions"), bundleDetail);
+
+        // Assert
+        legacyVm.HasProcessedBundlePrefix.Should().BeFalse();
+        legacyVm.ProcessedBundlePrefix.Should().BeEmpty();
+        bundleVm.HasProcessedBundlePrefix.Should().BeTrue();
+        bundleVm.ProcessedBundlePrefix.Should().Be(expectedPrefix);
+    }
 }
