@@ -176,7 +176,7 @@ public sealed class IdentifierIndexEnrichmentTests
             SubmissionId: submissionId,
             SchemaName: "edc",
             SchemaVersion: 1,
-            Status: "Finalised",
+            Status: SubmissionLifecycleState.Finalised,
             UpdatedAtUtc: DateTimeOffset.UtcNow,
             PayloadPath: legacyPayloadPath,
             ProcessedBundlePrefix: bundlePrefix);

@@ -158,7 +158,7 @@ public sealed class SubmissionViewModelPresentationTests
                 Sha256Hash: "ABC",
                 SizeBytes: 14,
                 FinalisedAtUtc: DateTimeOffset.UtcNow,
-                Status: "ReadyForCde"))
+                Status: ProcessedArtifactStatus.ReadyForCde))
             .Build();
 
         var bundleSession = SubmissionSession.Create("edc_payload", 1);
@@ -174,7 +174,7 @@ public sealed class SubmissionViewModelPresentationTests
                 Sha256Hash: "ABC",
                 SizeBytes: 14,
                 FinalisedAtUtc: DateTimeOffset.UtcNow,
-                Status: "ReadyForCde"))
+                Status: ProcessedArtifactStatus.ReadyForCde))
             .Build();
 
         // Act
