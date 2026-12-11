@@ -130,6 +130,50 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
         surveyFinalise.ProcessedBlobUri.Should().Contain($"urn%3D{urn}/schema%3D{surveySchema}/v%3D1/{surveySubId}/payload.json");
     }
 
+    [Fact]
+    public async Task DefaultOff_Schema_Update_And_Finalise_Should_Not_Write_IdentifierIndex()
+    {
+        // Arrange
+        var urn = 880100 + Interlocked.Increment(ref _urnSequence);
+        var simpleSchema = IntegrationEndpointHarness.UniqueName("plain_sub");
+        const string simpleSchemaJson = """
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "required": ["urn"],
+          "properties": {
+            "urn": { "type": "integer", "minimum": 100000 }
+          }
+        }
+        """;
+
+        await _harness.SubmitAndActivateSchemaAsync(
+            simpleSchema,
+            1,
+            simpleSchemaJson,
+            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true });
+
+        var subId = await _harness.CreateDraftSubmissionAsync(simpleSchema, 1);
+
+        // Act
+        (await _harness.Get<PutUpdateSubmissionEndpoint>().HandleAsync(
+                HttpRequestBuilder.FromRaw($$$"""{"urn":{{{urn}}}}"""),
+                subId,
+                CancellationToken.None))
+            .ShouldBeApiSuccess<UpdateSubmissionResult>(StatusCodes.Status200OK);
+
+        (await _harness.Get<PostFinaliseSubmissionEndpoint>().HandleAsync(
+                HttpRequestBuilder.Empty(),
+                subId,
+                CancellationToken.None))
+            .ShouldBeApiSuccess<FinaliseSubmissionResult>(StatusCodes.Status200OK);
+
+        var indexEntries = (await _harness.Get<IIdentifierIndexRepository>().GetEntriesAsync("URN", urn.ToString())).ShouldSucceed();
+
+        // Assert
+        indexEntries.Should().BeEmpty();
+    }
+
     private async Task<(string BaselineSchema, string SurveySchema)> SetupBaselineAndSurveySchemasAsync()
     {
         var baselineSchema = IntegrationEndpointHarness.UniqueName("site_base");
@@ -174,7 +218,14 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
 
         await _harness.SubmitAndActivateSchemaAsync(
             baselineSchema, 1, baselineSchemaJson,
-            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true });
+            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true },
+            validationPolicy: new SchemaValidationPolicy
+            {
+                Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Application.Validators.Workflow.WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true)
+                }
+            });
 
         (await _harness.Get<PostSubmitSchemaEndpoint>().HandleAsync(
                 HttpRequestBuilder.FromJson(new SubmitSchemaBodyDto(
@@ -184,7 +235,12 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
                     ValidationPolicy: new SchemaValidationPolicy
                     {
                         FailOnMinimumSeverity = RuleSeverity.Error,
-                        CrossSubmissionDraftPolicy = CrossSubmissionDraftPolicy.BlockFinaliseOnDraftReferences
+                        CrossSubmissionDraftPolicy = CrossSubmissionDraftPolicy.BlockFinaliseOnDraftReferences,
+                        Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            [Application.Validators.Workflow.WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true),
+                            [Application.Validators.Workflow.WorkflowStepIds.ReferenceDataEnrichment] = new(enabled: true)
+                        }
                     })),
                 surveySchema, 1, CancellationToken.None))
             .ShouldBeApiSuccess<SubmitSchemaResult>(StatusCodes.Status201Created);

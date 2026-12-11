@@ -80,13 +80,26 @@ public sealed class WorkflowRunner : IWorkflowRunner
         return _engineDescriptors;
     }
 
+    public IReadOnlyList<IWorkflowStep> GetRegisteredSteps()
+    {
+        return _stepsById.Values.ToArray();
+    }
+
+    public IReadOnlyList<WorkflowDefinition> GetRegisteredDefinitions()
+    {
+        return _definitions.Values
+            .OrderBy(d => d.PipelineKey, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.OperationKind)
+            .ToArray();
+    }
+
     public async Task<Result<PayloadValidationReport>> RunAsync(
         WorkflowContext context,
         CancellationToken cancellationToken = default)
     {
-        var pipelineKey = string.IsNullOrWhiteSpace(context.Policy.WorkflowPipelineKey)
+        var pipelineKey = string.IsNullOrWhiteSpace(context.PipelineKey)
             ? WorkflowDefinition.DefaultPipelineKey
-            : context.Policy.WorkflowPipelineKey.Trim();
+            : context.PipelineKey.Trim();
 
         if (!_definitions.TryGetValue((context.OperationKind, pipelineKey), out var definition))
         {
@@ -128,14 +141,40 @@ public sealed class WorkflowRunner : IWorkflowRunner
                     WorkflowMessages.RequiredWorkflowStepNotRegistered(binding.StepId));
             }
 
-            if (!ShouldRunBinding(binding, context, previousStepSucceeded, out var skipReason))
+            context.Policy.TryGetStepPolicy(step.StepId, out var schemaStepPolicy);
+            var effectiveEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                step.StepId,
+                step.DefaultEnabled,
+                context.Policy,
+                context.Options);
+
+            var stepContext = new WorkflowStepExecutionContext(
+                Address: new WorkflowStepAddress(definition.PipelineKey, step.StepId),
+                Binding: binding,
+                SchemaStepPolicy: schemaStepPolicy,
+                EffectiveEnabled: effectiveEnabled,
+                PreviousStepSucceeded: previousStepSucceeded);
+
+            var runDecision = step.CanRun(context, stepContext);
+            if (!runDecision.Allowed)
             {
-                step.RecordSkipped(context, skipReason!);
-                context.StepOutcomes[step.StepId] = new WorkflowStepOutcome(Succeeded: false, Summary: skipReason);
+                var skipReason = string.IsNullOrWhiteSpace(runDecision.SkipReason)
+                    ? WorkflowMessages.StepSkippedDefault(stepContext.RuntimeAddress)
+                    : runDecision.SkipReason;
+
+                if (runDecision.RecordTrace)
+                {
+                    step.RecordSkipped(context, stepContext, skipReason);
+                }
+
+                context.StepOutcomes[step.StepId] = new WorkflowStepOutcome(
+                    Succeeded: !runDecision.CountsAsFailure,
+                    Summary: skipReason,
+                    WasSkipped: true);
                 continue;
             }
 
-            var stepResult = await step.ExecuteAsync(context, cancellationToken);
+            var stepResult = await step.ExecuteAsync(context, stepContext, cancellationToken);
             if (stepResult.IsFailure)
             {
                 return stepResult.Error;
@@ -143,7 +182,10 @@ public sealed class WorkflowRunner : IWorkflowRunner
 
             var outcome = stepResult.Value;
             context.StepOutcomes[step.StepId] = outcome;
-            previousStepSucceeded = outcome.Succeeded;
+            if (!outcome.WasSkipped)
+            {
+                previousStepSucceeded = outcome.Succeeded;
+            }
 
             if (outcome.HaltPipeline)
             {
@@ -179,43 +221,6 @@ public sealed class WorkflowRunner : IWorkflowRunner
                 WorkflowOperationKind.SchemaIngest,
                 WorkflowDefinition.DefaultPipelineKey,
                 WorkflowDefinition.DefaultSubmissionSteps);
-    }
-
-    private static bool ShouldRunBinding(
-        WorkflowStepBinding binding,
-        WorkflowContext context,
-        bool previousStepSucceeded,
-        out string? skipReason)
-    {
-        if (binding.DependsOnSteps is { Count: > 0 })
-        {
-            foreach (var depStepId in binding.DependsOnSteps)
-            {
-                if (context.HasStepFailed(depStepId))
-                {
-                    skipReason = string.Equals(depStepId, WorkflowStepIds.JsonSchema, StringComparison.OrdinalIgnoreCase)
-                        ? WorkflowMessages.SkippedStructuralSchemaFailed
-                        : WorkflowMessages.SkippedPrerequisiteStepFailed(depStepId);
-                    return false;
-                }
-            }
-        }
-
-        switch (binding.RunCondition)
-        {
-            case WorkflowStepCondition.NoCriticalIssues when context.HasCriticalIssues:
-                skipReason = WorkflowMessages.SkippedCriticalIssue;
-                return false;
-            case WorkflowStepCondition.NoBlockingIssues when context.HasBlockingIssues:
-                skipReason = WorkflowMessages.SkippedBlockingIssues;
-                return false;
-            case WorkflowStepCondition.PreviousStepSucceeded when !previousStepSucceeded:
-                skipReason = WorkflowMessages.SkippedPreviousStepFailed;
-                return false;
-            default:
-                skipReason = null;
-                return true;
-        }
     }
 
     private static IReadOnlyList<WorkflowEngineDescriptor> BuildEngineDescriptors(IEnumerable<IWorkflowStep> steps)

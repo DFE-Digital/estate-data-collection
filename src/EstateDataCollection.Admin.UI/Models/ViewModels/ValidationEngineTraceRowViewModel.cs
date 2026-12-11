@@ -10,4 +10,5 @@ public sealed record ValidationEngineTraceRowViewModel(
     string ItemsEvaluatedDisplay,
     string ViolationCountDisplay,
     string DurationDisplay,
-    string SummaryDisplay);
+    string SummaryDisplay,
+    string? RuntimeAddress = null);

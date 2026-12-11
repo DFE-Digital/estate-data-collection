@@ -9,41 +9,57 @@ namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class QualityRulesWorkflowStep(
     IBusinessLogicValidator logicValidator
-) : IWorkflowStep
+) : WorkflowStepBase
 {
-    public string StepId => WorkflowStepIds.QualityRules;
+    public const string Address = "quality-rules";
 
-    public SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.QualityRulesValidator;
+    public override string StepName => Address;
 
-    public WorkflowEngineDescriptor EngineDescriptor =>
+    public override bool DefaultEnabled => true;
+
+    public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.QualityRulesValidator;
+
+    public override WorkflowEngineDescriptor EngineDescriptor =>
         new(
-            WorkflowStepIds.QualityRules,
+            Address,
             WorkflowMessages.QualityRulesCoordinatorDisplayName,
             ValidationEngineKinds.QualityRule,
             WorkflowMessages.QualityRulesCoordinatorDescription);
 
-    public async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+    public override StepRunDecision CanRun(
         WorkflowContext context,
-        CancellationToken cancellationToken = default)
+        WorkflowStepExecutionContext stepContext)
     {
-        if (context.Schema.Rules is not { Count: > 0 } rules)
+        var baseDecision = base.CanRun(context, stepContext);
+        if (!baseDecision.Allowed)
         {
-            return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.NoQualityRulesConfigured);
+            return baseDecision;
         }
 
+        if (context.Schema.Rules is not { Count: > 0 })
+        {
+            return StepRunDecision.Disabled(WorkflowMessages.NoQualityRulesConfigured);
+        }
+
+        if (context.IsDraftUpdate && !context.Options.RunQualityRulesOnDraftUpdate)
+        {
+            return StepRunDecision.Skip(WorkflowMessages.SkippedDuringDraftUpdateDetailed);
+        }
+
+        return StepRunDecision.Allow();
+    }
+
+    public override async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+        WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
+        CancellationToken cancellationToken = default)
+    {
+        var rules = context.Schema.Rules!;
         var distinctEngines = rules
             .Select(r => r.ResolveEngine(context.Options.DefaultEngine))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var engineList = string.Join(", ", distinctEngines);
-
-        var shouldRunRules = !context.IsDraftUpdate || context.Options.RunQualityRulesOnDraftUpdate;
-        if (!shouldRunRules)
-        {
-            const string skippedDraftSummary = WorkflowMessages.SkippedDuringDraftUpdateDetailed;
-            RecordSkippedInternal(context, rules, distinctEngines, engineList, skippedDraftSummary);
-            return new WorkflowStepOutcome(Succeeded: true, Summary: skippedDraftSummary);
-        }
 
         var logicResult = await SubmissionExecutionScope.StepAsync(
             ProcessDescriptor,
@@ -88,7 +104,12 @@ public sealed class QualityRulesWorkflowStep(
 
         if (logicResult.Value.EngineTraces is { Count: > 0 } ruleTraces)
         {
-            context.EngineTraces.AddRange(ruleTraces);
+            foreach (var trace in ruleTraces)
+            {
+                context.EngineTraces.Add(string.IsNullOrWhiteSpace(trace.RuntimeAddress)
+                    ? trace with { RuntimeAddress = stepContext.RuntimeAddress }
+                    : trace);
+            }
         }
 
         if (logicResult.Value.Errors is { Count: > 0 } logicErrors)
@@ -103,7 +124,10 @@ public sealed class QualityRulesWorkflowStep(
         return new WorkflowStepOutcome(Succeeded: !hasBlocking);
     }
 
-    public void RecordSkipped(WorkflowContext context, string reason)
+    public override void RecordSkipped(
+        WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
+        string reason)
     {
         if (context.Schema.Rules is not { Count: > 0 } rules)
         {
@@ -115,11 +139,12 @@ public sealed class QualityRulesWorkflowStep(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var engineList = string.Join(", ", distinctEngines);
-        RecordSkippedInternal(context, rules, distinctEngines, engineList, reason);
+        RecordSkippedInternal(context, stepContext, rules, distinctEngines, engineList, reason);
     }
 
     private void RecordSkippedInternal(
         WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
         IReadOnlyList<Logic.BusinessRule> rules,
         string[] distinctEngines,
         string engineList,
@@ -142,7 +167,8 @@ public sealed class QualityRulesWorkflowStep(
                 ItemsEvaluated: countForEngine,
                 ViolationCount: 0,
                 DurationMs: 0,
-                Summary: summary));
+                Summary: summary,
+                RuntimeAddress: stepContext.RuntimeAddress));
         }
     }
 

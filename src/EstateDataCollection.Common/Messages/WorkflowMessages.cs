@@ -12,6 +12,14 @@ public static class WorkflowMessages
     public const string SkippedCriticalIssue = "Skipped because an earlier step emitted a Critical issue";
     public const string SkippedBlockingIssues = "Skipped because an earlier step emitted blocking validation issues";
     public const string SkippedPreviousStepFailed = "Skipped because the previous workflow step did not succeed";
+    public static string StepDisabledByPolicy(string runtimeAddress) =>
+        $"Skipped because step '{runtimeAddress}' is disabled by workflow policy";
+    public static string StepDisabledInPipelineBinding(string runtimeAddress) =>
+        $"Skipped because step '{runtimeAddress}' is disabled in pipeline definition";
+    public static string StepNotEnabledForOperation(string runtimeAddress, object operationKind) =>
+        $"Skipped because step '{runtimeAddress}' is not enabled for operation '{operationKind}'";
+    public static string StepSkippedDefault(string runtimeAddress) =>
+        $"Skipped step '{runtimeAddress}'";
 
     public const string JsonSchemaDisplayName = "JSON Schema Validator";
     public const string JsonSchemaDescription = "Structural JSON Schema validator.";

@@ -67,7 +67,17 @@ public sealed class ReferenceDataEnrichmentTests
         ];
 
         return new ResolvedSchemaBuilder()
-            .ConfigureMetadata(m => m.WithName("ccd-elem").WithVersion(3).WithSchema(SchemaJson))
+            .ConfigureMetadata(m => m
+                .WithName("ccd-elem")
+                .WithVersion(3)
+                .WithSchema(SchemaJson)
+                .WithValidationPolicy(new SchemaValidationPolicy
+                {
+                    Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [WorkflowStepIds.ReferenceDataEnrichment] = new(enabled: true)
+                    }
+                }))
             .WithSchemaJson(SchemaJson)
             .WithRules(rules)
             .Build();

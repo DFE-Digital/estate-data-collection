@@ -25,4 +25,22 @@ public interface ISubmissionInfrastructure : IInfrastructure
         string schemaName,
         int schemaVersion,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string>> PromoteToProcessedAsync(
+        Guid submissionId,
+        string? identifierType,
+        string? identifierValue,
+        string schemaName,
+        int schemaVersion,
+        bool updateIdentifierIndex,
+        CancellationToken cancellationToken = default)
+    {
+        return PromoteToProcessedAsync(
+            submissionId,
+            identifierType,
+            identifierValue,
+            schemaName,
+            schemaVersion,
+            cancellationToken);
+    }
 }

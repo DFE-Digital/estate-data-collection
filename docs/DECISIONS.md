@@ -37,6 +37,9 @@ We use the [Michael Nygard ADR format](http://thinkrelevance.com/blog/2011/11/15
 | [**0025**](decisions/0025-authentication-hardening-easyauth-and-actor-context.md) | Fail-Closed Authentication Hardening, Entra ID / Easy Auth Boundaries, Local Emulation, and Actor Context | `Accepted` | 2026-12 |
 | [**0026**](decisions/0026-composable-validation-workflow-and-contract-consistency.md) | Composable Validation Workflow Pipeline, Ambient Enrichment, Static Contract Analysis, and Schema Sign-Off Governance | `Accepted` | 2026-12 |
 | [**0027**](decisions/0027-decorator-based-submission-audit-trail.md) | Decorator-Based Submission Execution Audit Trail in Blob Storage | `Accepted` | 2026-12 |
+| [**0028**](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md) | Standardised `WorkflowStepBase`, Runner Factory, Typed Context Items, Runtime Addresses, and Layered Default-Off Switches | `Proposed` | 2026-12 |
+| [**0029**](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md) | Contract Group Namespacing, SemVer Schema Update Policies, and Profile-Driven Contract Analysis | `Proposed` | 2026-12 |
+| [**0030**](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md) | Medal-Agnostic `ICdeViewProvider` Streaming Datasets and Pure Null Object Providers | `Proposed` | 2026-12 |
 
 ---
 

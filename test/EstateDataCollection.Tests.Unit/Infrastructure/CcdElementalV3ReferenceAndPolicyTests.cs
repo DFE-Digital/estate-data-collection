@@ -107,7 +107,7 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
                 .WithName("ccd-elemental-v3")
                 .WithVersion(3)
                 .WithIdentifierConfig(new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/school/urn", Required = true })
-                .WithValidationPolicy(new SchemaValidationPolicy { FailOnMinimumSeverity = RuleSeverity.Warning }))
+                .WithValidationPolicy(parsed.ValidationPolicy! with { FailOnMinimumSeverity = RuleSeverity.Warning }))
             .Build();
 
         // Act

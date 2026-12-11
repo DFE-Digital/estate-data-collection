@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Application.Validators.Workflow.ContextItems;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -13,21 +14,52 @@ namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class CrossSubmissionEnrichmentWorkflowStep(
     IIdentifierIndexRepository? indexRepository = null
-) : IWorkflowStep
+) : WorkflowStepBase
 {
-    public string StepId => WorkflowStepIds.CrossSubmissionEnrichment;
+    public const string Address = "cross-submission-enrichment";
 
-    public SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.CrossSubmissionEnrichment;
+    public override string StepName => Address;
 
-    public WorkflowEngineDescriptor EngineDescriptor =>
+    public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.CrossSubmissionEnrichment;
+
+    public override WorkflowEngineDescriptor EngineDescriptor =>
         new(
-            WorkflowStepIds.CrossSubmissionEnrichment,
+            Address,
             WorkflowMessages.CrossSubmissionDisplayName,
             ValidationEngineKinds.ContextEnrichment,
             WorkflowMessages.CrossSubmissionDescription);
 
-    public async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+    public override StepRunDecision CanRun(
         WorkflowContext context,
+        WorkflowStepExecutionContext stepContext)
+    {
+        var baseDecision = base.CanRun(context, stepContext);
+        if (!baseDecision.Allowed)
+        {
+            return baseDecision;
+        }
+
+        if (TryExtractFixtureCrossSubmission(context.AmbientFixtures, out _))
+        {
+            return StepRunDecision.Allow();
+        }
+
+        if (indexRepository is null)
+        {
+            return StepRunDecision.Skip(WorkflowMessages.SkippedRepositoryNotConfigured);
+        }
+
+        if (context.ExtractedIdentifier is not { } extractedId || string.IsNullOrWhiteSpace(extractedId.Value))
+        {
+            return StepRunDecision.Skip(WorkflowMessages.SkippedNoIdentifierExtracted);
+        }
+
+        return StepRunDecision.Allow();
+    }
+
+    public override async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+        WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
         var swStart = Stopwatch.GetTimestamp();
@@ -57,29 +89,16 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 return outcome.Error;
             }
 
-            return ApplyDraftPolicyAndTrace(context, outcome.Value, swStart);
+            return ApplyDraftPolicyAndTrace(context, stepContext, outcome.Value, swStart);
         }
 
-        // 2. Skip cleanly when index repository is not configured (e.g. lightweight unit test pipelines)
-        if (indexRepository is null)
-        {
-            RecordSkipped(context, WorkflowMessages.SkippedRepositoryNotConfigured);
-            return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.SkippedNoIndexRepository);
-        }
-
-        // 3. Skip cleanly if no establishment identifier was extracted
-        if (context.ExtractedIdentifier is not { } extractedId || string.IsNullOrWhiteSpace(extractedId.Value))
-        {
-            RecordSkipped(context, WorkflowMessages.SkippedNoIdentifierExtracted);
-            return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.SkippedNoIdentifierShort);
-        }
-
-        // 4. Live identifier-index lookup across sibling submissions
+        // 2. Live identifier-index lookup across sibling submissions
+        var extractedId = context.ExtractedIdentifier!.Value;
         var stepResult = await SubmissionExecutionScope.StepAsync(
             ProcessDescriptor,
             async () =>
             {
-                var entriesResult = await indexRepository.GetEntriesAsync(extractedId.Type, extractedId.Value, cancellationToken);
+                var entriesResult = await indexRepository!.GetEntriesAsync(extractedId.Type, extractedId.Value, cancellationToken);
                 if (entriesResult is null)
                 {
                     return Result<EnrichmentEvalSummary>.Failure(
@@ -199,37 +218,28 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 ItemsEvaluated: 0,
                 ViolationCount: 1,
                 DurationMs: elapsedMs,
-                Summary: stepResult.Error.Description ?? stepResult.Error.Code));
+                Summary: stepResult.Error.Description ?? stepResult.Error.Code,
+                RuntimeAddress: stepContext.RuntimeAddress));
             return stepResult.Error;
         }
 
-        return ApplyDraftPolicyAndTrace(context, stepResult.Value, swStart);
-    }
-
-    public void RecordSkipped(WorkflowContext context, string reason)
-    {
-        SubmissionExecutionScope.Current?.RecordSkipped(
-            ProcessDescriptor,
-            itemCount: 0,
-            summary: reason);
-
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: SubmissionProcessOutcome.Skipped,
-            ItemsEvaluated: 0,
-            ViolationCount: 0,
-            DurationMs: 0,
-            Summary: reason));
+        return ApplyDraftPolicyAndTrace(context, stepContext, stepResult.Value, swStart);
     }
 
     private WorkflowStepOutcome ApplyDraftPolicyAndTrace(
         WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
         EnrichmentEvalSummary eval,
         long swStart)
     {
         var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
         var issueCount = 0;
         var succeeded = true;
+
+        if (context.TryGetItem<SubmissionFlowContextItem>(out var flowItem))
+        {
+            context.SetItem(flowItem with { DraftCount = eval.DraftIds.Count });
+        }
 
         if (context.OperationKind == WorkflowOperationKind.SubmissionFinalise && eval.DraftIds.Count > 0)
         {
@@ -281,7 +291,8 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
             ItemsEvaluated: eval.SiblingCount,
             ViolationCount: issueCount,
             DurationMs: elapsedMs,
-            Summary: eval.Summary));
+            Summary: eval.Summary,
+            RuntimeAddress: stepContext.RuntimeAddress));
 
         return new WorkflowStepOutcome(Succeeded: succeeded, Summary: eval.Summary);
     }

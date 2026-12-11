@@ -10,30 +10,45 @@ namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class ReferenceDataEnrichmentWorkflowStep(
     IReferenceDataProvider? referenceDataProvider = null
-) : IWorkflowStep
+) : WorkflowStepBase
 {
-    public string StepId => WorkflowStepIds.ReferenceDataEnrichment;
+    public const string Address = "reference-data-enrichment";
 
-    public SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.ReferenceDataEnrichment;
+    public override string StepName => Address;
 
-    public WorkflowEngineDescriptor EngineDescriptor =>
+    public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.ReferenceDataEnrichment;
+
+    public override WorkflowEngineDescriptor EngineDescriptor =>
         new(
-            WorkflowStepIds.ReferenceDataEnrichment,
+            Address,
             WorkflowMessages.ReferenceDataDisplayName,
             ValidationEngineKinds.ContextEnrichment,
             WorkflowMessages.ReferenceDataDescription);
 
-    public async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+    public override StepRunDecision CanRun(
         WorkflowContext context,
-        CancellationToken cancellationToken = default)
+        WorkflowStepExecutionContext stepContext)
     {
-        var hasFixtures = TryExtractFixtureReferenceData(context.AmbientFixtures, out var fixtureDatasets);
-        if (referenceDataProvider is null && !hasFixtures)
+        var baseDecision = base.CanRun(context, stepContext);
+        if (!baseDecision.Allowed)
         {
-            RecordSkipped(context, WorkflowMessages.SkippedProviderNotConfigured);
-            return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.SkippedNoReferenceProvider);
+            return baseDecision;
         }
 
+        if (referenceDataProvider is null && !TryExtractFixtureReferenceData(context.AmbientFixtures, out _))
+        {
+            return StepRunDecision.Skip(WorkflowMessages.SkippedProviderNotConfigured);
+        }
+
+        return StepRunDecision.Allow();
+    }
+
+    public override async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+        WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
+        CancellationToken cancellationToken = default)
+    {
+        TryExtractFixtureReferenceData(context.AmbientFixtures, out var fixtureDatasets);
         var swStart = Stopwatch.GetTimestamp();
 
         var stepResult = await SubmissionExecutionScope.StepAsync(
@@ -93,7 +108,8 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
                 ItemsEvaluated: 0,
                 ViolationCount: 1,
                 DurationMs: elapsedMs,
-                Summary: stepResult.Error.Description ?? stepResult.Error.Code));
+                Summary: stepResult.Error.Description ?? stepResult.Error.Code,
+                RuntimeAddress: stepContext.RuntimeAddress));
             return stepResult.Error;
         }
 
@@ -106,25 +122,10 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
             DurationMs: elapsedMs,
             Summary: count == 0
                 ? WorkflowMessages.NoReferenceDatasetsRegistered
-                : WorkflowMessages.LoadedReferenceDatasetsIntoAmbient(count)));
+                : WorkflowMessages.LoadedReferenceDatasetsIntoAmbient(count),
+            RuntimeAddress: stepContext.RuntimeAddress));
 
         return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.LoadedReferenceDatasetsShort(count));
-    }
-
-    public void RecordSkipped(WorkflowContext context, string reason)
-    {
-        SubmissionExecutionScope.Current?.RecordSkipped(
-            ProcessDescriptor,
-            itemCount: 0,
-            summary: reason);
-
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: SubmissionProcessOutcome.Skipped,
-            ItemsEvaluated: 0,
-            ViolationCount: 0,
-            DurationMs: 0,
-            Summary: reason));
     }
 
     private static bool TryExtractFixtureReferenceData(

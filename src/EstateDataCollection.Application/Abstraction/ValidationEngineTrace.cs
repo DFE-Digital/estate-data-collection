@@ -12,4 +12,5 @@ public sealed record ValidationEngineTrace(
     int ItemsEvaluated,
     int ViolationCount,
     long DurationMs,
-    string? Summary = null);
+    string? Summary = null,
+    string? RuntimeAddress = null);

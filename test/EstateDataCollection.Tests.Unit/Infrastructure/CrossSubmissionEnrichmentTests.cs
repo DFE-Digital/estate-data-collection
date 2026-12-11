@@ -84,12 +84,20 @@ public sealed class CrossSubmissionEnrichmentTests
             }
         ];
 
+        var steps = new Dictionary<string, WorkflowStepPolicy>(policy.Steps, StringComparer.OrdinalIgnoreCase);
+        if (!steps.ContainsKey(WorkflowStepIds.CrossSubmissionEnrichment))
+        {
+            steps[WorkflowStepIds.CrossSubmissionEnrichment] = new WorkflowStepPolicy(enabled: true);
+        }
+
+        var effectivePolicy = policy with { Steps = steps };
+
         return new ResolvedSchemaBuilder()
             .WithSchemaJson(SchemaJson)
             .WithRules(rules)
             .ConfigureMetadata(m => m
                 .WithIdentifierConfig(new SchemaIdentifierConfig { Type = "LAEstab", JsonPointer = "/establishment/laestab", Required = true })
-                .WithValidationPolicy(policy))
+                .WithValidationPolicy(effectivePolicy))
             .Build();
     }
 

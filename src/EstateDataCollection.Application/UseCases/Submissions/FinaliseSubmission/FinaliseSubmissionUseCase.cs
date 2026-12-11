@@ -1,20 +1,26 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Application.Validators.Workflow;
+using EstateDataCollection.Application.Validators.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 
 public class FinaliseSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
-    FinaliseSubmissionUseCaseInstrumentation? instrumentation = null
+    FinaliseSubmissionUseCaseInstrumentation? instrumentation = null,
+    IOptions<ValidationOptions>? validationOptions = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
     private readonly FinaliseSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new FinaliseSubmissionUseCaseInstrumentation(NullLogger<FinaliseSubmissionUseCase>.Instance);
+    private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
 
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
@@ -107,15 +113,30 @@ public class FinaliseSubmissionUseCase(
 
         SubmissionExecutionScope.Current?.SetAuditContext(identifier: auditIdentifier);
 
+        var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+            CrossSubmissionEnrichmentWorkflowStep.Address,
+            defaultEnabled: false,
+            evaluation.Value.Schema.Metadata.EffectiveValidationPolicy,
+            _validationOptions);
+
         var promotion = await SubmissionExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => infrastructure.PromoteToProcessedAsync(
-                session.Value.SubmissionId,
-                extractedIdentifier?.Type,
-                extractedIdentifier?.Value,
-                session.Value.SchemaName,
-                session.Value.SchemaVersion,
-                cancellationToken),
+            () => isCrossSubmissionEnabled
+                ? infrastructure.PromoteToProcessedAsync(
+                    session.Value.SubmissionId,
+                    extractedIdentifier?.Type,
+                    extractedIdentifier?.Value,
+                    session.Value.SchemaName,
+                    session.Value.SchemaVersion,
+                    updateIdentifierIndex: true,
+                    cancellationToken)
+                : infrastructure.PromoteToProcessedAsync(
+                    session.Value.SubmissionId,
+                    extractedIdentifier?.Type,
+                    extractedIdentifier?.Value,
+                    session.Value.SchemaName,
+                    session.Value.SchemaVersion,
+                    cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.PromotedMergedDraftSummary));
 
         if (promotion.IsFailure)

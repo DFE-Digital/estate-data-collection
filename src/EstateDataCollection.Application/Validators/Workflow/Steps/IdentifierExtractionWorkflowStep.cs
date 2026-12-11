@@ -8,33 +8,41 @@ using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
-public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
+public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
 {
-    public string StepId => WorkflowStepIds.IdentifierExtraction;
+    public const string Address = "identifier-extraction";
 
-    public SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.IdentifierExtractor;
+    public override string StepName => Address;
 
-    public WorkflowEngineDescriptor EngineDescriptor => PayloadIdentifierExtractor.Descriptor;
+    public override bool DefaultEnabled => true;
 
-    public Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+    public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.IdentifierExtractor;
+
+    public override WorkflowEngineDescriptor EngineDescriptor => PayloadIdentifierExtractor.Descriptor;
+
+    public override StepRunDecision CanRun(
         WorkflowContext context,
-        CancellationToken cancellationToken = default)
+        WorkflowStepExecutionContext stepContext)
     {
-        var shouldCheckIdentifier = !context.IsDraftUpdate || context.Options.ValidateIdentifierOnDraftUpdate;
-        if (!shouldCheckIdentifier)
+        var baseDecision = base.CanRun(context, stepContext);
+        if (!baseDecision.Allowed)
         {
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: SubmissionProcessOutcome.Skipped,
-                ItemsEvaluated: 0,
-                ViolationCount: 0,
-                DurationMs: 0,
-                Summary: WorkflowMessages.SkippedDuringDraftUpdateDetailed));
-
-            return Task.FromResult(Result<WorkflowStepOutcome>.Success(
-                new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.SkippedDuringDraftUpdateShort)));
+            return baseDecision;
         }
 
+        if (context.IsDraftUpdate && !context.Options.ValidateIdentifierOnDraftUpdate)
+        {
+            return StepRunDecision.Skip(WorkflowMessages.SkippedDuringDraftUpdateDetailed);
+        }
+
+        return StepRunDecision.Allow();
+    }
+
+    public override Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+        WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
+        CancellationToken cancellationToken = default)
+    {
         var idStart = Stopwatch.GetTimestamp();
         var identifierEval = SubmissionExecutionScope.StepSync(
             ProcessDescriptor,
@@ -77,7 +85,8 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
                 ItemsEvaluated: 0,
                 ViolationCount: 0,
                 DurationMs: idDurationMs,
-                Summary: WorkflowMessages.IdentifierDisabledBySchema));
+                Summary: WorkflowMessages.IdentifierDisabledBySchema,
+                RuntimeAddress: stepContext.RuntimeAddress));
         }
         else
         {
@@ -95,7 +104,8 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
                 ItemsEvaluated: 1,
                 ViolationCount: identifierEval.IsValid ? 0 : 1,
                 DurationMs: idDurationMs,
-                Summary: idSummary));
+                Summary: idSummary,
+                RuntimeAddress: stepContext.RuntimeAddress));
         }
 
         if (!identifierEval.IsValid && identifierEval.ValidationError is not null)
@@ -108,7 +118,7 @@ public sealed class IdentifierExtractionWorkflowStep : IWorkflowStep
             if (!alreadyReportedOnSamePath)
             {
                 var idError = string.IsNullOrWhiteSpace(identifierEval.ValidationError.EngineId)
-                    ? identifierEval.ValidationError with { EngineId = WorkflowStepIds.IdentifierExtraction }
+                    ? identifierEval.ValidationError with { EngineId = Address }
                     : identifierEval.ValidationError;
                 context.AllIssues.Add(idError);
             }

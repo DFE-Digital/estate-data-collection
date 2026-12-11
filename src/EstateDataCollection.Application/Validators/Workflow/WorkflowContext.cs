@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Validators.Workflow.ContextItems;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -9,21 +11,44 @@ using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.Validators.Workflow;
 
-public sealed class WorkflowContext(
-    WorkflowOperationKind operationKind,
-    ResolvedSchema schema,
-    string rawPayloadJson,
-    ValidationOptions? options = null,
-    Guid? submissionId = null,
-    IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null)
+public sealed class WorkflowContext
 {
-    public WorkflowOperationKind OperationKind { get; } = operationKind;
-    public ResolvedSchema Schema { get; } = schema;
-    public string RawPayloadJson { get; } = rawPayloadJson;
-    public ValidationOptions Options { get; } = options ?? new ValidationOptions();
-    public SchemaValidationPolicy Policy { get; } = schema.Metadata.EffectiveValidationPolicy;
-    public Guid? SubmissionId { get; } = submissionId;
-    public IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures { get; } = ambientFixtures;
+    private readonly Dictionary<Type, IWorkflowContextItem> _contextItems = [];
+
+    public WorkflowContext(
+        WorkflowOperationKind operationKind,
+        ResolvedSchema schema,
+        string rawPayloadJson,
+        ValidationOptions? options = null,
+        Guid? submissionId = null,
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
+        string? pipelineKey = null)
+    {
+        OperationKind = operationKind;
+        Schema = schema;
+        RawPayloadJson = rawPayloadJson;
+        Options = options ?? new ValidationOptions();
+        Policy = schema.Metadata.EffectiveValidationPolicy;
+        SubmissionId = submissionId;
+        AmbientFixtures = ambientFixtures;
+        PipelineKey = !string.IsNullOrWhiteSpace(pipelineKey)
+            ? pipelineKey.Trim()
+            : !string.IsNullOrWhiteSpace(Policy.WorkflowPipelineKey)
+                ? Policy.WorkflowPipelineKey.Trim()
+                : WorkflowDefinition.DefaultPipelineKey;
+
+        SetItem(new PayloadContextItem(rawPayloadJson));
+        SetItem(new SubmissionFlowContextItem(submissionId, IsDraftUpdate));
+    }
+
+    public WorkflowOperationKind OperationKind { get; }
+    public ResolvedSchema Schema { get; }
+    public string RawPayloadJson { get; }
+    public ValidationOptions Options { get; }
+    public SchemaValidationPolicy Policy { get; }
+    public Guid? SubmissionId { get; }
+    public IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures { get; }
+    public string PipelineKey { get; }
 
     public bool IsDraftUpdate => OperationKind == WorkflowOperationKind.SubmissionDraft;
 
@@ -45,7 +70,21 @@ public sealed class WorkflowContext(
         }
     }
 
-    public PayloadIdentifierExtractor.ExtractionEvaluation? IdentifierEvaluation { get; set; }
+    public PayloadIdentifierExtractor.ExtractionEvaluation? IdentifierEvaluation
+    {
+        get => GetItem<IdentifierContextItem>()?.Evaluation;
+        set
+        {
+            if (value is null)
+            {
+                _contextItems.Remove(typeof(IdentifierContextItem));
+            }
+            else
+            {
+                SetItem(new IdentifierContextItem(value));
+            }
+        }
+    }
 
     public SubmissionIdentifier? ExtractedIdentifier => IdentifierEvaluation?.Identifier;
 
@@ -58,6 +97,38 @@ public sealed class WorkflowContext(
     public List<ValidationEngineTrace> EngineTraces { get; } = [];
 
     public Dictionary<string, WorkflowStepOutcome> StepOutcomes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SetItem<T>(T item) where T : class, IWorkflowContextItem
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        _contextItems[typeof(T)] = item;
+    }
+
+    public void SetItem(IWorkflowContextItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        _contextItems[item.GetType()] = item;
+    }
+
+    public bool TryGetItem<T>([NotNullWhen(true)] out T? item) where T : class, IWorkflowContextItem
+    {
+        if (_contextItems.TryGetValue(typeof(T), out var raw) && raw is T typed)
+        {
+            item = typed;
+            return true;
+        }
+
+        item = null;
+        return false;
+    }
+
+    public T? GetItem<T>() where T : class, IWorkflowContextItem =>
+        TryGetItem<T>(out var item) ? item : null;
+
+    public T GetRequiredItem<T>() where T : class, IWorkflowContextItem =>
+        TryGetItem<T>(out var item)
+            ? item
+            : throw new InvalidOperationException($"Required workflow context item '{typeof(T).Name}' was not present on WorkflowContext.");
 
     public bool HasCriticalIssues
     {

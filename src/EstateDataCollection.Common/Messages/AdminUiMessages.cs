@@ -8,6 +8,7 @@ public static class AdminUiMessages
     public const string StatisticsTitle = "Submission Statistics";
     public static string SubmissionDetailTitle(Guid submissionId) => $"Submission {submissionId}";
     public const string SubmissionsTitle = "Submissions";
+    public const string WorkflowsTitle = "Workflows & Engines";
     public const string WorkbenchTitle = "Contract Workbench";
 
     public static string NoticeSchemaSubmitted(string schemaName, int version) =>
@@ -139,6 +140,8 @@ public static class AdminUiMessages
     public const string EngineKindStructuralSchema = "Structural Schema";
     public const string EngineKindQualityRule = "Quality Rule";
     public const string EngineKindIdentifierExtraction = "Identifier Extraction";
+    public const string EngineKindContextEnrichment = "Context Enrichment";
+    public const string EngineKindStaticAnalysis = "Static Analysis";
     public const string UnknownLabel = "Unknown";
 
     public static string EvaluatedFixturesSummary(int validCount, int invalidCount, int ruleCount) =>

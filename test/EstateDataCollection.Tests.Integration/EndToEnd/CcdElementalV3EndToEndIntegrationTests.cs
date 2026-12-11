@@ -180,7 +180,14 @@ public sealed class CcdElementalV3EndToEndIntegrationTests(AzuriteFixture fixtur
             siteSchemaName,
             1,
             siteSchemaJson,
-            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true });
+            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true },
+            validationPolicy: new SchemaValidationPolicy
+            {
+                Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Application.Validators.Workflow.WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true)
+                }
+            });
 
         var baselineSubId = await _harness.CreateDraftSubmissionAsync(siteSchemaName, 1);
 

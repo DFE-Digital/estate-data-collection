@@ -1,0 +1,341 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Pages
+
+<DfeAdminLayout Model="Model.Page">
+    <ErrorSummary Model="Model.ErrorSummary" />
+
+    <div class="govuk-grid-row">
+        <div class="govuk-grid-column-two-thirds">
+            <h1 class="govuk-heading-xl govuk-!-margin-bottom-3">Workflows &amp; Engines</h1>
+            <p class="govuk-body-l">
+                Inspect registered validation pipelines, ordered step bindings, default activation states, and active quality rule engines in this host.
+            </p>
+        </div>
+        <div class="govuk-grid-column-one-third" style="text-align: right;">
+            <a href="@AppRoutes.AdminUi.Workbench" class="govuk-button govuk-button--secondary" data-module="govuk-button">
+                Open Schema Workbench
+            </a>
+        </div>
+    </div>
+
+    @if (Model.HasCatalog)
+    {
+        <form method="get" action="@AppRoutes.AdminUi.Workflows" class="dfe-pane govuk-!-margin-bottom-6">
+            <div class="govuk-grid-row" style="align-items: end;">
+                <div class="govuk-grid-column-two-thirds">
+                    <div class="govuk-form-group govuk-!-margin-bottom-0">
+                        <label class="govuk-label" for="pipelineKey">Filter pipelines and schema overrides by pipeline key</label>
+                        <select class="govuk-select" id="pipelineKey" name="pipelineKey" style="width: 100%;">
+                            <option value="">All pipelines</option>
+                            @foreach (var opt in Model.PipelineOptions)
+                            {
+                                <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="govuk-grid-column-one-third">
+                    <div class="dfe-actions-inline">
+                        <button type="submit" class="govuk-button govuk-!-margin-bottom-0" data-module="govuk-button">
+                            Apply Filter
+                        </button>
+                        @if (Model.HasPipelineFilter)
+                        {
+                            <a href="@AppRoutes.AdminUi.Workflows" class="govuk-link">Clear</a>
+                        }
+                    </div>
+                </div>
+            </div>
+        </form>
+
+        <div class="dfe-stats-grid" aria-label="Workflow and engine metrics summary">
+            <div class="dfe-stat-card">
+                <span class="dfe-stat-card__value">@Model.DistinctPipelineCount</span>
+                <span class="dfe-stat-card__label">Registered pipelines (@Model.PipelineDefinitionCount operation bindings)</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--accent">
+                <span class="dfe-stat-card__value">@Model.TotalStepCount</span>
+                <span class="dfe-stat-card__label">Workflow steps (@Model.ActiveByDefaultStepCount active by default, @Model.OptInStepCount opt-in)</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--success">
+                <span class="dfe-stat-card__value">@Model.TotalEngineCount</span>
+                <span class="dfe-stat-card__label">Registered engines (@Model.EnabledEngineCount enabled in host)</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--attention">
+                <span class="dfe-stat-card__value">@Model.SchemaOverrideCount</span>
+                <span class="dfe-stat-card__label">Schemas with custom workflow overrides</span>
+            </div>
+        </div>
+
+        <div class="dfe-pane govuk-!-margin-bottom-7" id="workflow-host-config">
+            <h2 class="govuk-heading-m govuk-!-margin-bottom-3">Host Validation Configuration</h2>
+            <dl class="govuk-summary-list govuk-!-margin-bottom-0">
+                <div class="govuk-summary-list__row">
+                    <dt class="govuk-summary-list__key">Default rule engine</dt>
+                    <dd class="govuk-summary-list__value">
+                        <code class="dfe-code-badge">@Model.DefaultRuleEngineDisplay</code>
+                    </dd>
+                </div>
+                <div class="govuk-summary-list__row">
+                    <dt class="govuk-summary-list__key">Unknown engine behaviour</dt>
+                    <dd class="govuk-summary-list__value">@Model.UnknownEngineBehaviorDisplay</dd>
+                </div>
+                <div class="govuk-summary-list__row">
+                    <dt class="govuk-summary-list__key">Enabled rule engines</dt>
+                    <dd class="govuk-summary-list__value">@Model.EnabledRuleEnginesDisplay</dd>
+                </div>
+                <div class="govuk-summary-list__row">
+                    <dt class="govuk-summary-list__key">Instance step defaults</dt>
+                    <dd class="govuk-summary-list__value">
+                        @if (Model.HasInstanceStepOverrides)
+                        {
+                            <div class="dfe-actions-inline">
+                                @foreach (var item in Model.InstanceStepOverrides)
+                                {
+                                    <strong class="@item.TagCssClass">@item.DisplayText</strong>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="govuk-body-s">Using code defaults (no instance overrides configured)</span>
+                        }
+                    </dd>
+                </div>
+            </dl>
+        </div>
+
+        <section id="workflow-pipelines-section" class="govuk-!-margin-bottom-7">
+            <h2 class="govuk-heading-l">Pipelines &amp; Ordered Steps</h2>
+
+            @if (Model.HasPipelineGroups)
+            {
+                @foreach (var group in Model.PipelineGroups)
+                {
+                    <div class="dfe-pane govuk-!-margin-bottom-5">
+                        <div class="govuk-grid-row govuk-!-margin-bottom-3">
+                            <div class="govuk-grid-column-one-half">
+                                <h3 class="govuk-heading-m govuk-!-margin-bottom-1">
+                                    Pipeline: <code class="dfe-code-badge">@group.PipelineKey</code>
+                                </h3>
+                                <p class="govuk-body-s govuk-!-margin-bottom-0">
+                                    @group.Steps.Count ordered step binding@(group.Steps.Count == 1 ? string.Empty : "s")
+                                </p>
+                            </div>
+                            <div class="govuk-grid-column-one-half" style="text-align: right;">
+                                <div class="dfe-actions-inline" style="justify-content: flex-end;">
+                                    @foreach (var op in group.Operations)
+                                    {
+                                        <strong class="govuk-tag govuk-tag--blue">@op</strong>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <table class="govuk-table govuk-!-margin-bottom-0">
+                            <thead class="govuk-table__head">
+                                <tr class="govuk-table__row">
+                                    <th scope="col" class="govuk-table__header">#</th>
+                                    <th scope="col" class="govuk-table__header">Runtime Address</th>
+                                    <th scope="col" class="govuk-table__header">Step &amp; Process</th>
+                                    <th scope="col" class="govuk-table__header">Binding</th>
+                                    <th scope="col" class="govuk-table__header">Condition &amp; Dependencies</th>
+                                    <th scope="col" class="govuk-table__header">Default Status</th>
+                                </tr>
+                            </thead>
+                            <tbody class="govuk-table__body">
+                                @foreach (var step in group.Steps)
+                                {
+                                    <tr class="govuk-table__row">
+                                        <td class="govuk-table__cell">@step.Order</td>
+                                        <td class="govuk-table__cell">
+                                            <code class="dfe-code-badge">@step.RuntimeAddress</code>
+                                        </td>
+                                        <td class="govuk-table__cell">
+                                            <strong>@step.DisplayName</strong>
+                                            <div class="govuk-body-s govuk-!-margin-bottom-0">@step.ProcessName</div>
+                                        </td>
+                                        <td class="govuk-table__cell">
+                                            <strong class="@step.RequirementTagCssClass">@step.RequirementLabel</strong>
+                                        </td>
+                                        <td class="govuk-table__cell govuk-body-s">
+                                            <div>@step.ConditionLabel</div>
+                                            @if (step.DependsOnDisplay != "—")
+                                            {
+                                                <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">
+                                                    Depends on: @step.DependsOnDisplay
+                                                </div>
+                                            }
+                                        </td>
+                                        <td class="govuk-table__cell">
+                                            <strong class="@step.StatusTagCssClass">@step.StatusText</strong>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="govuk-inset-text">
+                    No registered pipelines matched the current filter.
+                </div>
+            }
+        </section>
+
+        <h2 class="govuk-heading-l">Workflow Steps &amp; Activation Defaults</h2>
+        @if (Model.HasStepRows)
+        {
+            <table class="govuk-table govuk-!-margin-bottom-7" id="workflow-steps-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Step Address</th>
+                        <th scope="col" class="govuk-table__header">Name &amp; Kind</th>
+                        <th scope="col" class="govuk-table__header">Code Default</th>
+                        <th scope="col" class="govuk-table__header">Instance Override</th>
+                        <th scope="col" class="govuk-table__header">Effective Status</th>
+                        <th scope="col" class="govuk-table__header">Supported Operations</th>
+                        <th scope="col" class="govuk-table__header">Schema Overrides</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var step in Model.StepRows)
+                    {
+                        <tr class="govuk-table__row">
+                            <td class="govuk-table__cell">
+                                <code class="dfe-code-badge">@step.StepName</code>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <strong>@step.DisplayName</strong>
+                                <div class="govuk-body-s govuk-!-margin-bottom-0">
+                                    @step.KindLabel &middot; @step.ProcessName
+                                </div>
+                            </td>
+                            <td class="govuk-table__cell">@step.CodeDefaultLabel</td>
+                            <td class="govuk-table__cell">@step.InstanceOverrideLabel</td>
+                            <td class="govuk-table__cell">
+                                <strong class="@step.StatusTagCssClass">@step.StatusText</strong>
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@step.SupportedOperationsDisplay</td>
+                            <td class="govuk-table__cell govuk-body-s">@step.SchemaOverridesDisplay</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text govuk-!-margin-bottom-7">
+                No workflow steps are registered in this host.
+            </div>
+        }
+
+        <h2 class="govuk-heading-l">Registered Validation &amp; Quality Engines</h2>
+        @if (Model.HasEngineRows)
+        {
+            <table class="govuk-table govuk-!-margin-bottom-7" id="workflow-engines-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Engine</th>
+                        <th scope="col" class="govuk-table__header">Category &amp; Kind</th>
+                        <th scope="col" class="govuk-table__header">Workflow Step</th>
+                        <th scope="col" class="govuk-table__header">Status</th>
+                        <th scope="col" class="govuk-table__header">Description</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var engine in Model.EngineRows)
+                    {
+                        <tr class="govuk-table__row">
+                            <td class="govuk-table__cell">
+                                <strong>@engine.DisplayName</strong>
+                                @if (engine.IsDefaultEngine)
+                                {
+                                    <strong class="govuk-tag govuk-tag--purple govuk-!-margin-left-1">Default</strong>
+                                }
+                                <div class="govuk-!-margin-top-1">
+                                    <code class="dfe-code-badge">@engine.EngineId</code>
+                                </div>
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">
+                                <div>@engine.CategoryLabel</div>
+                                <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">@engine.KindLabel</div>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <code class="dfe-code-badge">@engine.StepAddressDisplay</code>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <strong class="@engine.StatusTagCssClass">@engine.StatusText</strong>
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@engine.Description</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text govuk-!-margin-bottom-7">
+                No validation or analysis engines are registered in this host.
+            </div>
+        }
+
+        <h2 class="govuk-heading-l">Schemas with Custom Workflow Overrides</h2>
+        @if (Model.HasSchemaOverrideRows)
+        {
+            <table class="govuk-table" id="workflow-schema-overrides-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Schema &amp; Version</th>
+                        <th scope="col" class="govuk-table__header">State</th>
+                        <th scope="col" class="govuk-table__header">Pipeline</th>
+                        <th scope="col" class="govuk-table__header">Step Overrides</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var item in Model.SchemaOverrideRows)
+                    {
+                        <tr class="govuk-table__row">
+                            <td class="govuk-table__cell">
+                                <a href="@item.SchemaDetailUrl" class="govuk-link">@item.SchemaDisplayName</a>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <LifecycleTag Model="item.LifecycleTag" />
+                            </td>
+                            <td class="govuk-table__cell">
+                                <code class="dfe-code-badge">@item.PipelineKey</code>
+                            </td>
+                            <td class="govuk-table__cell">
+                                @if (item.HasStepOverrideBadges)
+                                {
+                                    <div class="dfe-actions-inline">
+                                        @foreach (var badge in item.StepOverrideBadges)
+                                        {
+                                            <strong class="@badge.TagCssClass">@badge.DisplayText</strong>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="govuk-body-s">Pipeline override only</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text">
+                No registered schemas currently declare a custom workflow pipeline or step override.
+            </div>
+        }
+    }
+</DfeAdminLayout>
+
+@code {
+    [Parameter, EditorRequired] public WorkflowsViewModel Model { get; set; } = default!;
+}

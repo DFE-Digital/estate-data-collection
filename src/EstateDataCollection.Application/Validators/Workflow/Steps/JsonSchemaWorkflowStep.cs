@@ -9,21 +9,26 @@ namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class JsonSchemaWorkflowStep(
     ISchemaValidator schemaValidator
-) : IWorkflowStep
+) : WorkflowStepBase
 {
-    public string StepId => WorkflowStepIds.JsonSchema;
+    public const string Address = "json-schema";
 
-    public SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.JsonSchemaValidator;
+    public override string StepName => Address;
 
-    public WorkflowEngineDescriptor EngineDescriptor =>
+    public override bool DefaultEnabled => true;
+
+    public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.JsonSchemaValidator;
+
+    public override WorkflowEngineDescriptor EngineDescriptor =>
         schemaValidator.Descriptor ?? new WorkflowEngineDescriptor(
-            "json-schema",
+            Address,
             WorkflowMessages.JsonSchemaDisplayName,
             ValidationEngineKinds.StructuralSchema,
             WorkflowMessages.JsonSchemaDescription);
 
-    public async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+    public override async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
         WorkflowContext context,
+        WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
         var schemaStart = Stopwatch.GetTimestamp();
@@ -55,12 +60,13 @@ public sealed class JsonSchemaWorkflowStep(
             ItemsEvaluated: 1,
             ViolationCount: schemaErrorCount,
             DurationMs: schemaDurationMs,
-            Summary: schemaErrorCount == 0 ? WorkflowMessages.SchemaStructureValid : WorkflowMessages.SchemaErrorCount(schemaErrorCount)));
+            Summary: schemaErrorCount == 0 ? WorkflowMessages.SchemaStructureValid : WorkflowMessages.SchemaErrorCount(schemaErrorCount),
+            RuntimeAddress: stepContext.RuntimeAddress));
 
         if (schemaResult.Value.Errors is { Count: > 0 } schemaErrors)
         {
             context.AllIssues.AddRange(schemaErrors.Select(e => string.IsNullOrWhiteSpace(e.EngineId)
-                ? e with { EngineId = WorkflowStepIds.JsonSchema }
+                ? e with { EngineId = Address }
                 : e));
         }
 

@@ -1,11 +1,13 @@
+using EstateDataCollection.Application.Validators.Workflow.Steps;
+
 namespace EstateDataCollection.Application.Validators.Workflow;
 
 public static class WorkflowStepIds
 {
-    public const string JsonSchema = "json-schema";
-    public const string IdentifierExtraction = "identifier-extraction";
-    public const string CrossSubmissionEnrichment = "cross-submission-enrichment";
-    public const string ReferenceDataEnrichment = "reference-data-enrichment";
-    public const string QualityRules = "quality-rules";
+    public const string JsonSchema = JsonSchemaWorkflowStep.Address;
+    public const string IdentifierExtraction = IdentifierExtractionWorkflowStep.Address;
+    public const string CrossSubmissionEnrichment = CrossSubmissionEnrichmentWorkflowStep.Address;
+    public const string ReferenceDataEnrichment = ReferenceDataEnrichmentWorkflowStep.Address;
+    public const string QualityRules = QualityRulesWorkflowStep.Address;
     public const string ContractConsistency = "contract-consistency-analyser";
 }

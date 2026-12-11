@@ -104,14 +104,18 @@ public sealed class WorkflowPipelineRoutingTests
         result.Error.Description.Should().Contain("DoesNotExist");
     }
 
-    private sealed class SpyWorkflowStep(string stepId) : IWorkflowStep
+    private sealed class SpyWorkflowStep(string stepId) : WorkflowStepBase
     {
         public int Invocations { get; private set; }
-        public string StepId => stepId;
-        public SubmissionProcessDescriptor ProcessDescriptor => new("SpyStep", "spy");
-        public WorkflowEngineDescriptor EngineDescriptor => new("spy", "Spy", ValidationEngineKinds.QualityRule, "Spy step");
+        public override string StepName => stepId;
+        public override bool DefaultEnabled => true;
+        public override SubmissionProcessDescriptor ProcessDescriptor => new("SpyStep", "spy");
+        public override WorkflowEngineDescriptor EngineDescriptor => new("spy", "Spy", ValidationEngineKinds.QualityRule, "Spy step");
 
-        public Task<Result<WorkflowStepOutcome>> ExecuteAsync(WorkflowContext context, CancellationToken cancellationToken = default)
+        public override Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+            WorkflowContext context,
+            WorkflowStepExecutionContext stepContext,
+            CancellationToken cancellationToken = default)
         {
             Invocations++;
             return Task.FromResult(SubmissionExecutionScope.StepSync(

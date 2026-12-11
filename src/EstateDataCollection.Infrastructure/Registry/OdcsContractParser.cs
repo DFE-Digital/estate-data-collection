@@ -187,6 +187,12 @@ public sealed class OdcsContractParser : IOdcsContractParser
             hasAny = true;
         }
 
+        var steps = ExtractWorkflowSteps(props);
+        if (steps.Count > 0)
+        {
+            hasAny = true;
+        }
+
         if (!hasAny)
         {
             return null;
@@ -197,8 +203,123 @@ public sealed class OdcsContractParser : IOdcsContractParser
             FailOnMinimumSeverity = failOn,
             WorkflowPipelineKey = pipelineKey,
             CrossSubmissionDraftPolicy = draftPolicy,
-            NumericToleranceOverride = numericTolerance
+            NumericToleranceOverride = numericTolerance,
+            Steps = steps
         }.Normalise();
+    }
+
+    private static Dictionary<string, WorkflowStepPolicy> ExtractWorkflowSteps(Dictionary<string, JsonNode?> props)
+    {
+        var steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+
+        JsonObject? stepsObject = null;
+        if (TryGetCustomObject(props, ["workflow.steps", "validation.workflow.steps", "workflowSteps"], out var directSteps))
+        {
+            stepsObject = directSteps;
+        }
+        else if (TryGetCustomObject(props, ["workflow", "validation.workflow"], out var workflowObj) &&
+                 workflowObj is not null &&
+                 workflowObj.TryGetPropertyValue("steps", out var nestedSteps) &&
+                 nestedSteps is JsonObject nestedStepsObj)
+        {
+            stepsObject = nestedStepsObj;
+        }
+
+        if (stepsObject is null)
+        {
+            return steps;
+        }
+
+        foreach (var (rawStepKey, rawStepValue) in stepsObject)
+        {
+            if (string.IsNullOrWhiteSpace(rawStepKey) || rawStepValue is null)
+            {
+                continue;
+            }
+
+            var stepKey = rawStepKey.Trim();
+            if (rawStepValue is JsonValue valNode)
+            {
+                if (TryReadBool(valNode, out var boolEnabled))
+                {
+                    steps[stepKey] = new WorkflowStepPolicy(boolEnabled);
+                }
+
+                continue;
+            }
+
+            if (rawStepValue is JsonObject stepObj)
+            {
+                var enabled = GetBool(stepObj, "enabled") ?? false;
+
+                List<string>? operations = null;
+                if (stepObj["operations"] is JsonArray opsArr && opsArr.Count > 0)
+                {
+                    operations = [];
+                    foreach (var opNode in opsArr)
+                    {
+                        if (opNode is JsonValue opVal &&
+                            opVal.TryGetValue<string>(out var opStr) &&
+                            !string.IsNullOrWhiteSpace(opStr))
+                        {
+                            operations.Add(opStr.Trim());
+                        }
+                    }
+                }
+
+                Dictionary<string, JsonNode?>? settings = null;
+                var settingsSource = stepObj["settings"] as JsonObject ?? stepObj["with"] as JsonObject;
+                if (settingsSource is { Count: > 0 })
+                {
+                    settings = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (settingKey, settingVal) in settingsSource)
+                    {
+                        if (!string.IsNullOrWhiteSpace(settingKey))
+                        {
+                            settings[settingKey.Trim()] = settingVal?.DeepClone();
+                        }
+                    }
+                }
+
+                steps[stepKey] = new WorkflowStepPolicy(enabled, operations, settings);
+            }
+        }
+
+        return steps;
+    }
+
+    private static bool TryGetCustomObject(
+        Dictionary<string, JsonNode?> props,
+        string[] candidateKeys,
+        out JsonObject? value)
+    {
+        foreach (var key in candidateKeys)
+        {
+            if (props.TryGetValue(key, out var node) && node is JsonObject obj)
+            {
+                value = obj;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool TryReadBool(JsonValue valNode, out bool result)
+    {
+        if (valNode.TryGetValue<bool>(out result))
+        {
+            return true;
+        }
+
+        if (valNode.TryGetValue<string>(out var str) && bool.TryParse(str?.Trim(), out result))
+        {
+            return true;
+        }
+
+        result = false;
+        return false;
     }
 
     private static void CollectCustomProperties(JsonObject source, Dictionary<string, JsonNode?> target)

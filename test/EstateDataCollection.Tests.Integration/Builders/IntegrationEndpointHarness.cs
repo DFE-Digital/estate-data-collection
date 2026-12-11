@@ -110,13 +110,15 @@ public class IntegrationEndpointHarness : IDisposable, IAsyncDisposable
         int version,
         string schemaJson,
         SchemaIdentifierConfig? identifierConfig = null,
-        string? rulesJson = null)
+        string? rulesJson = null,
+        SchemaValidationPolicy? validationPolicy = null)
     {
         var submitRes = await Get<PostSubmitSchemaEndpoint>().HandleAsync(
             HttpRequestBuilder.FromJson(new SubmitSchemaBodyDto(
                 SchemaJson: schemaJson,
                 RulesJson: rulesJson,
-                IdentifierConfig: identifierConfig)),
+                IdentifierConfig: identifierConfig,
+                ValidationPolicy: validationPolicy)),
             schemaName,
             version,
             CancellationToken.None);

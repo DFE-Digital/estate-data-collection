@@ -249,12 +249,31 @@ public class BlobSubmissionInfrastructure(
         }
     }
 
+    public Task<Result<string>> PromoteToProcessedAsync(
+        Guid submissionId,
+        string? identifierType,
+        string? identifierValue,
+        string schemaName,
+        int schemaVersion,
+        CancellationToken cancellationToken = default)
+    {
+        return PromoteToProcessedAsync(
+            submissionId,
+            identifierType,
+            identifierValue,
+            schemaName,
+            schemaVersion,
+            updateIdentifierIndex: false,
+            cancellationToken);
+    }
+
     public async Task<Result<string>> PromoteToProcessedAsync(
         Guid submissionId,
         string? identifierType,
         string? identifierValue,
         string schemaName,
         int schemaVersion,
+        bool updateIdentifierIndex,
         CancellationToken cancellationToken = default)
     {
         var payloadContainer = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
@@ -390,7 +409,7 @@ public class BlobSubmissionInfrastructure(
             // Best-effort cleanup of the working draft.json snapshot; timestamped chunks under drafts/ remain for Admin inspection
             await SafeDeleteIfExistsAsync(draftBlob);
 
-            if (identifierIndexRepository is not null && !string.IsNullOrWhiteSpace(identifierValue))
+            if (updateIdentifierIndex && identifierIndexRepository is not null && !string.IsNullOrWhiteSpace(identifierValue))
             {
                 var effectiveType = string.IsNullOrWhiteSpace(identifierType)
                     ? _defaultIdentifierType

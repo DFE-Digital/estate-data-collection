@@ -1,10 +1,14 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Application.Validators.Workflow;
+using EstateDataCollection.Application.Validators.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 
@@ -12,11 +16,13 @@ public class UpdateSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
     UpdateSubmissionUseCaseInstrumentation? instrumentation = null,
-    IIdentifierIndexRepository? identifierIndexRepository = null
+    IIdentifierIndexRepository? identifierIndexRepository = null,
+    IOptions<ValidationOptions>? validationOptions = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
     private readonly UpdateSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new UpdateSubmissionUseCaseInstrumentation(NullLogger<UpdateSubmissionUseCase>.Instance);
+    private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
 
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
@@ -106,7 +112,14 @@ public class UpdateSubmissionUseCase(
             return save.Error;
         }
 
-        if (identifierIndexRepository is not null &&
+        var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+            CrossSubmissionEnrichmentWorkflowStep.Address,
+            defaultEnabled: false,
+            schema.Value.Metadata.EffectiveValidationPolicy,
+            _validationOptions);
+
+        if (isCrossSubmissionEnabled &&
+            identifierIndexRepository is not null &&
             evaluation.Value.IdentifierEvaluation.Identifier is { } extractedId &&
             !string.IsNullOrWhiteSpace(extractedId.Value))
         {

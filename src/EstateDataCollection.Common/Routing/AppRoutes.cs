@@ -23,6 +23,7 @@ public static class AppRoutes
             public const string SignedOut = $"{Prefix}/signed-out";
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
+            public const string Workflows = $"{Prefix}/workflows";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
             public const string Workbench = $"{Prefix}/workbench";
             public const string WorkbenchVerify = $"{Prefix}/workbench/verify";
@@ -41,6 +42,7 @@ public static class AppRoutes
         public const string SignedOut = $"/{Templates.SignedOut}";
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
+        public const string Workflows = $"/{Templates.Workflows}";
         public const string Workbench = $"/{Templates.Workbench}";
         public const string WorkbenchVerify = $"/{Templates.WorkbenchVerify}";
         public const string WorkbenchSubmit = $"/{Templates.WorkbenchSubmit}";
@@ -191,6 +193,7 @@ public static class AppRoutes
         {
             public const string Schemas = $"{Prefix}/schemas";
             public const string ValidationEngines = $"{Prefix}/schemas/engines";
+            public const string Workflows = $"{Prefix}/workflows";
             public const string VerifySchema = $"{Prefix}/schemas/verify";
             public const string RunSchemaTests = $"{Prefix}/schemas/tests/run";
             public const string SchemaVersionDetail = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}";
@@ -203,6 +206,7 @@ public static class AppRoutes
 
         public const string Schemas = $"/{Templates.Schemas}";
         public const string ValidationEngines = $"/{Templates.ValidationEngines}";
+        public const string Workflows = $"/{Templates.Workflows}";
         public const string VerifySchema = $"/{Templates.VerifySchema}";
         public const string RunSchemaTests = $"/{Templates.RunSchemaTests}";
 

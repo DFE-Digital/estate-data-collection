@@ -19,6 +19,12 @@ public sealed class CcdElementalV3ContractBuilder
         value: Error
       - property: crossSubmissionDraftPolicy
         value: WarnOnDraftReferences
+      - property: workflow.steps
+        value:
+          cross-submission-enrichment:
+            enabled: true
+          reference-data-enrichment:
+            enabled: true
 
     servers:
       - server: databricks

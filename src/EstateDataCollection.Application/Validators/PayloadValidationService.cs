@@ -15,12 +15,14 @@ public sealed class PayloadValidationService(
     IOptions<ValidationOptions>? options = null,
     ProcessExecutionInstrumentation? processInstrumentation = null,
     IWorkflowRunner? workflowRunner = null,
-    IContractConsistencyAnalyser? consistencyAnalyser = null
+    IContractConsistencyAnalyser? consistencyAnalyser = null,
+    IWorkflowRunnerFactory? workflowRunnerFactory = null
 ) : IPayloadValidationService
 {
     private readonly ValidationOptions _options = options?.Value ?? new ValidationOptions();
-    private readonly IWorkflowRunner _workflowRunner =
-        workflowRunner ?? WorkflowRunner.CreateDefault(schemaValidator, logicValidator, processInstrumentation);
+    private readonly IWorkflowRunnerFactory _workflowRunnerFactory =
+        workflowRunnerFactory ?? new WorkflowRunnerFactory(
+            workflowRunner ?? WorkflowRunner.CreateDefault(schemaValidator, logicValidator, processInstrumentation));
     private readonly WorkflowEngineDescriptor _consistencyDescriptor =
         consistencyAnalyser?.Descriptor ?? ContractConsistencyAnalyser.EngineDescriptor;
 
@@ -29,7 +31,7 @@ public sealed class PayloadValidationService(
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var engines = new List<WorkflowEngineDescriptor>();
 
-        foreach (var stepDescriptor in _workflowRunner.GetRegisteredEngineDescriptors())
+        foreach (var stepDescriptor in _workflowRunnerFactory.GetRegisteredEngineDescriptors())
         {
             if (seen.Add(stepDescriptor.EngineId))
             {
@@ -96,14 +98,14 @@ public sealed class PayloadValidationService(
             ? id
             : (Guid?)null;
 
-        var context = new WorkflowContext(
-            operationKind,
-            schema,
-            rawPayloadJson,
-            _options,
-            submissionId,
-            ambientFixtures);
+        var request = new WorkflowRunRequest(
+            OperationKind: operationKind,
+            Schema: schema,
+            RawPayloadJson: rawPayloadJson,
+            Options: _options,
+            SubmissionId: submissionId,
+            AmbientFixtures: ambientFixtures);
 
-        return _workflowRunner.RunAsync(context, cancellationToken);
+        return _workflowRunnerFactory.RunAsync(request, cancellationToken);
     }
 }
