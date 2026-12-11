@@ -36,8 +36,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         [
             "json-schema",
             "identifier-extractor",
+            "payload-entity-enrichment",
             "cross-submission-enrichment",
             "reference-data-enrichment",
+            "cde-view-enrichment",
             "jsonlogic",
             "cel",
             "unique",
@@ -48,8 +50,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         [
             WorkflowStepIds.JsonSchema,
             WorkflowStepIds.IdentifierExtraction,
+            WorkflowStepIds.PayloadEntityEnrichment,
             WorkflowStepIds.CrossSubmissionEnrichment,
             WorkflowStepIds.ReferenceDataEnrichment,
+            WorkflowStepIds.CdeViewEnrichment,
             WorkflowStepIds.QualityRules
         ]);
 
@@ -59,9 +63,13 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             .Should().Be(WorkflowStepActivationStatus.EnabledByDefault);
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.QualityRules).Status.Key
             .Should().Be(WorkflowStepActivationStatus.EnabledByDefault);
+        catalog.Steps.Single(s => s.StepName == WorkflowStepIds.PayloadEntityEnrichment).Status.Key
+            .Should().Be(WorkflowStepActivationStatus.DisabledByDefault);
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.CrossSubmissionEnrichment).Status.Key
             .Should().Be(WorkflowStepActivationStatus.DisabledByDefault);
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.ReferenceDataEnrichment).Status.Key
+            .Should().Be(WorkflowStepActivationStatus.DisabledByDefault);
+        catalog.Steps.Single(s => s.StepName == WorkflowStepIds.CdeViewEnrichment).Status.Key
             .Should().Be(WorkflowStepActivationStatus.DisabledByDefault);
 
         catalog.Pipelines.Should().HaveCount(4);
@@ -78,8 +86,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         finalisePipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
             "Default.json-schema",
             "Default.identifier-extraction",
+            "Default.payload-entity-enrichment",
             "Default.cross-submission-enrichment",
             "Default.reference-data-enrichment",
+            "Default.cde-view-enrichment",
             "Default.quality-rules");
 
         catalog.AvailablePipelineKeys.Should().Contain(WorkflowDefinition.DefaultPipelineKey);

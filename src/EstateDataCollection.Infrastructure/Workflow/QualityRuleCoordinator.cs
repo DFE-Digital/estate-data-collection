@@ -63,7 +63,7 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
         _contextEnrichers = contextEnrichers is null
-            ? [new EstateAmbientReferenceEnricher(), new SurveyAnswerContextEnricher()]
+            ? [new SurveyAnswerContextEnricher()]
             : contextEnrichers.ToArray();
     }
 
@@ -572,6 +572,15 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
         else if (ambientRoot.TryGetPropertyValue("cross_submission", out var nestedCross) && nestedCross is not null && !merged.ContainsKey("cross_submission"))
         {
             merged["cross_submission"] = nestedCross.DeepClone();
+        }
+
+        if (merged.TryGetValue("cde", out var cdeNode) && cdeNode is not null && !ambientRoot.ContainsKey("cde"))
+        {
+            ambientRoot["cde"] = cdeNode.DeepClone();
+        }
+        else if (ambientRoot.TryGetPropertyValue("cde", out var nestedCde) && nestedCde is not null && !merged.ContainsKey("cde"))
+        {
+            merged["cde"] = nestedCde.DeepClone();
         }
 
         if (ambientRoot.Count > 0)

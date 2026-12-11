@@ -12,6 +12,7 @@ using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -221,7 +222,7 @@ public sealed class BogusNegativePipelineTests
         return new PipelineHarness(
             session.SubmissionId,
             infrastructure,
-            new UpdateSubmissionUseCase(infrastructure, evaluationService),
+            new UpdateSubmissionUseCase(infrastructure, evaluationService, NullIdentifierIndexRepository.Instance),
             new GetSubmissionStatusUseCase(infrastructure, evaluationService),
             new FinaliseSubmissionUseCase(infrastructure, evaluationService));
     }

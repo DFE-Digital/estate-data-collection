@@ -9,6 +9,7 @@ using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
@@ -166,7 +167,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
         var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, _validationService);
-        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService));
+        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance));
         var request = new UpdateSubmissionRequest(session.SubmissionId, SurveyPayloadFixtures.MissingUrnJson);
 
         // Act
@@ -197,7 +198,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
         var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, _validationService);
-        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService));
+        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance));
         var request = new UpdateSubmissionRequest(session.SubmissionId, "{}");
 
         // Act

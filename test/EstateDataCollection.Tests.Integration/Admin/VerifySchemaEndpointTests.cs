@@ -42,8 +42,10 @@ public sealed class VerifySchemaEndpointTests(AzuriteFixture fixture)
             "cel",
             "unique",
             "identifier-extractor",
+            "payload-entity-enrichment",
             "cross-submission-enrichment",
             "reference-data-enrichment",
+            "cde-view-enrichment",
             "contract-consistency-analyser"
         ]);
     }

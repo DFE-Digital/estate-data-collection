@@ -52,12 +52,14 @@ public sealed class WorkflowRunner : IWorkflowRunner
         IBusinessLogicValidator logicValidator,
         ProcessExecutionInstrumentation? processInstrumentation = null,
         IIdentifierIndexRepository? identifierIndexRepository = null,
-        IReferenceDataProvider? referenceDataProvider = null)
+        IReferenceDataProvider? referenceDataProvider = null,
+        Abstraction.Cde.ICdeViewProvider? cdeViewProvider = null)
     {
         var steps = new List<IWorkflowStep>
         {
             new JsonSchemaWorkflowStep(schemaValidator),
-            new IdentifierExtractionWorkflowStep()
+            new IdentifierExtractionWorkflowStep(),
+            new PayloadEntityEnrichmentWorkflowStep()
         };
 
         if (identifierIndexRepository is not null)
@@ -68,6 +70,11 @@ public sealed class WorkflowRunner : IWorkflowRunner
         if (referenceDataProvider is not null)
         {
             steps.Add(new ReferenceDataEnrichmentWorkflowStep(referenceDataProvider));
+        }
+
+        if (cdeViewProvider is not null)
+        {
+            steps.Add(new CdeViewEnrichmentWorkflowStep(cdeViewProvider));
         }
 
         steps.Add(new QualityRulesWorkflowStep(logicValidator));

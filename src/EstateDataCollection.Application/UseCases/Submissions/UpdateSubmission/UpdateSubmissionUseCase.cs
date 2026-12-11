@@ -15,13 +15,15 @@ namespace EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission
 public class UpdateSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
+    IIdentifierIndexRepository identifierIndexRepository,
     UpdateSubmissionUseCaseInstrumentation? instrumentation = null,
-    IIdentifierIndexRepository? identifierIndexRepository = null,
     IOptions<ValidationOptions>? validationOptions = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
     private readonly UpdateSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new UpdateSubmissionUseCaseInstrumentation(NullLogger<UpdateSubmissionUseCase>.Instance);
+    private readonly IIdentifierIndexRepository _identifierIndexRepository =
+        identifierIndexRepository ?? throw new ArgumentNullException(nameof(identifierIndexRepository));
     private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
 
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
@@ -119,7 +121,6 @@ public class UpdateSubmissionUseCase(
             _validationOptions);
 
         if (isCrossSubmissionEnabled &&
-            identifierIndexRepository is not null &&
             evaluation.Value.IdentifierEvaluation.Identifier is { } extractedId &&
             !string.IsNullOrWhiteSpace(extractedId.Value))
         {
@@ -131,7 +132,7 @@ public class UpdateSubmissionUseCase(
                 UpdatedAtUtc: DateTimeOffset.UtcNow,
                 PayloadPath: $"{request.SubmissionId}/draft.json");
 
-            await identifierIndexRepository.UpsertEntryAsync(
+            await _identifierIndexRepository.UpsertEntryAsync(
                 extractedId.Type,
                 extractedId.Value,
                 indexEntry,

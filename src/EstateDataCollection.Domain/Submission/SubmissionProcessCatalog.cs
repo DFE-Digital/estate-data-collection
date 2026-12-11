@@ -44,4 +44,10 @@ public static class SubmissionProcessCatalog
 
     public static readonly SubmissionProcessDescriptor ReferenceDataEnrichment =
         new("ReferenceDataEnrichment", "reference-data-enrichment");
+
+    public static readonly SubmissionProcessDescriptor PayloadEntityEnrichment =
+        new("PayloadEntityEnrichment", "payload-entity-enrichment");
+
+    public static readonly SubmissionProcessDescriptor CdeViewEnrichment =
+        new("CdeViewEnrichment", "cde-view-enrichment");
 }

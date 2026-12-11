@@ -21,13 +21,16 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public class BlobSubmissionInfrastructure(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
+    IIdentifierIndexRepository identifierIndexRepository,
     BlobSubmissionInfrastructureInstrumentation? instrumentation = null,
-    IOptions<ValidationOptions>? validationOptions = null,
-    IIdentifierIndexRepository? identifierIndexRepository = null
+    IOptions<ValidationOptions>? validationOptions = null
 ) : ISubmissionInfrastructure
 {
     private readonly BlobSubmissionInfrastructureInstrumentation _instrumentation =
         instrumentation ?? new BlobSubmissionInfrastructureInstrumentation(NullLogger<BlobSubmissionInfrastructure>.Instance);
+
+    private readonly IIdentifierIndexRepository _identifierIndexRepository =
+        identifierIndexRepository ?? throw new ArgumentNullException(nameof(identifierIndexRepository));
 
     private readonly string _defaultIdentifierType =
         validationOptions?.Value?.DefaultIdentifierType is { Length: > 0 } dt
@@ -409,7 +412,7 @@ public class BlobSubmissionInfrastructure(
             // Best-effort cleanup of the working draft.json snapshot; timestamped chunks under drafts/ remain for Admin inspection
             await SafeDeleteIfExistsAsync(draftBlob);
 
-            if (updateIdentifierIndex && identifierIndexRepository is not null && !string.IsNullOrWhiteSpace(identifierValue))
+            if (updateIdentifierIndex && !string.IsNullOrWhiteSpace(identifierValue))
             {
                 var effectiveType = string.IsNullOrWhiteSpace(identifierType)
                     ? _defaultIdentifierType
@@ -424,7 +427,7 @@ public class BlobSubmissionInfrastructure(
                     PayloadPath: targetBlobName,
                     ProcessedBundlePrefix: bundlePrefix);
 
-                await identifierIndexRepository.UpsertEntryAsync(
+                await _identifierIndexRepository.UpsertEntryAsync(
                     effectiveType,
                     identifierValue.Trim(),
                     indexEntry,

@@ -9,6 +9,7 @@ using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Fixtures;
@@ -31,7 +32,7 @@ public class UpdateSubmissionUseCaseTests
         var draftOptions = Options.Create(new ValidationOptions { ValidateIdentifierOnDraftUpdate = false });
         var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator(), draftOptions);
         var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService, draftOptions);
-        _sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService);
+        _sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance);
     }
 
     [Fact]
@@ -160,7 +161,7 @@ public class UpdateSubmissionUseCaseTests
 
         var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
         var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService);
-        var sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService);
+        var sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance);
         var request = new UpdateSubmissionRequest(submissionId, invalidUnsafePayload);
 
         // Act

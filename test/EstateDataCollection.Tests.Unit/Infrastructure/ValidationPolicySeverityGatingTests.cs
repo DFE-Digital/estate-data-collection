@@ -10,6 +10,7 @@ using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -96,7 +97,7 @@ public sealed class ValidationPolicySeverityGatingTests
             .Returns(Result<ResolvedSchema>.Success(strictSchema));
 
         var evalService = new SubmissionEvaluationService(infra, registry, validationService);
-        var updateUseCase = new UpdateSubmissionUseCase(infra, evalService);
+        var updateUseCase = new UpdateSubmissionUseCase(infra, evalService, NullIdentifierIndexRepository.Instance);
         var finaliseUseCase = new FinaliseSubmissionUseCase(infra, evalService);
 
         // Act

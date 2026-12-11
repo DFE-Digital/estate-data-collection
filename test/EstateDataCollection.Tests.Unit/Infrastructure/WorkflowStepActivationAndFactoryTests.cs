@@ -22,7 +22,7 @@ using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
 
-public sealed class WorkflowStandardisationPhase1Tests
+public sealed class WorkflowStepActivationAndFactoryTests
 {
     private const string SimpleSchemaJson = """
     {

@@ -6,14 +6,13 @@ using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.UseCases.Submissions;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
-namespace EstateDataCollection.Infrastructure.Persistence;
+namespace EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 
 public sealed class BlobIdentifierIndexRepository(
     BlobServiceClient blobServiceClient,

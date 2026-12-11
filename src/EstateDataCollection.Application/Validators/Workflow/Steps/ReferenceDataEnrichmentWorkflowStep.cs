@@ -9,10 +9,13 @@ using EstateDataCollection.Domain.Submission;
 namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class ReferenceDataEnrichmentWorkflowStep(
-    IReferenceDataProvider? referenceDataProvider = null
+    IReferenceDataProvider referenceDataProvider
 ) : WorkflowStepBase
 {
     public const string Address = "reference-data-enrichment";
+
+    private readonly IReferenceDataProvider _referenceDataProvider =
+        referenceDataProvider ?? throw new ArgumentNullException(nameof(referenceDataProvider));
 
     public override string StepName => Address;
 
@@ -24,24 +27,6 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
             WorkflowMessages.ReferenceDataDisplayName,
             ValidationEngineKinds.ContextEnrichment,
             WorkflowMessages.ReferenceDataDescription);
-
-    public override StepRunDecision CanRun(
-        WorkflowContext context,
-        WorkflowStepExecutionContext stepContext)
-    {
-        var baseDecision = base.CanRun(context, stepContext);
-        if (!baseDecision.Allowed)
-        {
-            return baseDecision;
-        }
-
-        if (referenceDataProvider is null && !TryExtractFixtureReferenceData(context.AmbientFixtures, out _))
-        {
-            return StepRunDecision.Skip(WorkflowMessages.SkippedProviderNotConfigured);
-        }
-
-        return StepRunDecision.Allow();
-    }
 
     public override async Task<Result<WorkflowStepOutcome>> ExecuteAsync(
         WorkflowContext context,
@@ -57,18 +42,15 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
             {
                 var merged = new JsonObject();
 
-                if (referenceDataProvider is not null)
+                var loaded = await _referenceDataProvider.GetReferenceDatasetsAsync(context.Schema.Metadata, cancellationToken);
+                if (loaded.IsFailure)
                 {
-                    var loaded = await referenceDataProvider.GetReferenceDatasetsAsync(context.Schema.Metadata, cancellationToken);
-                    if (loaded.IsFailure)
-                    {
-                        return Result<int>.Failure(loaded.Error);
-                    }
+                    return Result<int>.Failure(loaded.Error);
+                }
 
-                    foreach (var (key, value) in loaded.Value)
-                    {
-                        merged[key] = value?.DeepClone();
-                    }
+                foreach (var (key, value) in loaded.Value)
+                {
+                    merged[key] = value?.DeepClone();
                 }
 
                 if (fixtureDatasets is not null)

@@ -1,7 +1,12 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Workflow;
+using EstateDataCollection.Application.Validators.Workflow.ContextItems;
+using EstateDataCollection.Application.Validators.Workflow.Steps;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Infrastructure.Workflow.Engines;
 using EstateDataCollection.Infrastructure.Workflow.Enrichment;
@@ -17,6 +22,13 @@ public sealed class ValidationEnrichmentIsolationTests
     {
       "sites": [{ "id": "SITE-1", "name": "North Campus" }],
       "answers": [{ "site_ref": "SITE-1", "value": "42" }]
+    }
+    """;
+
+    private const string PermissiveSchemaJson = """
+    {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object"
     }
     """;
 
@@ -53,19 +65,38 @@ public sealed class ValidationEnrichmentIsolationTests
     }
 
     [Fact]
-    public async Task QualityRuleCoordinator_With_Default_Enrichers_Should_Pass_Valid_References_And_Helpers()
+    public async Task PayloadEntityEnrichmentWorkflowStep_WhenOptedIn_Should_Populate_ValidSiteIds_And_Pass_With_SurveyEnricher()
     {
         // Arrange
         var rules = BuildStandardRules();
-        var sut = new QualityRuleCoordinator(
+        var coordinator = new QualityRuleCoordinator(
             [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            [new EstateAmbientReferenceEnricher(), new SurveyAnswerContextEnricher()]);
+            [new SurveyAnswerContextEnricher()]);
+        var runner = WorkflowRunner.CreateDefault(new JsonSchemaNetValidator(), coordinator);
+
+        var schema = new ResolvedSchemaBuilder()
+            .WithSchemaJson(PermissiveSchemaJson)
+            .ConfigureMetadata(m => m
+                .WithIdentifierConfig(new SchemaIdentifierConfig { Required = false })
+                .WithValidationPolicy(new SchemaValidationPolicy
+                {
+                    Steps = new Dictionary<string, WorkflowStepPolicy>
+                    {
+                        [WorkflowStepIds.PayloadEntityEnrichment] = new(enabled: true)
+                    }
+                }))
+            .WithRules(rules)
+            .Build();
+
+        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, EnrichmentTestPayload);
 
         // Act
-        var result = (await sut.ValidateAsync(EnrichmentTestPayload, rules)).ShouldSucceed();
+        var report = (await runner.RunAsync(context)).ShouldSucceed();
 
         // Assert
-        result.IsValid.Should().BeTrue();
+        report.IsSuccessful().Should().BeTrue();
+        context.TryGetItem<PayloadEntitiesContextItem>(out var entities).Should().BeTrue();
+        entities!.ValidSiteIds.Should().Contain(["SITE-1", "North Campus"]);
     }
 
     [Fact]
@@ -80,16 +111,33 @@ public sealed class ValidationEnrichmentIsolationTests
           "answers": [{ "site_ref": "SPOOFED-SITE", "valid_site_ids": ["SPOOFED-SITE"], "value": "42" }]
         }
         """;
-        var sut = new QualityRuleCoordinator(
+        var coordinator = new QualityRuleCoordinator(
             [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            [new EstateAmbientReferenceEnricher(), new SurveyAnswerContextEnricher()]);
+            [new SurveyAnswerContextEnricher()]);
+        var runner = WorkflowRunner.CreateDefault(new JsonSchemaNetValidator(), coordinator);
+
+        var schema = new ResolvedSchemaBuilder()
+            .WithSchemaJson(PermissiveSchemaJson)
+            .ConfigureMetadata(m => m
+                .WithIdentifierConfig(new SchemaIdentifierConfig { Required = false })
+                .WithValidationPolicy(new SchemaValidationPolicy
+                {
+                    Steps = new Dictionary<string, WorkflowStepPolicy>
+                    {
+                        [WorkflowStepIds.PayloadEntityEnrichment] = new(enabled: true)
+                    }
+                }))
+            .WithRules(rules)
+            .Build();
+
+        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, spoofedPayload);
 
         // Act
-        var result = (await sut.ValidateAsync(spoofedPayload, rules)).ShouldSucceed();
+        var report = (await runner.RunAsync(context)).ShouldSucceed();
 
         // Assert
-        result.IsValid.Should().BeFalse();
-        result.Errors.Should().ContainSingle(e => e.RuleId == "RULE-SITE-LOOKUP");
+        report.IsSuccessful().Should().BeFalse();
+        report.AllIssues.Should().ContainSingle(e => e.RuleId == "RULE-SITE-LOOKUP");
     }
 
     [Fact]

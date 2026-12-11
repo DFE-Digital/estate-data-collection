@@ -1,11 +1,18 @@
 using Azure.Identity;
 using Azure.Storage.Blobs;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Common.Markers;
+using EstateDataCollection.Domain.Cde;
 using EstateDataCollection.Infrastructure.Configuration;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
+using EstateDataCollection.Infrastructure.Workflow.Cde;
+using EstateDataCollection.Infrastructure.Workflow.Providers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using static System.StringComparison;
 
 namespace EstateDataCollection.Infrastructure;
@@ -14,6 +21,13 @@ public static class DependencyInjection
 {
     private const BlobClientOptions.ServiceVersion AzuriteMaxSupportedServiceVersion =
         BlobClientOptions.ServiceVersion.V2025_11_05;
+
+    private static readonly HashSet<Type> NullFallbackProviderTypes =
+    [
+        typeof(NullCdeViewProvider),
+        typeof(NullIdentifierIndexRepository),
+        typeof(NullReferenceDataProvider)
+    ];
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -25,6 +39,7 @@ public static class DependencyInjection
 
         services
             .AddConfigOptions(localAssembly, appAssembly)
+            .AddCdeViewProvider(configuration)
             .Scan(scan => scan
                 .FromAssemblies(localAssembly)
                 .AddClasses(classes => classes.AssignableToAny(
@@ -41,18 +56,51 @@ public static class DependencyInjection
                 .AddClasses(classes => classes
                     .AssignableTo<IInfrastructure>()
                     .Where(t =>
+                        !NullFallbackProviderTypes.Contains(t) &&
                         !typeof(ISchemaValidator).IsAssignableFrom(t) &&
                         !typeof(IQualityRuleEngine).IsAssignableFrom(t) &&
                         !typeof(IRuleContextEnricher).IsAssignableFrom(t) &&
                         !typeof(IOdcsContractParser).IsAssignableFrom(t) &&
                         !typeof(IBusinessLogicValidator).IsAssignableFrom(t) &&
-                        !typeof(IWorkflowStep).IsAssignableFrom(t)))
+                        !typeof(IWorkflowStep).IsAssignableFrom(t) &&
+                        !typeof(ICdeViewProvider).IsAssignableFrom(t)))
                 .AsImplementedInterfaces()
                 .WithScopedLifetime()
                 .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
                 .AsSelf()
-                .WithTransientLifetime());
+                .WithTransientLifetime())
+            .AddNullWorkflowProviders();
 
+        return services;
+    }
+
+    public static IServiceCollection AddCdeViewProvider(this IServiceCollection services, IConfiguration configuration)
+    {
+        var cdeOptions = configuration.GetSection(CdeViewOptions.SectionName).Get<CdeViewOptions>() ?? new CdeViewOptions();
+
+        switch (cdeOptions.Provider)
+        {
+            case CdeViewProviderKind.BlobStatic:
+                services.AddScoped<ICdeViewProvider, BlobStaticCdeViewProvider>();
+                break;
+
+            default:
+                services.AddSingleton<ICdeViewProvider>(NullCdeViewProvider.Instance);
+                break;
+        }
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers pure Null Object fallbacks for optional workflow providers only when no concrete
+    /// implementation has already been registered in DI (ADR 0030).
+    /// </summary>
+    public static IServiceCollection AddNullWorkflowProviders(this IServiceCollection services)
+    {
+        services.TryAddSingleton<ICdeViewProvider>(NullCdeViewProvider.Instance);
+        services.TryAddSingleton<IIdentifierIndexRepository>(NullIdentifierIndexRepository.Instance);
+        services.TryAddSingleton<IReferenceDataProvider>(NullReferenceDataProvider.Instance);
         return services;
     }
 

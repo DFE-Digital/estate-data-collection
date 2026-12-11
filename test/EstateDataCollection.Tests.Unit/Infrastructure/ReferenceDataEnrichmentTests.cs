@@ -11,6 +11,7 @@ using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Infrastructure.Workflow.Enrichment;
+using EstateDataCollection.Infrastructure.Workflow.Providers;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;

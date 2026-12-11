@@ -3,10 +3,14 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators;
+using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow;
+using EstateDataCollection.Infrastructure.Workflow.Cde;
 using EstateDataCollection.Infrastructure.Workflow.Engines;
 using EstateDataCollection.Infrastructure.Workflow.Enrichment;
+using EstateDataCollection.Infrastructure.Workflow.Providers;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -22,18 +26,35 @@ public sealed class ValidationEngineIsolationTests
     public void PayloadValidationService_GetRegisteredEngines_Should_Describe_All_Isolated_Engines()
     {
         // Arrange
+        var schemaValidator = new JsonSchemaNetValidator();
         var coordinator = new QualityRuleCoordinator(
             [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            [new EstateAmbientReferenceEnricher(), new SurveyAnswerContextEnricher()]);
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), coordinator);
+            [new SurveyAnswerContextEnricher()]);
+        var runner = WorkflowRunner.CreateDefault(
+            schemaValidator,
+            coordinator,
+            identifierIndexRepository: NullIdentifierIndexRepository.Instance,
+            referenceDataProvider: NullReferenceDataProvider.Instance,
+            cdeViewProvider: NullCdeViewProvider.Instance);
+        var service = new PayloadValidationService(schemaValidator, coordinator, workflowRunner: runner);
 
         // Act
         var descriptors = service.GetRegisteredEngines();
 
         // Assert
-        descriptors.Should().HaveCount(5);
+        descriptors.Should().HaveCount(9);
         descriptors.Select(d => d.EngineId).Should().BeEquivalentTo(
-            ["json-schema", "jsonlogic", "cel", "identifier-extractor", "contract-consistency-analyser"]);
+        [
+            "json-schema",
+            "jsonlogic",
+            "cel",
+            "identifier-extractor",
+            "payload-entity-enrichment",
+            "cross-submission-enrichment",
+            "reference-data-enrichment",
+            "cde-view-enrichment",
+            "contract-consistency-analyser"
+        ]);
 
         var jsonSchemaDescriptor = descriptors.Single(d => d.EngineId == "json-schema");
         jsonSchemaDescriptor.Kind.Should().Be(ValidationEngineKinds.StructuralSchema);

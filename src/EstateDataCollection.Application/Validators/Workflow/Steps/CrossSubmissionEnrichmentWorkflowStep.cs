@@ -13,10 +13,13 @@ using EstateDataCollection.Domain.Submission;
 namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 
 public sealed class CrossSubmissionEnrichmentWorkflowStep(
-    IIdentifierIndexRepository? indexRepository = null
+    IIdentifierIndexRepository indexRepository
 ) : WorkflowStepBase
 {
     public const string Address = "cross-submission-enrichment";
+
+    private readonly IIdentifierIndexRepository _indexRepository =
+        indexRepository ?? throw new ArgumentNullException(nameof(indexRepository));
 
     public override string StepName => Address;
 
@@ -42,11 +45,6 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
         if (TryExtractFixtureCrossSubmission(context.AmbientFixtures, out _))
         {
             return StepRunDecision.Allow();
-        }
-
-        if (indexRepository is null)
-        {
-            return StepRunDecision.Skip(WorkflowMessages.SkippedRepositoryNotConfigured);
         }
 
         if (context.ExtractedIdentifier is not { } extractedId || string.IsNullOrWhiteSpace(extractedId.Value))
@@ -98,7 +96,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
             ProcessDescriptor,
             async () =>
             {
-                var entriesResult = await indexRepository!.GetEntriesAsync(extractedId.Type, extractedId.Value, cancellationToken);
+                var entriesResult = await _indexRepository.GetEntriesAsync(extractedId.Type, extractedId.Value, cancellationToken);
                 if (entriesResult is null)
                 {
                     return Result<EnrichmentEvalSummary>.Failure(
@@ -127,7 +125,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var payloadResult = await indexRepository.ReadSiblingPayloadAsync(entry, cancellationToken);
+                    var payloadResult = await _indexRepository.ReadSiblingPayloadAsync(entry, cancellationToken);
                     if (payloadResult is null || payloadResult.IsFailure || string.IsNullOrWhiteSpace(payloadResult.Value))
                     {
                         continue;

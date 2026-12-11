@@ -379,9 +379,24 @@ public sealed partial class ContractConsistencyAnalyser
             var normColl = NormalizeCelFieldForLookup(collectionExpr, evalScope, out var collScope);
             if (normColl is not null)
             {
-                var collParts = normColl.Split('.');
-                if (collParts.Length > 1 && loopVariables.TryGetValue(collParts[0], out var outerLoopScope) && !string.IsNullOrWhiteSpace(outerLoopScope))
+                if (IsSpecialReference(normColl))
                 {
+                    // Ambient/runtime collections (e.g. ambient.cde.*, ambient.reference.*, ambient.cross_submission.*)
+                    // are not part of the JSON Schema AST; track the loop variable with a null scope so member
+                    // accesses on it are not falsely flagged as missing schema fields.
+                    loopVariables[loopVar] = null;
+                    continue;
+                }
+
+                var collParts = normColl.Split('.');
+                if (collParts.Length > 1 && loopVariables.TryGetValue(collParts[0], out var outerLoopScope))
+                {
+                    if (string.IsNullOrWhiteSpace(outerLoopScope))
+                    {
+                        loopVariables[loopVar] = null;
+                        continue;
+                    }
+
                     collScope = new EvaluationScope(outerLoopScope, null, outerLoopScope);
                     normColl = string.Join('.', collParts.Skip(1));
                 }
