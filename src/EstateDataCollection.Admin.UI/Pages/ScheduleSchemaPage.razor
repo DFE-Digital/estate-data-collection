@@ -61,7 +61,7 @@
 
                             @if (Model.HasActiveConflictVersions)
                             {
-                                <table class="govuk-table govuk-!-margin-bottom-4">
+                                <table class="govuk-table govuk-!-margin-bottom-0">
                                     <caption class="govuk-table__caption govuk-table__caption--s">Currently active version(s)</caption>
                                     <thead class="govuk-table__head">
                                         <tr class="govuk-table__row">
@@ -82,46 +82,67 @@
                                     </tbody>
                                 </table>
                             }
-
-                            @if (Model.ShowConflictResolutionOptions)
-                            {
-                                <div class="govuk-form-group">
-                                    <fieldset class="govuk-fieldset">
-                                        <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
-                                            How should existing active version(s) be handled?
-                                        </legend>
-                                        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
-                                            @foreach (var option in Model.ConflictResolutionOptions)
-                                            {
-                                                <div class="govuk-radios__item">
-                                                    <input class="govuk-radios__input" id="@option.InputId" name="conflictResolution" type="radio"
-                                                           value="@option.Value" checked="@option.IsChecked" />
-                                                    <label class="govuk-label govuk-radios__label" for="@option.InputId">
-                                                        @option.Label
-                                                    </label>
-                                                </div>
-                                            }
-                                        </div>
-                                    </fieldset>
-                                </div>
-                            }
-
-                            @if (Model.ShowMissingEffectiveDateConfirm)
-                            {
-                                <div class="govuk-form-group">
-                                    <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
-                                        <div class="govuk-checkboxes__item">
-                                            <input class="govuk-checkboxes__input" id="confirmMissingEffectiveDate" name="confirmMissingEffectiveDate"
-                                                   type="checkbox" value="true" checked="@Model.ConfirmMissingEffectiveDate" />
-                                            <label class="govuk-label govuk-checkboxes__label" for="confirmMissingEffectiveDate">
-                                                @Model.ConfirmMissingEffectiveDateLabel
-                                            </label>
-                                        </div>
-                                    </div>
-                                </div>
-                            }
                         </div>
                     </div>
+
+                    @if (Model.PreserveMissingEffectiveDateConfirmHidden)
+                    {
+                        <input type="hidden" name="confirmMissingEffectiveDate" value="true" />
+                    }
+
+                    @if (Model.PreserveConflictResolutionHidden)
+                    {
+                        <input type="hidden" name="conflictResolution" value="@Model.SelectedConflictResolutionValue" />
+                    }
+
+                    @if (Model.ShowConfirmationInputs)
+                    {
+                        <div class="govuk-form-group">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+                                    Activation confirmation
+                                </legend>
+
+                                @if (Model.ShowConflictResolutionOptions)
+                                {
+                                    <div class="govuk-form-group">
+                                        <fieldset class="govuk-fieldset">
+                                            <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                                How should existing active version(s) be handled?
+                                            </legend>
+                                            <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+                                                @foreach (var option in Model.ConflictResolutionOptions)
+                                                {
+                                                    <div class="govuk-radios__item">
+                                                        <input class="govuk-radios__input" id="@option.InputId" name="conflictResolution" type="radio"
+                                                               value="@option.Value" checked="@option.IsChecked" />
+                                                        <label class="govuk-label govuk-radios__label" for="@option.InputId">
+                                                            @option.Label
+                                                        </label>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </fieldset>
+                                    </div>
+                                }
+
+                                @if (Model.ShowMissingEffectiveDateConfirm)
+                                {
+                                    <div class="govuk-form-group">
+                                        <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                                            <div class="govuk-checkboxes__item">
+                                                <input class="govuk-checkboxes__input" id="confirmMissingEffectiveDate" name="confirmMissingEffectiveDate"
+                                                       type="checkbox" value="true" checked="@Model.ConfirmMissingEffectiveDate" />
+                                                <label class="govuk-label govuk-checkboxes__label" for="confirmMissingEffectiveDate">
+                                                    @Model.ConfirmMissingEffectiveDateLabel
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </fieldset>
+                        </div>
+                    }
                 }
 
                 <div class="govuk-form-group">

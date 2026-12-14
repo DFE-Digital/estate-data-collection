@@ -4,10 +4,9 @@ using System.Text;
 using System.Text.Json;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence;
@@ -15,12 +14,9 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public sealed class BlobSubmissionQueryRepository(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionQueryRepositoryInstrumentation? instrumentation = null
+    BlobSubmissionQueryRepositoryInstrumentation instrumentation
 ) : ISubmissionQueryRepository
 {
-    private readonly BlobSubmissionQueryRepositoryInstrumentation _instrumentation =
-        instrumentation ?? new BlobSubmissionQueryRepositoryInstrumentation(NullLogger<BlobSubmissionQueryRepository>.Instance);
-
     private sealed class SubmissionAccumulator
     {
         public string? SessionBlobName { get; set; }
@@ -145,7 +141,7 @@ public sealed class BlobSubmissionQueryRepository(
                     continue;
                 }
 
-                if (schemaVersion.HasValue && session.SchemaVersion != schemaVersion.Value)
+                if (schemaVersion.HasValue && session.EffectiveSchemaVersion != schemaVersion.Value)
                 {
                     continue;
                 }
@@ -189,7 +185,7 @@ public sealed class BlobSubmissionQueryRepository(
                 var summary = new SubmissionSummary(
                     SubmissionId: submissionId,
                     SchemaName: session.SchemaName,
-                    SchemaVersion: session.SchemaVersion,
+                    SchemaVersion: session.EffectiveSchemaVersion,
                     CreatedAtUtc: session.CreatedAtUtc,
                     FinalisedAtUtc: session.FinalisedAtUtc,
                     LastActivityAtUtc: lastActivity,
@@ -226,7 +222,7 @@ public sealed class BlobSubmissionQueryRepository(
         }
         catch (Exception ex)
         {
-            _instrumentation.QueryListFailed(ex.Message);
+            instrumentation.QueryListFailed(ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }
@@ -260,7 +256,7 @@ public sealed class BlobSubmissionQueryRepository(
                 session.IdentifierType,
                 session.IdentifierValue,
                 session.SchemaName,
-                session.SchemaVersion,
+                session.EffectiveSchemaVersion,
                 session.SubmissionId);
 
             var directBlob = processedContainer.GetBlobClient(expectedName);
@@ -287,7 +283,7 @@ public sealed class BlobSubmissionQueryRepository(
         }
         catch (Exception ex)
         {
-            _instrumentation.ProcessedLookupFailed(session.SubmissionId, ex.Message);
+            instrumentation.ProcessedLookupFailed(session.SubmissionId, ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }

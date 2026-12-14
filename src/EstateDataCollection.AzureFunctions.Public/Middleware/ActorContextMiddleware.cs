@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Security;
 using EstateDataCollection.Common.Markers;

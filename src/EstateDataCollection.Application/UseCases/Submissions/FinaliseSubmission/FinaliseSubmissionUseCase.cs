@@ -1,12 +1,17 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.UseCases.Submissions.Audit;
-using EstateDataCollection.Application.Validators.Workflow;
-using EstateDataCollection.Application.Validators.Workflow.Steps;
+using EstateDataCollection.Application.Workflow.Dispatch;
+using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
+using EstateDataCollection.Application.Workflow.Dispatch.Models;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Resolvers;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
@@ -16,22 +21,16 @@ public class FinaliseSubmissionUseCase(
     ISubmissionEvaluationService evaluationService,
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    FinaliseSubmissionUseCaseInstrumentation? instrumentation = null
+    FinaliseSubmissionUseCaseInstrumentation instrumentation,
+    IPipelineDispatcher pipelineDispatcher
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
-    private readonly FinaliseSubmissionUseCaseInstrumentation _instrumentation =
-        instrumentation ?? new FinaliseSubmissionUseCaseInstrumentation(NullLogger<FinaliseSubmissionUseCase>.Instance);
-    private readonly ValidationOptions _validationOptions =
-        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
-    private readonly ContractGroupOptions _contractGroupOptions =
-        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
-
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
-        _instrumentation.FinalisingSubmission(request.SubmissionId);
+        instrumentation.FinalisingSubmission(request.SubmissionId);
 
-        var session = await SubmissionExecutionScope.StepAsync(
+        var session = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.GetSession,
             () => infrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
             loaded => new ProcessStepDetails(
@@ -39,17 +38,17 @@ public class FinaliseSubmissionUseCase(
 
         if (session.IsFailure)
         {
-            _instrumentation.SubmissionNotFound(request.SubmissionId);
+            instrumentation.SubmissionNotFound(request.SubmissionId);
             return session.Error;
         }
 
-        SubmissionExecutionScope.Current?.SetSubmissionContext(
+        ExecutionScope.Current?.SetSubmissionContext(
             session.Value,
             evaluationService.BuildAuditIdentifier(session.Value));
 
         if (session.Value.IsFinalised)
         {
-            _instrumentation.SubmissionAlreadyFinalised(request.SubmissionId);
+            instrumentation.SubmissionAlreadyFinalised(request.SubmissionId);
             return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
         }
 
@@ -58,22 +57,24 @@ public class FinaliseSubmissionUseCase(
 
         if (draftPayload.IsFailure)
         {
-            _instrumentation.DraftPayloadMissing(request.SubmissionId);
+            instrumentation.DraftPayloadMissing(request.SubmissionId);
             return draftPayload.Error;
         }
 
-        var evaluation = await evaluationService.EvaluatePayloadAsync(
-            draftPayload.Value,
+        var resolvedSchema = await evaluationService.ResolveSchemaForSessionAsync(
             session.Value,
-            isDraftUpdate: false,
             cancellationToken);
 
-        if (evaluation.IsFailure)
+        if (resolvedSchema.IsFailure)
         {
-            return evaluation.Error;
+            return resolvedSchema.Error;
         }
 
-        var resolvedSchemaMeta = evaluation.Value.Schema.Metadata;
+        var resolvedSchemaMeta = resolvedSchema.Value.Metadata;
+        ExecutionScope.Current?.SetResolvedSchema(
+            resolvedSchemaMeta.Version,
+            resolvedSchemaMeta.SemanticVersion);
+
         if (resolvedSchemaMeta.IsRetired)
         {
             return Error.Validation(
@@ -86,11 +87,23 @@ public class FinaliseSubmissionUseCase(
                 });
         }
 
-        var validationErrors = evaluation.Value.ValidationErrors;
-        if (validationErrors.Count > 0)
+        var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
+            draftPayload.Value,
+            resolvedSchema.Value,
+            session.Value,
+            WorkflowOperationKind.SubmissionFinalise,
+            cancellationToken);
+
+        if (evaluation.IsFailure)
         {
-            _instrumentation.ValidationFailed(request.SubmissionId, validationErrors.Count);
-            SubmissionExecutionScope.Current?.SetAuditContext(
+            return evaluation.Error;
+        }
+
+        var validationErrors = evaluation.Value.ValidationErrors;
+        if (evaluation.Value.ShouldReject)
+        {
+            instrumentation.ValidationFailed(request.SubmissionId, validationErrors.Count);
+            ExecutionScope.Current?.SetAuditContext(
                 validationErrors: validationErrors,
                 message: SubmissionMessages.FinalisationRejectedSummary(validationErrors.Count));
 
@@ -104,10 +117,10 @@ public class FinaliseSubmissionUseCase(
                          ?? identifierEval.FailureError?.Description
                          ?? identifierEval.FailureError?.Code
                          ?? SubmissionMessages.IdentifierInvalidFallback;
-            _instrumentation.InvalidIdentifier(request.SubmissionId, reason);
+            instrumentation.InvalidIdentifier(request.SubmissionId, reason);
             if (identifierEval.ValidationError is not null)
             {
-                SubmissionExecutionScope.Current?.SetAuditContext(validationErrors: [identifierEval.ValidationError]);
+                ExecutionScope.Current?.SetAuditContext(validationErrors: [identifierEval.ValidationError]);
             }
 
             return identifierEval.FailureError ?? Error.Validation(ErrorCodes.PayloadInvalidIdentifier);
@@ -120,17 +133,22 @@ public class FinaliseSubmissionUseCase(
         var extractedIdentifier = identifierEval.Identifier;
         var auditIdentifier = evaluation.Value.AuditIdentifier;
 
-        SubmissionExecutionScope.Current?.SetAuditContext(identifier: auditIdentifier);
+        ExecutionScope.Current?.SetAuditContext(identifier: auditIdentifier);
 
-        var groupProfile = _contractGroupOptions.ResolveProfile(resolvedSchemaMeta.Group);
+        var groupProfile = contractGroupOptions.Value.ResolveProfile(resolvedSchemaMeta.Group);
+        var validationPolicy = resolvedSchemaMeta.EffectiveValidationPolicy;
         var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
-            CrossSubmissionEnrichmentWorkflowStep.Address,
-            defaultEnabled: false,
-            resolvedSchemaMeta.EffectiveValidationPolicy,
-            _validationOptions,
-            groupProfile);
+                CrossSubmissionEnrichmentWorkflowStep.Address,
+                defaultEnabled: false,
+                validationPolicy,
+                validationOptions.Value,
+                groupProfile) &&
+            IsOperationPermittedForStep(
+                validationPolicy,
+                CrossSubmissionEnrichmentWorkflowStep.Address,
+                WorkflowOperationKind.SubmissionFinalise);
 
-        var promotion = await SubmissionExecutionScope.StepAsync(
+        var promotion = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
             () => !string.IsNullOrWhiteSpace(effectiveSemVer)
                 ? infrastructure.PromoteToProcessedAsync(
@@ -162,7 +180,7 @@ public class FinaliseSubmissionUseCase(
 
         if (promotion.IsFailure)
         {
-            _instrumentation.SubmissionPromotionFailed(request.SubmissionId, promotion.Error.Description ?? string.Empty);
+            instrumentation.SubmissionPromotionFailed(request.SubmissionId, promotion.Error.Description ?? string.Empty);
             return promotion.Error;
         }
 
@@ -176,20 +194,34 @@ public class FinaliseSubmissionUseCase(
             auditDetails["resolvedSemanticVersion"] = effectiveSemVer;
         }
 
-        SubmissionExecutionScope.Current?.SetAuditOutcome(
+        ExecutionScope.Current?.SetAuditOutcome(
             outcomeStatus: SubmissionAuditOutcomeStatus.Succeeded,
             httpStatus: 200,
             message: SubmissionMessages.SubmissionFinalisedAuditMessage,
             identifier: auditIdentifier,
             details: auditDetails);
 
-        _instrumentation.SubmissionFinalisedAndPromoted(
+        instrumentation.SubmissionFinalisedAndPromoted(
             session.Value.SubmissionId,
             extractedIdentifier?.Type ?? "none",
             extractedIdentifier?.Value ?? "unassigned",
             session.Value.SchemaName,
             effectiveVersion,
             promotion.Value);
+
+        await pipelineDispatcher.DispatchEventAsync(
+            new PipelineEvent(
+                EventName: PipelineEvents.SubmissionFinalised,
+                TriggerKind: WorkflowTriggerKind.Event,
+                SubmissionId: session.Value.SubmissionId,
+                ScopeContext: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["schema.name"] = session.Value.SchemaName,
+                    ["schema.version"] = effectiveVersion.ToString(),
+                    ["schema.group"] = session.Value.SchemaGroup,
+                    ["processed.blob_uri"] = promotion.Value
+                }),
+            cancellationToken);
 
         return new FinaliseSubmissionResult(
             session.Value.SubmissionId,
@@ -202,5 +234,20 @@ public class FinaliseSubmissionUseCase(
             IdentifierType: extractedIdentifier?.Type,
             Issues: evaluation.Value.EffectiveIssues
         );
+    }
+
+    private static bool IsOperationPermittedForStep(
+        Domain.Schema.SchemaValidationPolicy policy,
+        string stepAddress,
+        WorkflowOperationKind operationKind)
+    {
+        if (!policy.TryGetStepPolicy(stepAddress, out var stepPolicy) ||
+            stepPolicy?.Operations is not { Count: > 0 } allowedOperations)
+        {
+            return true;
+        }
+
+        var operationName = operationKind.ToString();
+        return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
     }
 }

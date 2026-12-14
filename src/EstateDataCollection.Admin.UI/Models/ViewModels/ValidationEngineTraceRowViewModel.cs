@@ -11,4 +11,7 @@ public sealed record ValidationEngineTraceRowViewModel(
     string ViolationCountDisplay,
     string DurationDisplay,
     string SummaryDisplay,
-    string? RuntimeAddress = null);
+    string? RuntimeAddress = null)
+{
+    public bool HasRuntimeAddress => !string.IsNullOrWhiteSpace(RuntimeAddress);
+}

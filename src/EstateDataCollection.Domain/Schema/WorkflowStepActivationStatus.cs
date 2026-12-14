@@ -10,5 +10,7 @@ public enum WorkflowStepActivationStatus
     EnabledByInstanceConfig,
     DisabledByDefault,
     DisabledByInstanceConfig,
-    Unregistered
+    Unregistered,
+    EnabledByContractGroup,
+    DisabledByContractGroup
 }

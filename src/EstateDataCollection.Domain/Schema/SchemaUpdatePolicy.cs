@@ -50,32 +50,4 @@ public sealed class SchemaUpdatePolicy
         ExistingActiveVersion = ActiveVersionConflictPolicy.WarnAndPrompt,
         InFlightPinning = InFlightPinningStrategy.ExactVersion
     };
-
-    public static SchemaUpdatePolicy CreateQaIngestDefault() => new()
-    {
-        AutoIncrementInternalVersion = true,
-        AutoIncrementPatchWhenSameOrLower = false,
-        InitialVersion = SchemaIngestionAction.StageAsValidated,
-        Patch = SchemaIngestionAction.AutoActivate,
-        Minor = SchemaIngestionAction.StageAsValidated,
-        Major = SchemaIngestionAction.StageAsValidated,
-        SameOrLower = SchemaIngestionAction.Reject,
-        MissingEffectiveDate = MissingEffectiveDatePolicy.WarnAndPrompt,
-        ExistingActiveVersion = ActiveVersionConflictPolicy.WarnAndPrompt,
-        InFlightPinning = InFlightPinningStrategy.FloatPatch
-    };
-
-    public static SchemaUpdatePolicy CreateQaResultsDefault() => new()
-    {
-        AutoIncrementInternalVersion = true,
-        AutoIncrementPatchWhenSameOrLower = true,
-        InitialVersion = SchemaIngestionAction.AutoActivate,
-        Patch = SchemaIngestionAction.AutoActivate,
-        Minor = SchemaIngestionAction.AutoActivate,
-        Major = SchemaIngestionAction.StageAsValidated,
-        SameOrLower = SchemaIngestionAction.AutoActivate,
-        MissingEffectiveDate = MissingEffectiveDatePolicy.DefaultToImmediateUtcNow,
-        ExistingActiveVersion = ActiveVersionConflictPolicy.AutoRetirePrevious,
-        InFlightPinning = InFlightPinningStrategy.FloatLatestActive
-    };
 }

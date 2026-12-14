@@ -3,8 +3,20 @@ using System.Reflection;
 using AwesomeAssertions;
 using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application;
+using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Workflow.Dispatch;
+using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Interfaces;
+using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
+using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
+using EstateDataCollection.AzureFunctions.Public.OpenApi;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web;
@@ -12,12 +24,16 @@ using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Events;
 using EstateDataCollection.Common.Web.Security;
 using EstateDataCollection.Domain;
+using EstateDataCollection.Domain.Cde;
 using EstateDataCollection.Infrastructure;
+using EstateDataCollection.Infrastructure.Workflow.Cde;
+using EstateDataCollection.Infrastructure.Workflow.Pipelines;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Integration;
@@ -160,9 +176,14 @@ public class FunctionEndpointAndEventArchitectureTests
         services.AddDomain();
         services.AddInfrastructure(config);
 
-        if (hostAssembly == typeof(GetAdminSchemasEndpoint).Assembly)
+        var isAdminHost = hostAssembly == typeof(GetAdminSchemasEndpoint).Assembly;
+        if (isAdminHost)
         {
             services.AddScoped<RazorComponentRenderer>();
+        }
+        else
+        {
+            services.AddPublicOpenApiDocs(config);
         }
 
         // Act
@@ -186,6 +207,69 @@ public class FunctionEndpointAndEventArchitectureTests
             var resolved = scope.ServiceProvider.GetRequiredService(type);
             resolved.Should().NotBeNull();
         }
+
+        // Workflow runtime wiring must be resolvable from real host DI (ADR 0028 / ADR 0029 / ADR 0030).
+        scope.ServiceProvider.GetRequiredService<IPipelineRegistry>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IPipelineDispatcher>().Should().NotBeNull();
+        scope.ServiceProvider.GetServices<IBuiltInPipeline>().Should().HaveCount(3);
+        scope.ServiceProvider.GetRequiredService<IPipelineQueue>().Should().BeOfType<NullPipelineQueue>();
+
+        var workflowSteps = scope.ServiceProvider.GetServices<IWorkflowStep>().ToList();
+        workflowSteps.Should().HaveCount(7);
+        workflowSteps.Select(step => step.StepId).Should().BeEquivalentTo(
+        [
+            WorkflowStepIds.JsonSchema,
+            WorkflowStepIds.IdentifierExtraction,
+            WorkflowStepIds.PayloadEntityEnrichment,
+            WorkflowStepIds.CrossSubmissionEnrichment,
+            WorkflowStepIds.ReferenceDataEnrichment,
+            WorkflowStepIds.CdeViewEnrichment,
+            WorkflowStepIds.QualityRules
+        ]);
+
+        scope.ServiceProvider.GetRequiredService<ISchemaUpdatePolicyEvaluator>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<ICdeViewProvider>().Should().BeOfType<NullCdeViewProvider>();
+        scope.ServiceProvider.GetRequiredService<IOptions<ContractGroupOptions>>().Value.Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IOptions<CdeViewOptions>>().Value.Should().NotBeNull();
+
+        if (isAdminHost)
+        {
+            scope.ServiceProvider.GetRequiredService<IngestDraftSchemaEvent>().Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public void AddInfrastructure_Should_Resolve_BlobStatic_Cde_Provider_When_Configured()
+    {
+        // Arrange
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:BlobStorage"] = "UseDevelopmentStorage=true",
+                ["CdeView:Provider"] = nameof(CdeViewProviderKind.BlobStatic),
+                ["CdeView:ContainerName"] = "cde-views"
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        services.AddApplication();
+        services.AddDomain();
+        services.AddInfrastructure(config);
+
+        // Act
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+        using var scope = provider.CreateScope();
+
+        // Assert
+        scope.ServiceProvider.GetRequiredService<ICdeViewProvider>()
+            .Should().BeOfType<BlobStaticCdeViewProvider>();
     }
 
     [Fact]
@@ -306,10 +390,12 @@ public class FunctionEndpointAndEventArchitectureTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["AzureWebJobsStorage"] = "UseDevelopmentStorage=true",
-                ["BlobSchemaRegistry:ContainerName"] = "schemas",
-                ["BlobSchemaRegistry:DraftContainerName"] = "draft-schemas",
-                ["BlobSubmissionRepository:PayloadContainerName"] = "payloads",
-                ["BlobSubmissionRepository:ProcessedContainerName"] = "processed"
+                ["ConnectionStrings:BlobStorage"] = "UseDevelopmentStorage=true",
+                ["Blob:Schema:ContainerName"] = "schemas",
+                ["Blob:Schema:DraftContainerName"] = "draft-schemas",
+                ["Blob:Submission:PayloadContainerName"] = "payloads",
+                ["Blob:Submission:ProcessedContainerName"] = "processed",
+                ["CdeView:Provider"] = nameof(CdeViewProviderKind.Null)
             })
             .Build();
     }

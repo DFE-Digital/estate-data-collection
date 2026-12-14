@@ -43,6 +43,18 @@ public readonly partial record struct SemanticVersionValue(
             ? preReleaseGroup.Value
             : null;
 
+        if (preRelease is not null)
+        {
+            foreach (var identifier in preRelease.Split('.'))
+            {
+                // SemVer 2.0 §9: numeric pre-release identifiers MUST NOT include leading zeroes.
+                if (identifier.Length > 1 && identifier[0] == '0' && IsAllAsciiDigits(identifier))
+                {
+                    return false;
+                }
+            }
+        }
+
         result = new SemanticVersionValue(major, minor, patch, preRelease);
         return true;
     }
@@ -121,6 +133,23 @@ public readonly partial record struct SemanticVersionValue(
             return SemVerBumpKind.Minor;
         }
 
+        // Pre-release to stable release promotion on the same Major.Minor.Patch:
+        // e.g. 2.0.0-rc.1 -> 2.0.0 is Major, 1.2.0-rc.1 -> 1.2.0 is Minor, 1.2.3-rc.1 -> 1.2.3 is Patch.
+        if (Patch == baseline.Value.Patch &&
+            !string.IsNullOrEmpty(baseline.Value.PreRelease) &&
+            string.IsNullOrEmpty(PreRelease))
+        {
+            if (Minor == 0 && Patch == 0)
+            {
+                return SemVerBumpKind.Major;
+            }
+
+            if (Patch == 0)
+            {
+                return SemVerBumpKind.Minor;
+            }
+        }
+
         return SemVerBumpKind.Patch;
     }
 
@@ -153,11 +182,16 @@ public readonly partial record struct SemanticVersionValue(
         var trimmed = pattern.Trim();
         if (trimmed == "*")
         {
-            return true;
+            return string.IsNullOrEmpty(PreRelease);
         }
 
         if (trimmed.EndsWith(".*", StringComparison.Ordinal))
         {
+            if (!string.IsNullOrEmpty(PreRelease))
+            {
+                return false;
+            }
+
             var prefix = trimmed[..^2];
             var parts = prefix.Split('.', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 1 &&
@@ -201,12 +235,15 @@ public readonly partial record struct SemanticVersionValue(
                 continue;
             }
 
-            var lIsNum = int.TryParse(l, NumberStyles.None, CultureInfo.InvariantCulture, out var lNum);
-            var rIsNum = int.TryParse(r, NumberStyles.None, CultureInfo.InvariantCulture, out var rNum);
+            var lIsNum = IsAllAsciiDigits(l);
+            var rIsNum = IsAllAsciiDigits(r);
 
             if (lIsNum && rIsNum)
             {
-                return lNum.CompareTo(rNum);
+                var lTrimmed = l.TrimStart('0');
+                var rTrimmed = r.TrimStart('0');
+                var lengthCmp = lTrimmed.Length.CompareTo(rTrimmed.Length);
+                return lengthCmp != 0 ? lengthCmp : string.CompareOrdinal(lTrimmed, rTrimmed);
             }
 
             if (lIsNum != rIsNum)
@@ -219,5 +256,23 @@ public readonly partial record struct SemanticVersionValue(
         }
 
         return leftParts.Length.CompareTo(rightParts.Length);
+    }
+
+    private static bool IsAllAsciiDigits(string value)
+    {
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (ch is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

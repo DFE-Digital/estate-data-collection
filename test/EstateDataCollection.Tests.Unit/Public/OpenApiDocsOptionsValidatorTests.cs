@@ -6,8 +6,8 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Scalar.Azure.Functions;
-using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
+using msOptions = Microsoft.Extensions.Options.Options;
 
 namespace EstateDataCollection.Tests.Unit.Public;
 

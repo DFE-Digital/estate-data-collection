@@ -68,4 +68,4 @@ Artifacts:
 * `src/EstateDataCollection.Infrastructure/Registry/BlobSchemaRegistry.cs`
 * `src/EstateDataCollection.Infrastructure/Validation/JsonSchemaNetValidator.cs`
 * `src/EstateDataCollection.Infrastructure/Validation/JsonLogicValidator.cs`
-* `src/EstateDataCollection.Application/UseCases/Schema/IngestDraftSchema/IngestDraftSchemaUseCase.cs`
+* `src/EstateDataCollection.Application/UseCases/Schemas/IngestDraftSchema/IngestDraftSchemaUseCase.cs`

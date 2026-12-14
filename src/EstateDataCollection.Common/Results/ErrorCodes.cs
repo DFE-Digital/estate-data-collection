@@ -60,6 +60,9 @@ public enum ErrorCodes
     [Display(Name = "Schema.VersionRejectedByPolicy", Description = ErrorMessages.SchemaVersionRejectedByPolicy)]
     SchemaVersionRejectedByPolicy = 1016,
 
+    [Display(Name = "Schema.GroupConflict", Description = ErrorMessages.MessagePlaceholder)]
+    SchemaGroupConflict = 1017,
+
     #endregion
     
     #region Payload Validation

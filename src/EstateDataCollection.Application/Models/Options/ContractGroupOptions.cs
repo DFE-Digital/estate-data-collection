@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Domain.Schema;
 
@@ -11,6 +12,7 @@ public sealed class ContractGroupOptions : IOption<ContractGroupOptions>
 {
     public static string SectionName => "ContractGroups";
 
+    [Required, MinLength(1)]
     public string DefaultGroup { get; set; } = ContractGroupNames.Default;
 
     public Dictionary<string, ContractGroupProfile> Groups { get; set; } = CreateDefaultGroups();
@@ -21,14 +23,15 @@ public sealed class ContractGroupOptions : IOption<ContractGroupOptions>
 
         if (Groups is { Count: > 0 })
         {
-            if (Groups.TryGetValue(normalised, out var direct))
+            if (Groups.TryGetValue(normalised, out var direct) && direct is not null)
             {
                 return EnsureGroupName(direct, normalised);
             }
 
             foreach (var (key, profile) in Groups)
             {
-                if (string.Equals(key?.Trim(), normalised, StringComparison.OrdinalIgnoreCase))
+                if (profile is not null &&
+                    string.Equals(key?.Trim(), normalised, StringComparison.OrdinalIgnoreCase))
                 {
                     return EnsureGroupName(profile, normalised);
                 }
@@ -40,29 +43,33 @@ public sealed class ContractGroupOptions : IOption<ContractGroupOptions>
 
     private static ContractGroupProfile EnsureGroupName(ContractGroupProfile profile, string normalisedGroup)
     {
-        if (string.IsNullOrWhiteSpace(profile.Name))
+        if (!string.IsNullOrWhiteSpace(profile.Name))
         {
-            profile.Name = normalisedGroup;
+            return profile;
         }
 
-        return profile;
+        // Never mutate shared singleton ContractGroupProfile entries in place on read.
+        return new ContractGroupProfile
+        {
+            Name = normalisedGroup,
+            PermissionPolicy = profile.PermissionPolicy,
+            StepDefaults = profile.StepDefaults is { Count: > 0 }
+                ? new Dictionary<string, bool>(profile.StepDefaults, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+            AnalyserProfile = profile.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault(),
+            UpdatePolicy = profile.UpdatePolicy ?? SchemaUpdatePolicy.CreateSubmissionDefault()
+        };
     }
 
     private static ContractGroupProfile CreateBuiltInFallback(string normalisedGroup)
     {
-        return normalisedGroup switch
+        return new ContractGroupProfile
         {
-            ContractGroupNames.QaIngest => ContractGroupProfile.CreateQaIngestDefault(),
-            ContractGroupNames.QaResults => ContractGroupProfile.CreateQaResultsDefault(),
-            _ => new ContractGroupProfile
-            {
-                Name = normalisedGroup,
-                DefaultPipelineKey = "default",
-                PermissionPolicy = "submission-admin",
-                StepDefaults = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
-                AnalyserProfile = ContractAnalyserProfile.CreateSubmissionDefault(),
-                UpdatePolicy = SchemaUpdatePolicy.CreateSubmissionDefault()
-            }
+            Name = normalisedGroup,
+            PermissionPolicy = null,
+            StepDefaults = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+            AnalyserProfile = ContractAnalyserProfile.CreateSubmissionDefault(),
+            UpdatePolicy = SchemaUpdatePolicy.CreateSubmissionDefault()
         };
     }
 
@@ -70,9 +77,7 @@ public sealed class ContractGroupOptions : IOption<ContractGroupOptions>
     {
         return new Dictionary<string, ContractGroupProfile>(StringComparer.OrdinalIgnoreCase)
         {
-            [ContractGroupNames.Submission] = ContractGroupProfile.CreateSubmissionDefault(),
-            [ContractGroupNames.QaIngest] = ContractGroupProfile.CreateQaIngestDefault(),
-            [ContractGroupNames.QaResults] = ContractGroupProfile.CreateQaResultsDefault()
+            [ContractGroupNames.Submission] = ContractGroupProfile.CreateSubmissionDefault()
         };
     }
 }

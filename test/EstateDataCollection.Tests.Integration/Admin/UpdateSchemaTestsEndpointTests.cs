@@ -1,7 +1,7 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
-using EstateDataCollection.Application.UseCases.Schema.UpdateSchemaTests;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.UseCases.Schemas.RunSchemaTests;
+using EstateDataCollection.Application.UseCases.Schemas.UpdateSchemaTests;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.Tests.Common.Extensions;

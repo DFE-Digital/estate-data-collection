@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Security;
 using Microsoft.AspNetCore.Http;
 

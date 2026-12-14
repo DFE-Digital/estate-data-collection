@@ -28,7 +28,16 @@
     "Security:AdminAuth:RoleMappings:Operator": "Edc.Admin.Operator",
     "Security:AdminAuth:RoleMappings:Automation": "Edc.Admin.Automation",
     "Security:AdminAuth:LoginPath": "/.auth/login/aad",
-    "Security:AdminAuth:LogoutPath": "/.auth/logout"
+    "Security:AdminAuth:LogoutPath": "/.auth/logout",
+    "CdeView:Provider": "Null",
+    "CdeView:ContainerName": "cde-views",
+    "CdeView:LocalPath": "",
+    "CdeView:DefaultCacheSeconds": "300",
+    "CdeView:MaxMaterializedRows": "10000",
+    "Validation:WorkflowStepDefaults:payload-entity-enrichment": "false",
+    "Validation:WorkflowStepDefaults:cross-submission-enrichment": "false",
+    "Validation:WorkflowStepDefaults:reference-data-enrichment": "false",
+    "Validation:WorkflowStepDefaults:cde-view-enrichment": "false"
   },
   "Host": {
     "LocalHttpPort": 7072

@@ -1,10 +1,9 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators;
+using EstateDataCollection.Application.Validation.Consistency;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -21,7 +20,7 @@ public sealed class CcdElementalV3ContractParsingTests
         // Arrange
         var yaml = CcdElementalV3ContractBuilder.DefaultOdcsYaml;
         var parser = new OdcsContractParser();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var analyser = new ContractConsistencyAnalyser();
         var expectedIds = Enumerable.Range(1, 57)
             .Select(i => $"CCD-ELEM-V3-{i:D3}")
@@ -37,7 +36,6 @@ public sealed class CcdElementalV3ContractParsingTests
         parsed.ValidationPolicy.Should().NotBeNull();
         parsed.ValidationPolicy!.FailOnMinimumSeverity.Should().Be(RuleSeverity.Error);
         parsed.ValidationPolicy.CrossSubmissionDraftPolicy.Should().Be(CrossSubmissionDraftPolicy.WarnOnDraftReferences);
-        parsed.ValidationPolicy.WorkflowPipelineKey.Should().BeNull();
         parsed.ExtractedRules.Should().HaveCount(57);
         parsed.ExtractedRules.Select(r => r.Id).Should().BeEquivalentTo(expectedIds);
 
@@ -97,7 +95,7 @@ public sealed class CcdElementalV3ContractParsingTests
         // Arrange
         var parsed = new OdcsContractParser().Parse(CcdElementalV3ContractBuilder.DefaultOdcsYaml).ShouldSucceed();
         var ambientFixtures = CcdElementalV3PayloadBuilder.BuildAmbientDictionary();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var payload = new CcdElementalV3PayloadBuilder()
             .Mutate(doc =>
             {
@@ -120,7 +118,7 @@ public sealed class CcdElementalV3ContractParsingTests
         // Arrange
         var parsed = new OdcsContractParser().Parse(CcdElementalV3ContractBuilder.DefaultOdcsYaml).ShouldSucceed();
         var ambientFixtures = CcdElementalV3PayloadBuilder.BuildAmbientDictionary();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var payload = new CcdElementalV3PayloadBuilder()
             .Mutate(doc =>
             {

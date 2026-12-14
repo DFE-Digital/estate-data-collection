@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Validation;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Enrichment;
 

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;

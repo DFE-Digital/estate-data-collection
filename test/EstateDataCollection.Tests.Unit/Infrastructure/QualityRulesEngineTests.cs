@@ -1,9 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators;
-using EstateDataCollection.Application.Validators.Logic;
-using EstateDataCollection.Infrastructure.Workflow;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Infrastructure.Workflow.Engines;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
@@ -100,7 +98,7 @@ public class QualityRulesEngineTests
     public async Task JsonLogicQualityEngine_Should_Preserve_Subsecond_Timestamp_Precision()
     {
         // Arrange
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var timestampRuleJson = new QualityRulesBuilder()
             .AddCustomRule(
                 "JL-SUBSECOND",
@@ -147,7 +145,7 @@ public class QualityRulesEngineTests
             Message = "Excessively nested rule",
             Implementation = deepNode
         };
-        var engine = new JsonLogicQualityEngine();
+        var engine = TestValidationFactory.CreateJsonLogicEngine();
 
         // Act
         var syntaxErrors = engine.ValidateSyntax(deepRule, "JL-DEEP");

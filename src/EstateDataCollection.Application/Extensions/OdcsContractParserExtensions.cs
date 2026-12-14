@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Inputs;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 

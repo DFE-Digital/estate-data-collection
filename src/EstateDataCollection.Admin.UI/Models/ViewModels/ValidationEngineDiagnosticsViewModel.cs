@@ -1,6 +1,6 @@
 using System.Globalization;
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;

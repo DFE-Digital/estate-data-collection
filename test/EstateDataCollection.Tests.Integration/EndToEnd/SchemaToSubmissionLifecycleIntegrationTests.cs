@@ -1,5 +1,5 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;

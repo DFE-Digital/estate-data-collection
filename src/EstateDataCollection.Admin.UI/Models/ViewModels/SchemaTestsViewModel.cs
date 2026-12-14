@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.UseCases.Schemas.RunSchemaTests;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;

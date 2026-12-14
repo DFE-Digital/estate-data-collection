@@ -24,8 +24,8 @@
             <div class="govuk-grid-row" style="align-items: end;">
                 <div class="govuk-grid-column-two-thirds">
                     <div class="govuk-form-group govuk-!-margin-bottom-0">
-                        <label class="govuk-label" for="pipelineKey">Filter pipelines and schema overrides by pipeline key</label>
-                        <select class="govuk-select" id="pipelineKey" name="pipelineKey" style="width: 100%;">
+                        <label class="govuk-label" for="pipelineName">Filter pipelines by name</label>
+                        <select class="govuk-select" id="pipelineName" name="pipelineName" style="width: 100%;">
                             <option value="">All pipelines</option>
                             @foreach (var opt in Model.PipelineOptions)
                             {
@@ -51,7 +51,7 @@
         <div class="dfe-stats-grid" aria-label="Workflow and engine metrics summary">
             <div class="dfe-stat-card">
                 <span class="dfe-stat-card__value">@Model.DistinctPipelineCount</span>
-                <span class="dfe-stat-card__label">Registered pipelines (@Model.PipelineDefinitionCount operation bindings)</span>
+                <span class="dfe-stat-card__label">Registered pipelines (@Model.PipelineTriggerCount trigger bindings)</span>
             </div>
             <div class="dfe-stat-card dfe-stat-card--accent">
                 <span class="dfe-stat-card__value">@Model.TotalStepCount</span>
@@ -106,74 +106,128 @@
         </div>
 
         <section id="workflow-pipelines-section" class="govuk-!-margin-bottom-7">
-            <h2 class="govuk-heading-l">Pipelines &amp; Ordered Steps</h2>
+            <h2 class="govuk-heading-l">Pipelines &amp; Ordered Steps (@Model.PipelineGroups.Count)</h2>
 
             @if (Model.HasPipelineGroups)
             {
                 @foreach (var group in Model.PipelineGroups)
                 {
-                    <div class="dfe-pane govuk-!-margin-bottom-5">
-                        <div class="govuk-grid-row govuk-!-margin-bottom-3">
-                            <div class="govuk-grid-column-one-half">
-                                <h3 class="govuk-heading-m govuk-!-margin-bottom-1">
-                                    Pipeline: <code class="dfe-code-badge">@group.PipelineKey</code>
-                                </h3>
-                                <p class="govuk-body-s govuk-!-margin-bottom-0">
-                                    @group.Steps.Count ordered step binding@(group.Steps.Count == 1 ? string.Empty : "s")
-                                </p>
-                            </div>
-                            <div class="govuk-grid-column-one-half" style="text-align: right;">
-                                <div class="dfe-actions-inline" style="justify-content: flex-end;">
-                                    @foreach (var op in group.Operations)
-                                    {
-                                        <strong class="govuk-tag govuk-tag--blue">@op</strong>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-
-                        <table class="govuk-table govuk-!-margin-bottom-0">
-                            <thead class="govuk-table__head">
-                                <tr class="govuk-table__row">
-                                    <th scope="col" class="govuk-table__header">#</th>
-                                    <th scope="col" class="govuk-table__header">Runtime Address</th>
-                                    <th scope="col" class="govuk-table__header">Step &amp; Process</th>
-                                    <th scope="col" class="govuk-table__header">Binding</th>
-                                    <th scope="col" class="govuk-table__header">Condition &amp; Dependencies</th>
-                                    <th scope="col" class="govuk-table__header">Default Status</th>
-                                </tr>
-                            </thead>
-                            <tbody class="govuk-table__body">
-                                @foreach (var step in group.Steps)
+                    <div class="govuk-summary-card govuk-!-margin-bottom-4" data-pipeline="@group.Name">
+                        <div class="govuk-summary-card__title-wrapper">
+                            <h3 class="govuk-summary-card__title">
+                                #@group.SequenceNumber &bull; @group.Name
+                                @if (group.HasOperationKind)
                                 {
-                                    <tr class="govuk-table__row">
-                                        <td class="govuk-table__cell">@step.Order</td>
-                                        <td class="govuk-table__cell">
-                                            <code class="dfe-code-badge">@step.RuntimeAddress</code>
-                                        </td>
-                                        <td class="govuk-table__cell">
-                                            <strong>@step.DisplayName</strong>
-                                            <div class="govuk-body-s govuk-!-margin-bottom-0">@step.ProcessName</div>
-                                        </td>
-                                        <td class="govuk-table__cell">
-                                            <strong class="@step.RequirementTagCssClass">@step.RequirementLabel</strong>
-                                        </td>
-                                        <td class="govuk-table__cell govuk-body-s">
-                                            <div>@step.ConditionLabel</div>
-                                            @if (step.DependsOnDisplay != "—")
-                                            {
-                                                <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">
-                                                    Depends on: @step.DependsOnDisplay
-                                                </div>
-                                            }
-                                        </td>
-                                        <td class="govuk-table__cell">
-                                            <strong class="@step.StatusTagCssClass">@step.StatusText</strong>
-                                        </td>
-                                    </tr>
+                                    <span> &mdash; @group.OperationKindDisplay</span>
                                 }
-                            </tbody>
-                        </table>
+                            </h3>
+                            <ul class="govuk-summary-card__actions">
+                                <li class="govuk-summary-card__action">
+                                    <strong class="@group.ModeTagCssClass">@group.ModeLabel</strong>
+                                </li>
+                                <li class="govuk-summary-card__action">
+                                    <strong class="@group.ErrorPolicyTagCssClass">@group.ErrorPolicyLabel</strong>
+                                </li>
+                                <li class="govuk-summary-card__action">@group.StepCountShortDisplay</li>
+                            </ul>
+                        </div>
+                        <div class="govuk-summary-card__content">
+                            <ul class="govuk-list govuk-list--bullet govuk-!-font-size-16 govuk-!-margin-bottom-3">
+                                <li>
+                                    Pipeline: <code class="dfe-code-badge">@group.Name</code>
+                                </li>
+                                <li>
+                                    Error Policy: <strong class="@group.ErrorPolicyTagCssClass">@group.ErrorPolicyLabel</strong>
+                                </li>
+                                @if (group.HasOperationKind)
+                                {
+                                    <li>
+                                        Operation Kind: <code class="dfe-code-badge">@group.OperationKindDisplay</code>
+                                    </li>
+                                }
+                                @if (group.HasTriggers)
+                                {
+                                    <li>
+                                        Triggers:
+                                        @foreach (var trigger in group.Triggers)
+                                        {
+                                            <code class="dfe-code-badge govuk-!-margin-right-1">@trigger</code>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+
+                            @if (group.HasSteps)
+                            {
+                                <h4 class="govuk-heading-s govuk-!-margin-bottom-2">Ordered Steps</h4>
+                                <table class="govuk-table govuk-!-margin-bottom-3">
+                                    <thead class="govuk-table__head">
+                                        <tr class="govuk-table__row">
+                                            <th scope="col" class="govuk-table__header">#</th>
+                                            <th scope="col" class="govuk-table__header">Runtime Address</th>
+                                            <th scope="col" class="govuk-table__header">Step &amp; Process</th>
+                                            <th scope="col" class="govuk-table__header">Binding</th>
+                                            <th scope="col" class="govuk-table__header">Condition &amp; Dependencies</th>
+                                            <th scope="col" class="govuk-table__header">Default Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="govuk-table__body">
+                                        @foreach (var step in group.Steps)
+                                        {
+                                            <tr class="govuk-table__row">
+                                                <td class="govuk-table__cell govuk-body-s">@step.Order</td>
+                                                <td class="govuk-table__cell govuk-body-s">
+                                                    <code class="dfe-code-badge">@step.RuntimeAddress</code>
+                                                </td>
+                                                <td class="govuk-table__cell govuk-body-s">
+                                                    <strong>@step.DisplayName</strong>
+                                                    <div class="govuk-!-margin-top-1">
+                                                        @if (step.HasProcessName)
+                                                        {
+                                                            <code class="dfe-code-badge">@step.ProcessName</code>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="govuk-hint">&mdash;</span>
+                                                        }
+                                                    </div>
+                                                </td>
+                                                <td class="govuk-table__cell">
+                                                    <strong class="@step.RequirementTagCssClass">@step.RequirementLabel</strong>
+                                                </td>
+                                                <td class="govuk-table__cell govuk-body-s">
+                                                    <div>@step.ConditionLabel</div>
+                                                    @if (step.HasDependencies)
+                                                    {
+                                                        <div class="govuk-hint govuk-!-font-size-16 govuk-!-margin-bottom-0">
+                                                            Depends on: @step.DependsOnDisplay
+                                                        </div>
+                                                    }
+                                                </td>
+                                                <td class="govuk-table__cell">
+                                                    <strong class="@step.StatusTagCssClass">@step.StatusText</strong>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                            else
+                            {
+                                <div class="govuk-inset-text govuk-!-margin-bottom-3">
+                                    No ordered steps are bound to this pipeline.
+                                </div>
+                            }
+
+                            <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details">
+                                <summary class="govuk-details__summary">
+                                    <span class="govuk-details__summary-text">View raw pipeline JSON</span>
+                                </summary>
+                                <div class="govuk-details__text">
+                                    <pre class="dfe-code-pre">@group.RawPipelineJson</pre>
+                                </div>
+                            </details>
+                        </div>
                     </div>
                 }
             }
@@ -290,7 +344,7 @@
                     <tr class="govuk-table__row">
                         <th scope="col" class="govuk-table__header">Schema &amp; Version</th>
                         <th scope="col" class="govuk-table__header">State</th>
-                        <th scope="col" class="govuk-table__header">Pipeline</th>
+                        <th scope="col" class="govuk-table__header">Contract Group</th>
                         <th scope="col" class="govuk-table__header">Step Overrides</th>
                     </tr>
                 </thead>
@@ -305,7 +359,7 @@
                                 <LifecycleTag Model="item.LifecycleTag" />
                             </td>
                             <td class="govuk-table__cell">
-                                <code class="dfe-code-badge">@item.PipelineKey</code>
+                                <code class="dfe-code-badge">@item.ContractGroup</code>
                             </td>
                             <td class="govuk-table__cell">
                                 @if (item.HasStepOverrideBadges)
@@ -319,7 +373,7 @@
                                 }
                                 else
                                 {
-                                    <span class="govuk-body-s">Pipeline override only</span>
+                                    <span class="govuk-body-s">None</span>
                                 }
                             </td>
                         </tr>
@@ -330,7 +384,7 @@
         else
         {
             <div class="govuk-inset-text">
-                No registered schemas currently declare a custom workflow pipeline or step override.
+                No registered schemas currently declare custom workflow step overrides.
             </div>
         }
     }

@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Models.Data;
+using EstateDataCollection.Application.Models.Cde;
 
 namespace EstateDataCollection.Application.Abstraction.Cde;
 

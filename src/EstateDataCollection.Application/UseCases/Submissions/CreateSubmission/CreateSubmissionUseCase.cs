@@ -1,13 +1,13 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.CreateSubmission;
@@ -16,26 +16,26 @@ public class CreateSubmissionUseCase(
     ISchemaRegistry registry,
     ISubmissionInfrastructure infrastructure,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    CreateSubmissionUseCaseInstrumentation? instrumentation = null
+    CreateSubmissionUseCaseInstrumentation instrumentation
 ) : IUseCase<CreateSubmissionResult, CreateSubmissionRequest>
 {
-    private readonly CreateSubmissionUseCaseInstrumentation _instrumentation =
-        instrumentation ?? new CreateSubmissionUseCaseInstrumentation(NullLogger<CreateSubmissionUseCase>.Instance);
-    private readonly ContractGroupOptions _contractGroupOptions =
-        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
-
     public async Task<Result<CreateSubmissionResult>> ExecuteAsync(CreateSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
-        _instrumentation.CreatingSubmissionSession(request.SchemaName, request.Version);
+        instrumentation.CreatingSubmissionSession(request.SchemaName, request.Version);
 
-        var schemaResult = await SubmissionExecutionScope.StepAsync(
+        var schemaResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SchemaResolution,
             async () =>
             {
+                var targetGroup = ContractGroupNames.Normalise(contractGroupOptions.Value.DefaultGroup);
                 if (!request.Version.HasValue)
                 {
-                    return await registry.ResolveActiveSchemaAsync(request.SchemaName, DateTimeOffset.UtcNow, cancellationToken);
+                    return await registry.ResolveActiveSchemaAsync(
+                        request.SchemaName,
+                        DateTimeOffset.UtcNow,
+                        targetGroup,
+                        cancellationToken);
                 }
 
                 var @explicit = await registry.GetExplicitSchemaAsync(request.SchemaName, request.Version.Value, cancellationToken);
@@ -44,13 +44,20 @@ public class CreateSubmissionUseCase(
                     return @explicit.Error;
                 }
 
-                if (@explicit.Value.Metadata.IsRetired)
+                var meta = @explicit.Value.Metadata;
+                if (!string.Equals(ContractGroupNames.Normalise(meta.Group), targetGroup, StringComparison.OrdinalIgnoreCase))
                 {
-                    _instrumentation.SchemaRetired(request.SchemaName, request.Version.Value);
+                    return Result<ResolvedSchema>.Failure(Error.NotFound(
+                        ErrorCodes.SchemaNotFound,
+                        new { request.SchemaName, Version = request.Version.Value }));
+                }
+
+                if (meta.IsRetired)
+                {
+                    instrumentation.SchemaRetired(request.SchemaName, request.Version.Value);
                     return Result<ResolvedSchema>.Failure(Error.Validation(ErrorCodes.SchemaRetired));
                 }
 
-                var meta = @explicit.Value.Metadata;
                 if (!meta.CanAcceptTrafficAt(DateTimeOffset.UtcNow))
                 {
                     return Result<ResolvedSchema>.Failure(Error.Validation(
@@ -69,16 +76,20 @@ public class CreateSubmissionUseCase(
                 var detail = string.Equals(schemaResult.Error.Code, ErrorCodes.SchemaNotActive.GetName(), StringComparison.Ordinal) && request.Version.HasValue
                     ? SubmissionMessages.SchemaVersionCannotAcceptTraffic(request.Version.Value)
                     : schemaResult.Error.Description ?? string.Empty;
-                _instrumentation.SchemaResolutionFailed(request.SchemaName, detail);
+                instrumentation.SchemaResolutionFailed(request.SchemaName, detail);
             }
 
             return schemaResult.Error;
         }
 
         var resolvedSchema = schemaResult.Value;
-        var groupProfile = _contractGroupOptions.ResolveProfile(resolvedSchema.Metadata.Group);
-        var pinningStrategy = groupProfile.UpdatePolicy?.InFlightPinning ?? InFlightPinningStrategy.ExactVersion;
-        var pinnedPattern = ComputePinPattern(resolvedSchema.Metadata.SemanticVersion, pinningStrategy);
+        var groupProfile = contractGroupOptions.Value.ResolveProfile(resolvedSchema.Metadata.Group);
+        var pinningStrategy = request.Version.HasValue
+            ? InFlightPinningStrategy.ExactVersion
+            : groupProfile.UpdatePolicy?.InFlightPinning ?? InFlightPinningStrategy.ExactVersion;
+        var pinnedPattern = request.Version.HasValue
+            ? null
+            : ComputePinPattern(resolvedSchema.Metadata.SemanticVersion, pinningStrategy);
 
         var submission = SubmissionSession.Create(
             resolvedSchema.Metadata.Name,
@@ -86,25 +97,25 @@ public class CreateSubmissionUseCase(
             resolvedSchema.Metadata.Group,
             resolvedSchema.Metadata.SemanticVersion,
             pinnedPattern);
-        SubmissionExecutionScope.Current?.SetSubmissionContext(submission);
+        ExecutionScope.Current?.SetSubmissionContext(submission);
 
-        var outcome = await SubmissionExecutionScope.StepAsync(
+        var outcome = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.CreateSession,
             () => infrastructure.CreateSessionAsync(submission, cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.CreatedSessionSummary(submission.SubmissionId)));
 
         if (outcome.IsFailure)
         {
-            _instrumentation.SubmissionSessionCreationFailed(request.SchemaName, outcome.Error.Description ?? string.Empty);
+            instrumentation.SubmissionSessionCreationFailed(request.SchemaName, outcome.Error.Description ?? string.Empty);
             return outcome.Error;
         }
 
-        SubmissionExecutionScope.Current?.SetAuditOutcome(
+        ExecutionScope.Current?.SetAuditOutcome(
             outcomeStatus: SubmissionAuditOutcomeStatus.Succeeded,
             httpStatus: 201,
             message: SubmissionMessages.DraftSessionCreatedAudit(submission.SchemaName, submission.SchemaVersion));
 
-        _instrumentation.SubmissionSessionCreated(
+        instrumentation.SubmissionSessionCreated(
             submission.SubmissionId,
             submission.SchemaName,
             submission.SchemaVersion);

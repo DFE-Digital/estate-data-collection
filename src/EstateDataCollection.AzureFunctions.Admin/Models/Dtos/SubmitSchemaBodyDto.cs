@@ -10,4 +10,6 @@ public record SubmitSchemaBodyDto(
     string? OdcsYaml = null,
     string? FileName = null,
     SchemaIdentifierConfig? IdentifierConfig = null,
-    SchemaValidationPolicy? ValidationPolicy = null);
+    SchemaValidationPolicy? ValidationPolicy = null,
+    string? Group = null,
+    string? SemanticVersion = null);

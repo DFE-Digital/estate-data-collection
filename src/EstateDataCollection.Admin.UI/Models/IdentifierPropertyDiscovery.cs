@@ -1,4 +1,5 @@
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Schemas;
 using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Admin.UI.Models;

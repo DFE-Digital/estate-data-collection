@@ -2,7 +2,7 @@ using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.GetWorkflowCatalog;
+using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Routing;
@@ -16,8 +16,8 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 public sealed class GetWorkflowsPage(
     IUseCase<GetWorkflowCatalogResult, GetWorkflowCatalogRequest> getWorkflowCatalogUseCase,
     RazorComponentRenderer renderer,
-    FunctionEndpointInstrumentation? instrumentation = null
-) : FunctionPageBase(renderer, instrumentation)
+    FunctionEndpointInstrumentation instrumentation
+) : FunctionPageBase(renderer, instrumentation ?? throw new ArgumentNullException(nameof(instrumentation)))
 {
     public const string EndpointName = "AdminUiWorkflowsPage";
 
@@ -27,14 +27,16 @@ public sealed class GetWorkflowsPage(
         HttpRequest http,
         CancellationToken cancellationToken)
     {
-        var pipelineKey = http.Query.TryGetValue("pipelineKey", out var rawKey) && !string.IsNullOrWhiteSpace(rawKey)
-            ? rawKey.ToString().Trim()
-            : null;
+        var pipelineName = http.Query.TryGetValue("pipelineName", out var rawName) && !string.IsNullOrWhiteSpace(rawName)
+            ? rawName.ToString().Trim()
+            : http.Query.TryGetValue("pipelineKey", out var rawKey) && !string.IsNullOrWhiteSpace(rawKey)
+                ? rawKey.ToString().Trim()
+                : null;
 
-        InstrumentInvoked(EndpointName, pipelineKey ?? "all");
+        InstrumentInvoked(EndpointName, pipelineName ?? "all");
 
         var result = await getWorkflowCatalogUseCase.ExecuteAsync(
-            new GetWorkflowCatalogRequest(pipelineKey),
+            new GetWorkflowCatalogRequest(pipelineName),
             cancellationToken);
 
         var meta = CreatePageMeta(http, AdminUiMessages.WorkflowsTitle, activeNav: "workflows");

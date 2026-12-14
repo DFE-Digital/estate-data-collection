@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.SignOffSchema;
+using EstateDataCollection.Application.UseCases.Schemas.SignOffSchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;

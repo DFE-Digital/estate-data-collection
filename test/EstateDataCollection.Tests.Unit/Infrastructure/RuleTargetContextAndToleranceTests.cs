@@ -1,9 +1,9 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Results;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -87,7 +87,7 @@ public sealed class RuleTargetContextAndToleranceTests
             }
         ];
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(nestedPayload, rules)).ShouldSucceed();
@@ -136,7 +136,7 @@ public sealed class RuleTargetContextAndToleranceTests
             }
         ];
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(spoofedPayload, rules)).ShouldSucceed();
@@ -178,7 +178,7 @@ public sealed class RuleTargetContextAndToleranceTests
             }
         ];
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(FloatArtifactPayload, passingRules)).ShouldSucceed();
@@ -211,7 +211,7 @@ public sealed class RuleTargetContextAndToleranceTests
             }
         ];
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(FloatArtifactPayload, failingRules)).ShouldSucceed();
@@ -245,7 +245,7 @@ public sealed class RuleTargetContextAndToleranceTests
             }
         ];
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(

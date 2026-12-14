@@ -10,8 +10,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
+using msOptions = Microsoft.Extensions.Options.Options;
 
 namespace EstateDataCollection.Tests.Unit.Public;
 

@@ -1,5 +1,5 @@
 using System.Globalization;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
@@ -119,8 +119,6 @@ public sealed record SchemaDetailViewModel(
     private SchemaValidationPolicy EffectivePolicy => Detail?.ValidationPolicy ?? SchemaValidationPolicy.Default;
 
     public string FailOnMinimumSeverityDisplay => EffectivePolicy.FailOnMinimumSeverity.ToString();
-
-    public string WorkflowPipelineKeyDisplay => EffectivePolicy.WorkflowPipelineKey ?? AdminUiMessages.DefaultLabel;
 
     public string CrossSubmissionDraftPolicyDisplay => EffectivePolicy.CrossSubmissionDraftPolicy.ToString();
 

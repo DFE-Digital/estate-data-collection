@@ -48,6 +48,18 @@ x-functions-key: {{adminFunctionKey}}
 < ../../cde-data-contracts/contracts/edc-school-site-jsonlogic.odcs.yaml
 
 
+### 1.4 Get Registered Workflow & Engine Catalog (All Pipelines, Step Defaults & Overrides)
+GET {{adminBaseUrl}}/workflows
+Accept: application/json
+x-functions-key: {{adminFunctionKey}}
+
+
+### 1.5 Get Workflow Catalog Filtered by Pipeline Name
+GET {{adminBaseUrl}}/workflows?pipelineKey=submission-finalise
+Accept: application/json
+x-functions-key: {{adminFunctionKey}}
+
+
 ### =========================================================================
 ### 2. ADMIN SCHEMA SUBMISSION, SCHEDULING & CATALOGUE MANAGEMENT
 ### =========================================================================
@@ -156,4 +168,31 @@ x-functions-key: {{adminFunctionKey}}
 
 {
   "lifecycleAction": "Retire"
+}
+
+
+### 2.10 Activate Schema Version Without Effective Date / Over Active Version (Expect 409 Confirmation Prompt)
+# Under the 'submission' group's WarnAndPrompt policies (ADR 0029), omitting effectiveFromUtc or
+# activating while another version is Active returns 409 Conflict (Schema.ActivationRequiresConfirmation)
+# with structured warnings, activeVersions, and allowedResolutions.
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "lifecycleAction": "Activate"
+}
+
+
+### 2.11 Confirm Activation with Conflict Resolution & Missing Effective Date Acknowledgement
+# Supported conflictResolution values:
+#   RetirePreviousImmediately | DeprecatePrevious | RunInParallel | ScheduleInstead
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "lifecycleAction": "Activate",
+  "conflictResolution": "RetirePreviousImmediately",
+  "confirmMissingEffectiveDate": true
 }

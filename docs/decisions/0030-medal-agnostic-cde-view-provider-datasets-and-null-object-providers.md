@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-sub-status: "planning"
+status: "accepted"
+sub-status: "implemented"
 date: 2026-12-10
 decision-makers: ["Chris Kelly"]
 ---
@@ -41,11 +41,11 @@ Chosen option: **"Option 1: Medal-Agnostic `ICdeViewProvider` Returning Disposab
      - `Mapping` (optional column-to-field mapping; defaults to 1:1 passthrough for static dataset tables)
      - `CacheSeconds` and `OnUnavailable` (`Skip`, `Warn`, `Fail`)
    - `ICdeViewProvider.QueryViewAsync(...)` returns `Task<Result<CdeViewResponse>>`, where `CdeViewResponse : IAsyncDisposable` carries:
-     - `CdeViewResponseStatus` (`Found`, `Empty`, `Unconfigured`, `Unavailable`) — surfaced via `Node<TEnum>` at API boundaries per ADR 0024.
+     - `CdeViewResponseStatus` (`Found`, `Empty`, `Unconfigured`, `Unavailable`) — will be surfaced via `Node<TEnum>` when exposed at API boundaries per ADR 0024.
      - `ICdeDataset? Dataset` exposing `IReadOnlyList<CdeViewColumn> Columns`, lazy `IAsyncEnumerable<IReadOnlyDictionary<string, object?>> ReadRowsAsync(...)`, and optional `OpenRawStreamAsync(...)` for streaming endpoints.
 2. **Interchangeable Provider Implementations:**
    - **`NullCdeViewProvider`** *(default DI registration when no CDE backend is configured)*: Returns `CdeViewResponse.Unconfigured()`. `CdeViewEnrichmentWorkflowStep` handles `Unconfigured` according to `OnUnavailable` (`Skip` by default, `Warn`, or `Fail`), while `ambientFixtures.cde` continues to function in offline verify/regression tests.
-   - **`BlobStaticCdeViewProvider`** *(Phase 2 experimentation)*: Streams static dataset tables from Blob Storage by `ViewAddress`, applies `Filters` and `Mapping`, and returns the same `ICdeDataset` abstraction.
+   - **`BlobStaticCdeViewProvider`**: Resolves static dataset tables (`.csv`, `.ndjson`, `.jsonl`, `.json`) from Blob Storage (or an optional `CdeView:LocalPath` directory) by `ViewAddress`, caches resolved static view path/blob locations in `IMemoryCache` for `CacheSeconds ?? CdeViewOptions.DefaultCacheSeconds` (bypassed when `<= 0`, evicting stale entries if a cached file disappears; rows themselves are streamed on demand rather than cached with a configured `SizeLimit`), applies `Filters` and `Mapping`, and returns the same `ICdeDataset` abstraction.
    - **`DatabricksCdeViewProvider`** *(future)*: Drops into DI behind `ICdeViewProvider` once CDE finalises its Databricks connector—requiring zero changes to workflow steps, runners, or contracts.
 3. **Consistent Pure Null Objects Across Optional Providers:**
    - Introduce `NullIdentifierIndexRepository : IIdentifierIndexRepository` and `NullReferenceDataProvider : IReferenceDataProvider` returning empty collections / no-op `Result.Success()`, eliminating nullable `IIdentifierIndexRepository? = null` and `IReferenceDataProvider? = null` constructor parameters across `WorkflowRunner`, steps, and persistence services without introducing `IsAvailable` properties.

@@ -12,6 +12,7 @@ using EstateDataCollection.Common.Web;
 using EstateDataCollection.Common.Web.Middleware;
 using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using EstateDataCollection.Domain;
 using EstateDataCollection.Infrastructure;
 using EstateDataCollection.Tests.Common.Auth;

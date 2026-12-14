@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Results;
 
 namespace EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;

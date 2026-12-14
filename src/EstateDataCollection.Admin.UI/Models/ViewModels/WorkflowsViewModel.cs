@@ -1,8 +1,15 @@
-using EstateDataCollection.Application.UseCases.Schema.GetWorkflowCatalog;
-using EstateDataCollection.Application.Validators.Workflow;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
+using EstateDataCollection.Application.Workflow.Catalog;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 
@@ -11,6 +18,12 @@ public sealed record WorkflowsViewModel(
     GetWorkflowCatalogResult? Catalog,
     Error? PageError = null)
 {
+    private static readonly JsonSerializerOptions PipelinePrettyOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
     public ErrorSummaryViewModel? ErrorSummary => ErrorSummaryViewModel.From(PageError);
 
     public bool HasCatalog => Catalog is not null;
@@ -18,11 +31,11 @@ public sealed record WorkflowsViewModel(
     public int DistinctPipelineCount => Catalog is null
         ? 0
         : Catalog.Pipelines
-            .Select(p => p.PipelineKey)
+            .Select(p => p.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
 
-    public int PipelineDefinitionCount => Catalog?.Pipelines.Count ?? 0;
+    public int PipelineTriggerCount => Catalog?.Pipelines.Sum(p => p.Triggers.Count) ?? 0;
 
     public int TotalStepCount => Catalog?.Steps.Count ?? 0;
 
@@ -50,19 +63,19 @@ public sealed record WorkflowsViewModel(
         ? string.Join(", ", enabled)
         : "None";
 
-    public string FilteredPipelineKey => Catalog?.FilteredPipelineKey ?? string.Empty;
+    public string FilteredPipelineName => Catalog?.FilteredPipelineName ?? string.Empty;
 
-    public bool HasPipelineFilter => !string.IsNullOrWhiteSpace(FilteredPipelineKey);
+    public bool HasPipelineFilter => !string.IsNullOrWhiteSpace(FilteredPipelineName);
 
     public IReadOnlyList<SelectSchemaFilterOptionViewModel> PipelineOptions
     {
         get
         {
-            return _pipelineOptions ??= (Catalog?.AvailablePipelineKeys ?? [])
-                .Select(key => new SelectSchemaFilterOptionViewModel(
-                    Value: key,
-                    Label: key,
-                    IsSelected: string.Equals(key, FilteredPipelineKey, StringComparison.OrdinalIgnoreCase)))
+            return _pipelineOptions ??= (Catalog?.AvailablePipelineNames ?? [])
+                .Select(name => new SelectSchemaFilterOptionViewModel(
+                    Value: name,
+                    Label: name,
+                    IsSelected: string.Equals(name, FilteredPipelineName, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
         }
     }
@@ -146,6 +159,8 @@ public sealed record WorkflowsViewModel(
             WorkflowStepActivationStatus.EnabledByInstanceConfig => ("Enabled (instance)", "govuk-tag govuk-tag--turquoise"),
             WorkflowStepActivationStatus.DisabledByDefault => ("Opt-in (default off)", "govuk-tag govuk-tag--grey"),
             WorkflowStepActivationStatus.DisabledByInstanceConfig => ("Disabled (instance)", "govuk-tag govuk-tag--orange"),
+            WorkflowStepActivationStatus.EnabledByContractGroup => ("Enabled (group)", "govuk-tag govuk-tag--blue"),
+            WorkflowStepActivationStatus.DisabledByContractGroup => ("Disabled (group)", "govuk-tag govuk-tag--purple"),
             WorkflowStepActivationStatus.Unregistered => ("Unregistered", "govuk-tag govuk-tag--red"),
             _ => (status.ToString(), "govuk-tag govuk-tag--grey")
         };
@@ -163,14 +178,14 @@ public sealed record WorkflowsViewModel(
         };
     }
 
-    public static string FormatCategoryLabel(string category)
+    public static string FormatCategoryLabel(WorkflowEngineCategory category)
     {
         return category switch
         {
-            "WorkflowStep" => "Workflow step",
-            "QualityRuleEngine" => "Quality rule engine",
-            "ContractAnalyser" => "Contract analyser",
-            _ => string.IsNullOrWhiteSpace(category) ? "Engine" : category
+            WorkflowEngineCategory.WorkflowStep => "Workflow step",
+            WorkflowEngineCategory.QualityRuleEngine => "Quality rule engine",
+            WorkflowEngineCategory.ContractAnalyser => "Contract analyser",
+            _ => category.ToString()
         };
     }
 
@@ -182,48 +197,84 @@ public sealed record WorkflowsViewModel(
             return [];
         }
 
-        var groups = new List<WorkflowPipelineGroupViewModel>();
-        var grouped = pipelines
-            .GroupBy(p => new
-            {
-                Key = p.PipelineKey.ToLowerInvariant(),
-                Signature = BuildStepSignature(p.Steps)
-            });
-
-        foreach (var group in grouped)
+        var groups = new List<WorkflowPipelineGroupViewModel>(pipelines.Count);
+        for (var i = 0; i < pipelines.Count; i++)
         {
-            var representative = group.First();
-            var operations = group
-                .Select(p => string.IsNullOrWhiteSpace(p.OperationKind.Name)
-                    ? p.OperationKind.Key.ToString()
-                    : p.OperationKind.Name)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+            var pipeline = pipelines[i];
+            var modeLabel = string.IsNullOrWhiteSpace(pipeline.Mode.Name)
+                ? pipeline.Mode.Key.ToString()
+                : pipeline.Mode.Name;
+            var modeTagCss = pipeline.Mode.Key == WorkflowExecutionMode.Direct
+                ? "govuk-tag govuk-tag--turquoise"
+                : "govuk-tag govuk-tag--purple";
+
+            var errorPolicyKey = pipeline.ErrorPolicy?.Key ?? WorkflowErrorPolicy.Hard;
+            var errorPolicyLabel = pipeline.ErrorPolicy is { } policyNode && !string.IsNullOrWhiteSpace(policyNode.Name)
+                ? policyNode.Name
+                : errorPolicyKey.ToString();
+            var errorPolicyTagCss = errorPolicyKey == WorkflowErrorPolicy.Soft
+                ? "govuk-tag govuk-tag--blue"
+                : "govuk-tag govuk-tag--orange";
+
+            var operationKindDisplay = pipeline.OperationKind is { } op
+                ? string.IsNullOrWhiteSpace(op.Name) ? op.Key.ToString() : op.Name
+                : string.Empty;
+
+            var triggers = pipeline.Triggers
+                .Select(t =>
+                {
+                    var kind = string.IsNullOrWhiteSpace(t.Kind.Name)
+                        ? t.Kind.Key.ToString()
+                        : t.Kind.Name;
+                    return $"{kind}: {t.Name}";
+                })
                 .ToList();
 
-            var steps = representative.Steps
+            var steps = pipeline.Steps
                 .Select(WorkflowPipelineStepRowViewModel.From)
                 .ToList();
 
             groups.Add(new WorkflowPipelineGroupViewModel(
-                PipelineKey: representative.PipelineKey,
-                Operations: operations,
-                Steps: steps));
+                SequenceNumber: i + 1,
+                Name: pipeline.Name,
+                ModeLabel: modeLabel,
+                ModeTagCssClass: modeTagCss,
+                ErrorPolicyLabel: errorPolicyLabel,
+                ErrorPolicyTagCssClass: errorPolicyTagCss,
+                OperationKindDisplay: operationKindDisplay,
+                Triggers: triggers,
+                Steps: steps,
+                RawPipelineJson: JsonSerializer.Serialize(pipeline, PipelinePrettyOptions)));
         }
 
         return groups;
     }
-
-    private static string BuildStepSignature(IReadOnlyList<WorkflowPipelineStepInfo> steps)
-    {
-        return string.Join("|", steps.Select(s =>
-            $"{s.Order}:{s.StepId}:{s.BindingEnabled}:{s.Required}:{s.RunCondition.Key}:{string.Join(",", s.DependsOnSteps)}"));
-    }
 }
 
 public sealed record WorkflowPipelineGroupViewModel(
-    string PipelineKey,
-    IReadOnlyList<string> Operations,
-    IReadOnlyList<WorkflowPipelineStepRowViewModel> Steps);
+    int SequenceNumber,
+    string Name,
+    string ModeLabel,
+    string ModeTagCssClass,
+    string ErrorPolicyLabel,
+    string ErrorPolicyTagCssClass,
+    string OperationKindDisplay,
+    IReadOnlyList<string> Triggers,
+    IReadOnlyList<WorkflowPipelineStepRowViewModel> Steps,
+    string RawPipelineJson)
+{
+    public bool HasOperationKind => !string.IsNullOrWhiteSpace(OperationKindDisplay);
+
+    public bool HasTriggers => Triggers.Count > 0;
+
+    public bool HasSteps => Steps.Count > 0;
+
+    public string StepCountShortDisplay =>
+        $"{Steps.Count} step{(Steps.Count == 1 ? string.Empty : "s")}";
+
+    public string StepCountDisplay =>
+        $"{Steps.Count} ordered step binding{(Steps.Count == 1 ? string.Empty : "s")}";
+}
 
 public sealed record WorkflowPipelineStepRowViewModel(
     int Order,
@@ -240,6 +291,10 @@ public sealed record WorkflowPipelineStepRowViewModel(
     string StatusText,
     string StatusTagCssClass)
 {
+    public bool HasDependencies => DependsOnDisplay != "—";
+
+    public bool HasProcessName => !string.IsNullOrWhiteSpace(ProcessName) && ProcessName != "—";
+
     public static WorkflowPipelineStepRowViewModel From(WorkflowPipelineStepInfo info)
     {
         var (statusText, statusCss) = WorkflowsViewModel.MapActivationStatus(info.Status.Key);
@@ -324,7 +379,7 @@ public sealed record WorkflowEngineStatusRowViewModel(
             EngineId: item.Descriptor.EngineId,
             DisplayName: item.Descriptor.DisplayName,
             KindLabel: ValidationEngineDiagnosticsViewModel.FormatKindLabel(item.Descriptor.Kind),
-            CategoryLabel: WorkflowsViewModel.FormatCategoryLabel(item.Category),
+            CategoryLabel: WorkflowsViewModel.FormatCategoryLabel(item.Category.Key),
             StepAddressDisplay: string.IsNullOrWhiteSpace(item.StepAddress) ? "—" : item.StepAddress,
             IsDefaultEngine: item.IsDefaultEngine,
             StatusText: statusText,
@@ -339,7 +394,7 @@ public sealed record SchemaWorkflowOverrideRowViewModel(
     string SchemaDisplayName,
     string SchemaDetailUrl,
     LifecycleTagViewModel LifecycleTag,
-    string PipelineKey,
+    string ContractGroup,
     IReadOnlyList<WorkflowStepOverrideBadgeViewModel> StepOverrideBadges)
 {
     public bool HasStepOverrideBadges => StepOverrideBadges.Count > 0;
@@ -357,7 +412,7 @@ public sealed record SchemaWorkflowOverrideRowViewModel(
             SchemaDisplayName: $"{summary.SchemaName} v{summary.Version}",
             SchemaDetailUrl: AppRoutes.AdminUi.SchemaDetail(summary.SchemaName, summary.Version),
             LifecycleTag: LifecycleTagViewModel.From(summary.LifecycleState),
-            PipelineKey: summary.PipelineKey,
+            ContractGroup: summary.ContractGroup,
             StepOverrideBadges: badges);
     }
 }

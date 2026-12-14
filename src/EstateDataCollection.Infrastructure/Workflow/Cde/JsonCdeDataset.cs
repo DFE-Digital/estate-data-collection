@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Cde;
-using EstateDataCollection.Application.Models.Data;
+using EstateDataCollection.Application.Models.Cde;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Cde;
 
@@ -28,9 +28,7 @@ internal sealed class JsonCdeDataset : ICdeDataset
         _isNdjson = isNdjson;
         _filters = filters;
         _columnMapping = columnMapping;
-        Columns = columnMapping is { Count: > 0 }
-            ? columnMapping.Values.Select(v => new CdeViewColumn(v.Trim())).ToArray()
-            : [];
+        Columns = CdeRowTransformHelper.BuildColumns(sourceHeaders: null, columnMapping);
     }
 
     public IReadOnlyList<CdeViewColumn> Columns { get; private set; }
@@ -44,7 +42,7 @@ internal sealed class JsonCdeDataset : ICdeDataset
 
         if (_isNdjson)
         {
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: false);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -114,7 +112,7 @@ internal sealed class JsonCdeDataset : ICdeDataset
             return;
         }
 
-        Columns = rawRow.Keys.Select(k => new CdeViewColumn(k)).ToArray();
+        Columns = CdeRowTransformHelper.BuildColumns(rawRow.Keys.ToArray(), _columnMapping);
     }
 
     private static IReadOnlyDictionary<string, object?> ToDictionary(JsonObject obj)

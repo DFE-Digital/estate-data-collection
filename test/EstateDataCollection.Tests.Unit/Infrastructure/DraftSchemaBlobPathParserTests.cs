@@ -48,6 +48,56 @@ public sealed class DraftSchemaBlobPathParserTests
     }
 
     [Theory]
+    [InlineData("school-survey/1.0.0.odcs.yaml", "submission", "school-survey", null, "1.0.0", "school-survey/1.0.0")]
+    [InlineData("qa-results/2.1.3.schema.json", "submission", "qa-results", null, "2.1.3", "qa-results/2.1.3")]
+    [InlineData("school-survey/v1.2.0.rules.json", "submission", "school-survey", null, "1.2.0", "school-survey/v1.2.0")]
+    public void TryParseDraftBlobPathConvention_TwoSegment_SemVerPaths_Should_Not_Treat_SemVer_As_SchemaName(
+        string normalizedPath,
+        string expectedGroup,
+        string expectedSchemaName,
+        int? expectedVersion,
+        string? expectedSemVer,
+        string expectedBasePrefix)
+    {
+        DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(
+            normalizedPath,
+            out var group,
+            out var schemaName,
+            out var version,
+            out var pathSemVer,
+            out var basePrefix);
+
+        group.Should().Be(expectedGroup);
+        schemaName.Should().Be(expectedSchemaName);
+        version.Should().Be(expectedVersion);
+        pathSemVer.Should().Be(expectedSemVer);
+        basePrefix.Should().Be(expectedBasePrefix);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("../school-survey/v1.json")]
+    [InlineData("qa-ingest/../v1.json")]
+    [InlineData("qa-ingest/./v1.json")]
+    [InlineData(@"qa-ingest\school-qa.odcs.yaml")]
+    [InlineData("a/b/c/d.json")]
+    public void TryParseDraftBlobPathConvention_Invalid_Paths_Should_Be_Rejected(string normalizedPath)
+    {
+        var parsed = DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(
+            normalizedPath,
+            out _,
+            out var schemaName,
+            out var version,
+            out _,
+            out _);
+
+        parsed.Should().BeFalse();
+        schemaName.Should().BeNull();
+        version.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("qa-ingest/school-qa.odcs.yaml", "qa-ingest", "school-qa", null, null, "qa-ingest/school-qa")]
     [InlineData("qa-ingest/v2/school-qa.odcs.yaml", "qa-ingest", "school-qa", 2, null, "qa-ingest/v2/school-qa")]
     [InlineData("qa-ingest/school-qa/v2.odcs.yaml", "qa-ingest", "school-qa", 2, null, "qa-ingest/school-qa/v2")]
@@ -83,6 +133,6 @@ public sealed class DraftSchemaBlobPathParserTests
     {
         ContractGroupNames.Normalise(null).Should().Be(ContractGroupNames.Submission);
         ContractGroupNames.Normalise("   ").Should().Be(ContractGroupNames.Submission);
-        ContractGroupNames.Normalise("  QA-Ingest ").Should().Be(ContractGroupNames.QaIngest);
+        ContractGroupNames.Normalise("  Custom-Group ").Should().Be("custom-group");
     }
 }

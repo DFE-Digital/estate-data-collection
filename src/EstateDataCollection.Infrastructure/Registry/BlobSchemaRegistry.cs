@@ -2,16 +2,15 @@ using System.Text;
 using System.Text.Json;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.Validators.Logic;
-using EstateDataCollection.Application.Validators.Schema;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Validation.Schemas;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using Json.Schema;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Registry;
@@ -20,8 +19,8 @@ public sealed partial class BlobSchemaRegistry(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSchemaRegistryOptions> options,
     IMemoryCache cache,
-    BlobSchemaRegistryInstrumentation? instrumentation = null,
-    IOdcsContractParser? odcsParser = null) : ISchemaRegistry
+    BlobSchemaRegistryInstrumentation instrumentation,
+    IOdcsContractParser odcsParser) : ISchemaRegistry
 {
     private static readonly JsonSchema EmptyCompiledSchema = JsonSchemaCompiler.Compile("{}");
 
@@ -31,14 +30,24 @@ public sealed partial class BlobSchemaRegistry(
     };
 
     private readonly BlobSchemaRegistryInstrumentation _instrumentation =
-        instrumentation ?? new BlobSchemaRegistryInstrumentation(NullLogger<BlobSchemaRegistry>.Instance);
+        instrumentation ?? throw new ArgumentNullException(nameof(instrumentation));
 
-    private readonly IOdcsContractParser _odcsParser =
-        odcsParser ?? new OdcsContractParser();
-
-    public async Task<Result<ResolvedSchema>> ResolveActiveSchemaAsync(string schemaName, DateTimeOffset timestamp,
+    public Task<Result<ResolvedSchema>> ResolveActiveSchemaAsync(string schemaName, DateTimeOffset timestamp,
         CancellationToken cancellationToken = default)
     {
+        return ResolveActiveSchemaAsync(schemaName, timestamp, groupFilter: null, cancellationToken);
+    }
+
+    public async Task<Result<ResolvedSchema>> ResolveActiveSchemaAsync(
+        string schemaName,
+        DateTimeOffset timestamp,
+        string? groupFilter,
+        CancellationToken cancellationToken = default)
+    {
+        var normalisedGroupFilter = string.IsNullOrWhiteSpace(groupFilter)
+            ? null
+            : ContractGroupNames.Normalise(groupFilter);
+
         var listResult = await ListSchemasAsync(schemaName, cancellationToken);
         if (listResult.IsFailure)
         {
@@ -47,7 +56,21 @@ public sealed partial class BlobSchemaRegistry(
 
         if (listResult.Value.Count > 0)
         {
-            var activeCandidate = listResult.Value
+            var candidates = normalisedGroupFilter is null
+                ? listResult.Value
+                : listResult.Value
+                    .Where(m => string.Equals(
+                        ContractGroupNames.Normalise(m.Group),
+                        normalisedGroupFilter,
+                        StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+            if (candidates.Count == 0)
+            {
+                return Error.NotFound(ErrorCodes.SchemaNotFound, new { SchemaName = schemaName, Version = "any" });
+            }
+
+            var activeCandidate = candidates
                 .Where(m => m.IsActiveAt(timestamp))
                 .OrderByDescending(m => m.Version)
                 .FirstOrDefault();
@@ -57,15 +80,27 @@ public sealed partial class BlobSchemaRegistry(
                 return await GetExplicitSchemaAsync(schemaName, activeCandidate.Version, cancellationToken);
             }
 
-            // If schemas exist for this schemaName, but none is active at the given timestamp, return SchemaNotActive
-            return Error.Validation(ErrorCodes.SchemaNotActive, new { schemaName, Version = listResult.Value.Max(m => m.Version) });
+            // If schemas exist for this schemaName (in the target group), but none is active at the given timestamp, return SchemaNotActive
+            return Error.Validation(ErrorCodes.SchemaNotActive, new { schemaName, Version = candidates.Max(m => m.Version) });
         }
 
         // Fallback to explicit v1 lookup (which returns SchemaNotFound if v1 does not exist)
         var fallback = await GetExplicitSchemaAsync(schemaName, 1, cancellationToken);
-        if (fallback.IsSuccess && !fallback.Value.Metadata.IsActiveAt(timestamp))
+        if (fallback.IsSuccess)
         {
-            return Error.Validation(ErrorCodes.SchemaNotActive, new { schemaName, Version = 1 });
+            if (normalisedGroupFilter is not null &&
+                !string.Equals(
+                    ContractGroupNames.Normalise(fallback.Value.Metadata.Group),
+                    normalisedGroupFilter,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return Error.NotFound(ErrorCodes.SchemaNotFound, new { schemaName, Version = 1 });
+            }
+
+            if (!fallback.Value.Metadata.IsActiveAt(timestamp))
+            {
+                return Error.Validation(ErrorCodes.SchemaNotActive, new { schemaName, Version = 1 });
+            }
         }
 
         return fallback;
@@ -167,7 +202,7 @@ public sealed partial class BlobSchemaRegistry(
             updatedMetaUploaded = true;
 
             cache.Remove(options.Value.CacheKey.FormatWith(namespacing));
-            _instrumentation.SchemaSavedToBlob(metadata.Name, metadata.Version);
+            instrumentation.SchemaSavedToBlob(metadata.Name, metadata.Version);
 
             return Result.Success();
         }
@@ -185,11 +220,11 @@ public sealed partial class BlobSchemaRegistry(
                 }
                 catch (Exception rollbackEx)
                 {
-                    _instrumentation.SchemaSaveToBlobRollbackFailed(metadata.Name, metadata.Version, rollbackEx.Message);
+                    instrumentation.SchemaSaveToBlobRollbackFailed(metadata.Name, metadata.Version, rollbackEx.Message);
                 }
             }
 
-            _instrumentation.SchemaSaveToBlobFailed(metadata.Name, metadata.Version, ex.Message);
+            instrumentation.SchemaSaveToBlobFailed(metadata.Name, metadata.Version, ex.Message);
             return Error.Failure(ErrorCodes.SchemaPersistFailed, new { ex.Message });
         }
     }
@@ -201,11 +236,11 @@ public sealed partial class BlobSchemaRegistry(
 
         if (cache.TryGetValue(key, out ResolvedSchema? cached) && cached is not null)
         {
-            _instrumentation.SchemaCacheHit(schemaName, version);
-            return cached;
+            instrumentation.SchemaCacheHit(schemaName, version);
+            return cached with { Metadata = cached.Metadata.Clone() };
         }
 
-        _instrumentation.SchemaCacheMiss(schemaName, version);
+        instrumentation.SchemaCacheMiss(schemaName, version);
 
         var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
 
@@ -217,7 +252,7 @@ public sealed partial class BlobSchemaRegistry(
 
         if (!schemaExists && !metaExists)
         {
-            _instrumentation.SchemaBlobNotFound(schemaName, version);
+            instrumentation.SchemaBlobNotFound(schemaName, version);
             return Error.NotFound(ErrorCodes.SchemaNotFound, new { schemaName, version });
         }
 
@@ -269,9 +304,9 @@ public sealed partial class BlobSchemaRegistry(
 
         var resolved = new ResolvedSchema(metadata, compiledSchema, rules, rawRulesJson, validFixtures, invalidFixtures, errorReport);
         cache.Set(key, resolved, TimeSpan.FromMinutes(15));
-        _instrumentation.SchemaLoadedFromBlob(schemaName, version);
+        instrumentation.SchemaLoadedFromBlob(schemaName, version);
 
-        return resolved;
+        return resolved with { Metadata = metadata.Clone() };
     }
 
     public async Task<Result<bool>> ExistsAsync(string schemaName, int version, CancellationToken cancellationToken = default)
@@ -362,7 +397,7 @@ public sealed partial class BlobSchemaRegistry(
             }
 
             cache.Remove(options.Value.CacheKey.FormatWith(namespacing));
-            _instrumentation.SchemaSavedToBlob(metadata.Name, metadata.Version);
+            instrumentation.SchemaSavedToBlob(metadata.Name, metadata.Version);
 
             return Result.Success();
         }
@@ -377,10 +412,10 @@ public sealed partial class BlobSchemaRegistry(
             }
             catch (Exception rollbackException)
             {
-                _instrumentation.SchemaSaveToBlobRollbackFailed(metadata.Name, metadata.Version, rollbackException.Message);
+                instrumentation.SchemaSaveToBlobRollbackFailed(metadata.Name, metadata.Version, rollbackException.Message);
             }
 
-            _instrumentation.SchemaSaveToBlobFailed(metadata.Name, metadata.Version, ex.Message);
+            instrumentation.SchemaSaveToBlobFailed(metadata.Name, metadata.Version, ex.Message);
             return Error.Failure(ErrorCodes.SchemaPersistFailed, new { ex.Message });
         }
     }
@@ -424,7 +459,7 @@ public sealed partial class BlobSchemaRegistry(
         }
 
         cache.Remove(options.Value.CacheKey.FormatWith(namespacing));
-        _instrumentation.SchemaVersionDeleted(metadata.Name, metadata.Version);
+        instrumentation.SchemaVersionDeleted(metadata.Name, metadata.Version);
         return metadata;
     }
 

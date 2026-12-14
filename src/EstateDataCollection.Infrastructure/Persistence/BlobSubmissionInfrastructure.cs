@@ -5,15 +5,14 @@ using System.Text.Json;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence;
@@ -22,18 +21,12 @@ public class BlobSubmissionInfrastructure(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
     IIdentifierIndexRepository identifierIndexRepository,
-    BlobSubmissionInfrastructureInstrumentation? instrumentation = null,
-    IOptions<ValidationOptions>? validationOptions = null
+    BlobSubmissionInfrastructureInstrumentation instrumentation,
+    IOptions<ValidationOptions> validationOptions
 ) : ISubmissionInfrastructure
 {
-    private readonly BlobSubmissionInfrastructureInstrumentation _instrumentation =
-        instrumentation ?? new BlobSubmissionInfrastructureInstrumentation(NullLogger<BlobSubmissionInfrastructure>.Instance);
-
-    private readonly IIdentifierIndexRepository _identifierIndexRepository =
-        identifierIndexRepository ?? throw new ArgumentNullException(nameof(identifierIndexRepository));
-
     private readonly string _defaultIdentifierType =
-        validationOptions?.Value?.DefaultIdentifierType is { Length: > 0 } dt
+        validationOptions.Value.DefaultIdentifierType is { Length: > 0 } dt
             ? dt
             : SchemaIdentifierConfig.NoneType;
 
@@ -46,12 +39,12 @@ public class BlobSubmissionInfrastructure(
         try
         {
             await UploadSessionBlobAsync(blobClient, session, cancellationToken);
-            _instrumentation.SessionCreated(session.SubmissionId, session.SchemaName, session.SchemaVersion);
+            instrumentation.SessionCreated(session.SubmissionId, session.SchemaName, session.EffectiveSchemaVersion);
             return session.SubmissionId;
         }
         catch (Exception ex)
         {
-            _instrumentation.StorageOperationFailed(nameof(CreateSessionAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(CreateSessionAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageUploadFailed, new { ex.Message });
         }
     }
@@ -65,7 +58,7 @@ public class BlobSubmissionInfrastructure(
 
             if (!(await client.ExistsAsync(cancellationToken)))
             {
-                _instrumentation.SessionNotFound(submissionId);
+                instrumentation.SessionNotFound(submissionId);
                 return Error.NotFound(ErrorCodes.SubmissionNotFound, new { submissionId });
             }
 
@@ -77,12 +70,12 @@ public class BlobSubmissionInfrastructure(
                 return Error.Failure(ErrorCodes.StorageSerialisationError, new { Message = DomainMessages.SessionMetadataDeserialisationFailed });
             }
 
-            _instrumentation.SessionRetrieved(submissionId);
+            instrumentation.SessionRetrieved(submissionId);
             return session;
         }
         catch (Exception ex)
         {
-            _instrumentation.StorageOperationFailed(nameof(GetSessionAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(GetSessionAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }
@@ -153,7 +146,7 @@ public class BlobSubmissionInfrastructure(
 
             draftUpload = await UploadDraftPayloadBlobAsync(payloadBlob, submissionId, snapshotJson, cancellationToken);
 
-            _instrumentation.DraftPayloadSaved(submissionId);
+            instrumentation.DraftPayloadSaved(submissionId);
             return Result.Success();
         }
         catch (Exception ex)
@@ -168,7 +161,7 @@ public class BlobSubmissionInfrastructure(
                 await RollbackDraftPayloadAsync(payloadBlob, submissionId, hadExistingDraft, previousDraftJson);
             }
 
-            _instrumentation.StorageOperationFailed(nameof(SaveDraftPayloadAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(SaveDraftPayloadAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageUploadFailed, new { ex.Message });
         }
     }
@@ -182,7 +175,7 @@ public class BlobSubmissionInfrastructure(
 
             if (!(await client.ExistsAsync(cancellationToken)))
             {
-                _instrumentation.DraftPayloadNotFound(submissionId);
+                instrumentation.DraftPayloadNotFound(submissionId);
                 return Error.Failure(ErrorCodes.SubmissionNotFound, new { submissionId });
             }
 
@@ -192,18 +185,18 @@ public class BlobSubmissionInfrastructure(
                 var merged = DraftPayloadMerger.Merge(chunks);
                 if (merged.IsSuccess)
                 {
-                    _instrumentation.DraftPayloadRetrieved(submissionId);
+                    instrumentation.DraftPayloadRetrieved(submissionId);
                     return merged.Value;
                 }
             }
 
             var response = await client.DownloadContentAsync(cancellationToken);
-            _instrumentation.DraftPayloadRetrieved(submissionId);
+            instrumentation.DraftPayloadRetrieved(submissionId);
             return response.Value.Content.ToString();
         }
         catch (Exception ex)
         {
-            _instrumentation.StorageOperationFailed(nameof(GetDraftPayloadAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(GetDraftPayloadAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }
@@ -247,7 +240,7 @@ public class BlobSubmissionInfrastructure(
         }
         catch (Exception ex)
         {
-            _instrumentation.StorageOperationFailed(nameof(GetDraftItemsAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(GetDraftItemsAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }
@@ -333,7 +326,7 @@ public class BlobSubmissionInfrastructure(
         {
             if (!(await draftBlob.ExistsAsync(cancellationToken)))
             {
-                _instrumentation.DraftPayloadNotFound(submissionId);
+                instrumentation.DraftPayloadNotFound(submissionId);
                 return Error.Failure(ErrorCodes.PayloadEmpty, new { submissionId });
             }
 
@@ -411,7 +404,12 @@ public class BlobSubmissionInfrastructure(
                 // Keep a pre-finalised snapshot so if any subsequent step fails, session.json is restored to Draft
                 originalSessionSnapshot = JsonSerializer.Deserialize<SubmissionSession>(JsonSerializer.Serialize(session));
 
-                session.RecordResolvedSchemaVersion(schemaVersion, resolvedSemanticVersion ?? session.ResolvedSemanticVersion);
+                var effectiveSemVer = resolvedSemanticVersion is not null
+                    ? resolvedSemanticVersion
+                    : schemaVersion == session.ResolvedSchemaVersion
+                        ? session.ResolvedSemanticVersion
+                        : null;
+                session.RecordResolvedSchemaVersion(schemaVersion, effectiveSemVer);
                 session.Finalise(bundlePrefix);
                 if (!string.IsNullOrWhiteSpace(identifierValue))
                 {
@@ -454,14 +452,20 @@ public class BlobSubmissionInfrastructure(
                     PayloadPath: targetBlobName,
                     ProcessedBundlePrefix: bundlePrefix);
 
-                await _identifierIndexRepository.UpsertEntryAsync(
+                var upsertResult = await identifierIndexRepository.UpsertEntryAsync(
                     effectiveType,
                     identifierValue.Trim(),
                     indexEntry,
                     cancellationToken);
+                if (upsertResult is { IsFailure: true })
+                {
+                    instrumentation.StorageOperationFailed(
+                        nameof(IIdentifierIndexRepository.UpsertEntryAsync),
+                        upsertResult.Error.Description ?? upsertResult.Error.Code);
+                }
             }
 
-            _instrumentation.PayloadPromotedToProcessed(
+            instrumentation.PayloadPromotedToProcessed(
                 submissionId,
                 identifierType ?? "none",
                 identifierValue ?? "unassigned",
@@ -486,7 +490,7 @@ public class BlobSubmissionInfrastructure(
                 await Task.WhenAll(rollbackTasks);
             }
 
-            _instrumentation.StorageOperationFailed(nameof(PromoteToProcessedAsync), ex.Message);
+            instrumentation.StorageOperationFailed(nameof(PromoteToProcessedAsync), ex.Message);
             return Error.Failure(ErrorCodes.StoragePromotionFailed, new { ex.Message });
         }
     }
@@ -606,7 +610,7 @@ public class BlobSubmissionInfrastructure(
             {
                 ["submission_id"] = session.SubmissionId.ToString(),
                 ["schema_name"] = session.SchemaName,
-                ["schema_version"] = session.SchemaVersion.ToString(),
+                ["schema_version"] = session.EffectiveSchemaVersion.ToString(),
                 ["created_at_utc"] = session.CreatedAtUtc.ToString("O")
             }
         };

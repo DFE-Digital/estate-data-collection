@@ -1,8 +1,8 @@
 using AwesomeAssertions;
 using EstateDataCollection.Admin.UI.Models;
 using EstateDataCollection.Admin.UI.Models.ViewModels;
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;

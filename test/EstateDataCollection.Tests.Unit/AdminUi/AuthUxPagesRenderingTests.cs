@@ -11,8 +11,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
+using msOptions = Microsoft.Extensions.Options.Options;
 
 namespace EstateDataCollection.Tests.Unit.AdminUi;
 

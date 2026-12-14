@@ -1,9 +1,8 @@
 using System.Net;
 using System.Text;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
 using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
@@ -175,36 +174,56 @@ public sealed class ContractGroupAndScheduleGovernanceIntegrationTests(AzuriteFi
     }
 
     [Fact]
-    public async Task GroupNamespaced_Draft_Ingestion_Should_Enforce_QaResults_AutoActivation_And_Submission_SemVer_Governance()
+    public async Task GroupNamespaced_Draft_Ingestion_Should_Enforce_Configured_InternalGroup_AutoActivation_And_Submission_SemVer_Governance()
     {
         // Arrange
-        var qaSchemaName = IntegrationEndpointHarness.UniqueName("qa_out");
+        const string rapidGroup = "internal-rapid";
+        using var configuredHarness = new IntegrationEndpointHarness(
+            fixture,
+            configurationOverrides: new Dictionary<string, string?>
+            {
+                [$"ContractGroups:Groups:{rapidGroup}:StepDefaults:identifier-extraction"] = "false",
+                [$"ContractGroups:Groups:{rapidGroup}:StepDefaults:cross-submission-enrichment"] = "false",
+                [$"ContractGroups:Groups:{rapidGroup}:StepDefaults:cde-view-enrichment"] = "false",
+                [$"ContractGroups:Groups:{rapidGroup}:AnalyserProfile:IdentifierAlignment"] = nameof(AnalyserCheckSeverity.Off),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:AutoIncrementPatchWhenSameOrLower"] = "true",
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:InitialVersion"] = nameof(SchemaIngestionAction.AutoActivate),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:Patch"] = nameof(SchemaIngestionAction.AutoActivate),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:Minor"] = nameof(SchemaIngestionAction.AutoActivate),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:Major"] = nameof(SchemaIngestionAction.StageAsValidated),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:SameOrLower"] = nameof(SchemaIngestionAction.AutoActivate),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:MissingEffectiveDate"] = nameof(MissingEffectiveDatePolicy.DefaultToImmediateUtcNow),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:ExistingActiveVersion"] = nameof(ActiveVersionConflictPolicy.AutoRetirePrevious),
+                [$"ContractGroups:Groups:{rapidGroup}:UpdatePolicy:InFlightPinning"] = nameof(InFlightPinningStrategy.FloatLatestActive)
+            });
+
+        var qaSchemaName = IntegrationEndpointHarness.UniqueName("rapid_out");
         var subSchemaName = IntegrationEndpointHarness.UniqueName("sub_form");
-        var draftContainer = _harness.BlobClient.GetBlobContainerClient(_harness.DraftSchemasContainerName);
+        var draftContainer = configuredHarness.BlobClient.GetBlobContainerClient(configuredHarness.DraftSchemasContainerName);
         await draftContainer.CreateIfNotExistsAsync();
 
-        var ingestEvent = _harness.Get<IngestDraftSchemaEvent>();
-        var detailEndpoint = _harness.Get<GetAdminSchemaVersionDetailEndpoint>();
+        var ingestEvent = configuredHarness.Get<IngestDraftSchemaEvent>();
+        var detailEndpoint = configuredHarness.Get<GetAdminSchemaVersionDetailEndpoint>();
 
-        // 1. qa-results v1.0.0 without URN -> auto-activates as v1
+        // 1. Configured internal-rapid v1.0.0 without URN -> auto-activates as v1
         var qaYamlV1 = BuildQaResultsOdcsYaml(qaSchemaName, "1.0.0");
-        var qaPath = $"qa-results/{qaSchemaName}.odcs.yaml";
+        var qaPath = $"{rapidGroup}/{qaSchemaName}.odcs.yaml";
         await draftContainer.GetBlobClient(qaPath).UploadAsync(BinaryData.FromString(qaYamlV1), overwrite: true);
         using var qaStreamV1 = new MemoryStream(Encoding.UTF8.GetBytes(qaYamlV1));
 
         var qaIngestV1 = (await ingestEvent.HandleAsync(qaStreamV1, qaPath, CancellationToken.None)).ShouldSucceed();
         qaIngestV1.Status.Key.Should().Be(DraftIngestionStatus.AutoActivated);
         qaIngestV1.Version.Should().Be(1);
-        qaIngestV1.Group.Should().Be(ContractGroupNames.QaResults);
+        qaIngestV1.Group.Should().Be(rapidGroup);
         qaIngestV1.SemanticVersion.Should().Be("1.0.0");
 
         var qaV1Detail = (await detailEndpoint.HandleAsync(HttpRequestBuilder.Empty(), qaSchemaName, 1, CancellationToken.None))
             .ShouldBeApiSuccess<SchemaVersionDetail>(StatusCodes.Status200OK);
         qaV1Detail.State.Key.Should().Be(SchemaLifecycleState.Active);
-        qaV1Detail.Group.Should().Be(ContractGroupNames.QaResults);
+        qaV1Detail.Group.Should().Be(rapidGroup);
         qaV1Detail.SemanticVersion.Should().Be("1.0.0");
 
-        // 2. qa-results v1.0.1 -> auto-activates as v2 and retires v1 (AutoRetirePrevious)
+        // 2. Configured internal-rapid v1.0.1 -> auto-activates as v2 and retires v1 (AutoRetirePrevious)
         var qaYamlV2 = BuildQaResultsOdcsYaml(qaSchemaName, "1.0.1");
         await draftContainer.GetBlobClient(qaPath).UploadAsync(BinaryData.FromString(qaYamlV2), overwrite: true);
         using var qaStreamV2 = new MemoryStream(Encoding.UTF8.GetBytes(qaYamlV2));

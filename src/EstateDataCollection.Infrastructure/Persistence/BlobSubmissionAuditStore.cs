@@ -4,11 +4,10 @@ using System.Text.Json.Serialization;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence;
@@ -16,7 +15,7 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public sealed class BlobSubmissionAuditStore(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionAuditStoreInstrumentation? instrumentation = null
+    BlobSubmissionAuditStoreInstrumentation instrumentation
 ) : ISubmissionAuditStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -26,9 +25,6 @@ public sealed class BlobSubmissionAuditStore(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true
     };
-
-    private readonly BlobSubmissionAuditStoreInstrumentation _instrumentation =
-        instrumentation ?? new BlobSubmissionAuditStoreInstrumentation(NullLogger<BlobSubmissionAuditStore>.Instance);
 
     public async Task<Result<string>> AppendAsync(SubmissionAuditEntry entry, CancellationToken cancellationToken = default)
     {
@@ -83,7 +79,7 @@ public sealed class BlobSubmissionAuditStore(
                 metadata,
                 cancellationToken);
 
-            _instrumentation.AuditEntryAppended(
+            instrumentation.AuditEntryAppended(
                 entry.SubmissionId,
                 entry.EventId,
                 entry.Action,
@@ -94,7 +90,7 @@ public sealed class BlobSubmissionAuditStore(
         }
         catch (Exception ex)
         {
-            _instrumentation.AuditAppendFailed(entry.SubmissionId, entry.EventId, ex.Message);
+            instrumentation.AuditAppendFailed(entry.SubmissionId, entry.EventId, ex.Message);
             return Error.Failure(ErrorCodes.StorageUploadFailed, new { ex.Message });
         }
     }
@@ -139,7 +135,7 @@ public sealed class BlobSubmissionAuditStore(
         }
         catch (Exception ex)
         {
-            _instrumentation.AuditListFailed(submissionId, ex.Message);
+            instrumentation.AuditListFailed(submissionId, ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }

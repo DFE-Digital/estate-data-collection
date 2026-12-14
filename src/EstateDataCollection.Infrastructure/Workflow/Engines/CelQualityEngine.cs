@@ -8,10 +8,10 @@ using Celly.Interpreter;
 using Celly.Providers;
 using Celly.Stdlib;
 using Celly.Values;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models;
+using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -30,9 +30,11 @@ public sealed class CelQualityEngine : IQualityRuleEngine
     private readonly CelEnv _env;
     private readonly ConcurrentDictionary<string, CelProgram> _compiledCache = new(StringComparer.Ordinal);
 
-    public CelQualityEngine(IOptions<ValidationOptions>? options = null)
+    public CelQualityEngine(IOptions<ValidationOptions> options)
     {
-        _options = options?.Value ?? new ValidationOptions();
+        ArgumentNullException.ThrowIfNull(options);
+
+        _options = options.Value;
         _env = CelEnv.Create(new CelEnvSettings
         {
             EnableOptionalSyntax = true,

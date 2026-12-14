@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.UseCases.Schemas.RunSchemaTests;
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
 

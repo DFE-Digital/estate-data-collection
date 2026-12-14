@@ -1,7 +1,8 @@
-using EstateDataCollection.Application.Validators.Schema;
-using EstateDataCollection.Infrastructure.Workflow;
-using EstateDataCollection.Tests.Common.Fixtures;
 using AwesomeAssertions;
+using EstateDataCollection.Application.Validation.Schemas;
+using EstateDataCollection.Infrastructure.Workflow.Engines;
+using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using Xunit;
 
@@ -9,7 +10,7 @@ namespace EstateDataCollection.Tests.Unit.Infrastructure;
 
 public class JsonSchemaNetValidatorTests
 {
-    private readonly JsonSchemaNetValidator _sut = new();
+    private readonly JsonSchemaNetValidator _sut = TestValidationFactory.CreateJsonSchemaValidator();
 
     [Fact]
     public async Task When_Payload_Conforms_To_Schema_It_Should_Return_Valid_Result()

@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -86,7 +86,7 @@ public sealed class PatchScheduleSchemaEndpoint(
             {
                 return Error.Validation(
                     ErrorCodes.SchemaInvalidSchedule,
-                    $"Unsupported conflict resolution '{body.ConflictResolution}'.");
+                    SchemaValidationMessages.UnsupportedConflictResolution(body.ConflictResolution));
             }
 
             conflictResolution = parsedResolution;

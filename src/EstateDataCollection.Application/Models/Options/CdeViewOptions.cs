@@ -15,6 +15,7 @@ public sealed class CdeViewOptions : IOption<CdeViewOptions>
     /// Selects which <c>ICdeViewProvider</c> implementation is active in this host.
     /// Defaults to <see cref="CdeViewProviderKind.Null"/> for graceful failover when no CDE backend is configured.
     /// </summary>
+    [EnumDataType(typeof(CdeViewProviderKind))]
     public CdeViewProviderKind Provider { get; init; } = CdeViewProviderKind.Null;
 
     /// <summary>

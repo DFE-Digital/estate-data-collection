@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validation.Rules;
 
 namespace EstateDataCollection.Tests.Common.Builders;
 

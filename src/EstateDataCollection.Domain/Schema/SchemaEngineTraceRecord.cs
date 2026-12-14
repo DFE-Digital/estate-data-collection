@@ -15,4 +15,5 @@ public sealed record SchemaEngineTraceRecord(
     int ItemsEvaluated,
     int ViolationCount,
     long DurationMs,
-    string? Summary = null);
+    string? Summary = null,
+    string? RuntimeAddress = null);

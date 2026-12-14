@@ -1,9 +1,9 @@
 using System.Text;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.UseCases.Schema.DeleteSchemaVersion;
-using EstateDataCollection.Application.UseCases.Schema.GetSchemas;
-using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.UseCases.Schemas.DeleteSchemaVersion;
+using EstateDataCollection.Application.UseCases.Schemas.GetSchemas;
+using EstateDataCollection.Application.UseCases.Schemas.SubmitSchema;
 using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;

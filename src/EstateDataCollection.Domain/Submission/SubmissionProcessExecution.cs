@@ -10,4 +10,5 @@ public sealed record SubmissionProcessExecution
     public string? Summary { get; init; }
     public string? ErrorCode { get; init; }
     public IReadOnlyList<SubmissionAuditValidationIssue>? Errors { get; init; }
+    public string? RuntimeAddress { get; init; } = null;
 }

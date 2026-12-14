@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
+using EstateDataCollection.Application.UseCases.Schemas.SubmitSchema;
 using EstateDataCollection.AzureFunctions.Admin.Helpers;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Messages;
@@ -56,6 +56,9 @@ public sealed class PostSubmitSchemaEndpoint(
             return Error.Failure(ErrorCodes.PayloadEmpty);
         }
 
+        var groupHint = TryGetQueryOrHeader(http, ["group"], ["X-Contract-Group", "X-Schema-Group"]);
+        var semVerHint = TryGetQueryOrHeader(http, ["semanticVersion"], ["X-Semantic-Version"]);
+
         if (AdminRequestHelpers.IsYamlRequest(http, rawBody))
         {
             return new SubmitSchemaRequest(
@@ -64,7 +67,9 @@ public sealed class PostSubmitSchemaEndpoint(
                 SchemaJson: string.Empty,
                 OdcsYaml: rawBody,
                 FileName: AdminRequestHelpers.GetFileNameHint(http),
-                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http));
+                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http),
+                Group: groupHint,
+                SemanticVersion: semVerHint);
         }
 
         var dtoResult = DeserialiseJson<SubmitSchemaBodyDto>(rawBody, ErrorMessages.InvalidSubmitSchemaRequestBody);
@@ -89,6 +94,29 @@ public sealed class PostSubmitSchemaEndpoint(
             OdcsYaml: body.OdcsYaml,
             FileName: body.FileName ?? AdminRequestHelpers.GetFileNameHint(http),
             IdentifierConfig: body.IdentifierConfig ?? AdminRequestHelpers.GetIdentifierConfigHint(http),
-            ValidationPolicy: body.ValidationPolicy);
+            ValidationPolicy: body.ValidationPolicy,
+            Group: !string.IsNullOrWhiteSpace(body.Group) ? body.Group : groupHint,
+            SemanticVersion: !string.IsNullOrWhiteSpace(body.SemanticVersion) ? body.SemanticVersion : semVerHint);
+    }
+
+    private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)
+    {
+        foreach (var qk in queryKeys)
+        {
+            if (http.Query.TryGetValue(qk, out var qv) && !string.IsNullOrWhiteSpace(qv))
+            {
+                return qv.ToString().Trim();
+            }
+        }
+
+        foreach (var hk in headerKeys)
+        {
+            if (http.Headers.TryGetValue(hk, out var hv) && !string.IsNullOrWhiteSpace(hv))
+            {
+                return hv.ToString().Trim();
+            }
+        }
+
+        return null;
     }
 }

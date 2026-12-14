@@ -8,6 +8,8 @@ namespace EstateDataCollection.Infrastructure.Workflow.Cde;
 /// </summary>
 internal static class CsvLineParser
 {
+    internal const int MaxRecordLength = 1_048_576;
+
     public static async Task<IReadOnlyList<string>?> ReadRecordAsync(
         TextReader reader,
         CancellationToken cancellationToken = default)
@@ -32,6 +34,12 @@ internal static class CsvLineParser
         var current = new StringBuilder();
         var inQuotes = false;
         var line = firstLine;
+        var recordLength = firstLine.Length;
+
+        if (recordLength > MaxRecordLength)
+        {
+            throw new IOException("CSV record exceeds maximum allowed length (possible unclosed quote).");
+        }
 
         while (true)
         {
@@ -88,6 +96,12 @@ internal static class CsvLineParser
             {
                 fields.Add(current.ToString());
                 return fields;
+            }
+
+            recordLength += 1 + nextLine.Length;
+            if (recordLength > MaxRecordLength)
+            {
+                throw new IOException("CSV record exceeds maximum allowed length (possible unclosed quote).");
             }
 
             current.Append('\n');

@@ -2,8 +2,14 @@ namespace EstateDataCollection.Common.Messages;
 
 public static class WorkflowMessages
 {
+    public static string WorkflowPipelineNotRegistered(string pipelineName) =>
+        $"Workflow pipeline '{pipelineName}' is not registered.";
     public static string WorkflowPipelineNotRegistered(string pipelineKey, object operationKind) =>
         $"Workflow pipeline '{pipelineKey}' is not registered for operation '{operationKind}'.";
+    public static string WorkflowTriggerNotRegistered(object triggerKind, string triggerName) =>
+        $"No direct workflow pipeline is registered for {triggerKind} trigger '{triggerName}'.";
+    public static string WorkflowPipelineNotDirectMode(string pipelineName, object mode) =>
+        $"Workflow pipeline '{pipelineName}' uses execution mode '{mode}' and cannot be executed via RunDirectAsync.";
     public static string RequiredWorkflowStepNotRegistered(string stepId) =>
         $"Required workflow step '{stepId}' is not registered.";
     public const string SkippedStructuralSchemaFailed = "Skipped because structural JSON Schema validation failed";
@@ -67,6 +73,8 @@ public static class WorkflowMessages
         "Queries configured Common Data Environment (CDE) tabular views or verify fixtures and projects filtered datasets into ambient.cde.";
     public const string CdeViewNoViewsConfigured = "No CDE view queries configured and no ambient.cde fixtures supplied";
     public const string CdeViewProviderUnconfigured = "CDE view provider is not configured in this host";
+    public static string UnsupportedCdeViewProvider(object? provider) =>
+        $"Unsupported CdeView:Provider value '{provider}'. Expected one of: Null or BlobStatic.";
     public const string CdeViewAddressEmpty = "CDE view address was empty.";
     public static string CdeViewNotFoundInStaticStore(string viewAddress, string containerName) =>
         $"Static CDE view '{viewAddress}' was not found in container '{containerName}'.";

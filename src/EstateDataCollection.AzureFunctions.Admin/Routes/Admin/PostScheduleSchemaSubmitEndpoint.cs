@@ -3,10 +3,10 @@ using EstateDataCollection.Admin.UI.Models;
 using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.GetSchemaDetail;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.GetSchemaDetail;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
 using EstateDataCollection.AzureFunctions.Admin.Helpers;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Messages;
@@ -81,7 +81,7 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
             {
                 validationErrors.Add(new ValidationError(
                     "conflictResolution",
-                    $"Unsupported conflict resolution '{conflictResolutionRaw}'."));
+                    SchemaValidationMessages.UnsupportedConflictResolution(conflictResolutionRaw)));
             }
         }
 

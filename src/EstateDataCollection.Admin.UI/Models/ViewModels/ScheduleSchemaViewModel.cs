@@ -1,5 +1,4 @@
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
@@ -25,7 +24,9 @@ public sealed record ScheduleSchemaViewModel(
     ActiveVersionConflictResolution? SelectedConflictResolution = null,
     bool ConfirmMissingEffectiveDate = false)
 {
-    public ErrorSummaryViewModel? ErrorSummary => ErrorSummaryViewModel.From(PageError);
+    public ErrorSummaryViewModel? ErrorSummary => HasActivationConfirmation
+        ? null
+        : ErrorSummaryViewModel.From(PageError);
 
     public SchemaActivationConfirmationPrompt? ActivationConfirmation =>
         PageError?.Details as SchemaActivationConfirmationPrompt;
@@ -42,6 +43,16 @@ public sealed record ScheduleSchemaViewModel(
 
     public bool ShowConflictResolutionOptions =>
         ActivationConfirmation is { HasActiveVersionConflict: true, AllowedResolutions.Count: > 0 };
+
+    public bool ShowConfirmationInputs => ShowConflictResolutionOptions || ShowMissingEffectiveDateConfirm;
+
+    public bool PreserveMissingEffectiveDateConfirmHidden =>
+        HasActivationConfirmation && !ShowMissingEffectiveDateConfirm && ConfirmMissingEffectiveDate;
+
+    public bool PreserveConflictResolutionHidden =>
+        HasActivationConfirmation && !ShowConflictResolutionOptions && SelectedConflictResolution.HasValue;
+
+    public string? SelectedConflictResolutionValue => SelectedConflictResolution?.ToString();
 
     public bool HasActiveConflictVersions =>
         ActivationConfirmation is { ActiveVersions.Count: > 0 };

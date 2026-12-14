@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-sub-status: "planning"
+status: "accepted"
+sub-status: "implemented"
 date: 2026-12-10
 decision-makers: ["Chris Kelly"]
 ---
@@ -45,12 +45,14 @@ Chosen option: **"Option 1: `WorkflowStepBase` + `IWorkflowRunnerFactory` + Type
      - `virtual StepRunDecision CanRun(WorkflowContext context, WorkflowStepExecutionContext stepContext)` running standard activation, operation-filter, prerequisite-dependency, and `WorkflowStepCondition` checks (overridable or short-circuitable to `false`).
      - `virtual void RecordSkipped(WorkflowContext context, WorkflowStepExecutionContext stepContext, string reason)` providing standardised audit and engine-trace skip recording.
    - Runners invoke `step.CanRun(...)` before calling `step.ExecuteAsync(...)`, avoiding `ExecuteCoreAsync` wrapper naming and enabling specialised runners (e.g. dry-run explain-plan runners, QA runners, or query runners).
-2. **`IWorkflowRunnerFactory` and Composable `IWorkflowContextItem`:**
-   - Introduce `IWorkflowRunnerFactory` in Phase 1 to resolve the runner for a given pipeline/group/operation and build a `WorkflowContext` pre-populated with flow-specific `IWorkflowContextItem` instances (`PayloadContextItem`, `SubmissionFlowContextItem`, `IdentifierContextItem`, `CdeViewResultsContextItem`, future `QaFlowContextItem`).
+2. **Declarative Per-File `IBuiltInPipeline`, `IPipelineRegistry`, `IPipelineDispatcher` & Composable `IWorkflowContextItem`:**
+   - Each built-in pipeline lives in its own `.cs` file implementing `IBuiltInPipeline` (`SubmissionDraftPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`), declaring its `Name`, `Mode` (`Direct` / `Queued`), `Triggers` (`Endpoint`, `Event`, `Manual`), and inline `Steps` (removing shared static default step arrays from `WorkflowDefinition`).
+   - Scrutor discovers all `IBuiltInPipeline` classes via DI (ADR 0011), and `BuiltInWorkflowDefinitionProvider` constructs immutable `WorkflowDefinition` instances once at startup for `IPipelineRegistry` (future `.yml` workflow providers plug into `IWorkflowDefinitionProvider`).
+   - Endpoints and events own which pipeline(s) execute via `IPipelineDispatcher` (`RunDirectAsync`, `RunDirectForTriggerAsync`, `DispatchEventAsync`, `EnqueueAsync` backed by `IPipelineQueue` / `NullPipelineQueue`) rather than allowing schema metadata to hijack pipeline selection.
    - `WorkflowContext` provides strongly-typed `SetItem<T>`, `TryGetItem<T>`, `GetItem<T>`, and `GetRequiredItem<T>` methods so steps depend only on the context items they consume.
 3. **Structured Runtime Execution Addresses (`WorkflowStepAddress`):**
    - Runners stamp a `WorkflowStepAddress` onto `WorkflowStepExecutionContext`, `ValidationEngineTrace`, audit records, and OpenTelemetry tags.
-   - Initial format: `<pipelineName>.<stepName>` (e.g. `submission.json-schema`, `qa-ingest.quality-rules`), with optional `Version` and `Runtime` fields prepared for `<pipelineName>.<stepName>@<version><runtime>` and future GH Actions-style `workflow.yml` (`name`, `on`, `steps`, `id`/`uses`, `needs`, `if`/`enabled`, `with`).
+   - Initial format: `<pipelineName>.<stepName>` (built-in runtime addresses: `submission-draft.<step>`, `submission-finalise.<step>`, and `schema-verify.<step>`), with optional `Version` and `Runtime` fields prepared for `<pipelineName>.<stepName>@<version><runtime>` and future GH Actions-style `workflow.yml` (`name`, `on`, `mode`, `steps`, `id`/`uses`, `needs`, `if`/`enabled`, `with`).
 4. **Layered Step Activation Precedence (Clean Cutover):**
    - Effective step enablement resolves from lowest to highest precedence:
      1. Step code default (`WorkflowStepBase.DefaultEnabled`)
@@ -60,7 +62,7 @@ Chosen option: **"Option 1: `WorkflowStepBase` + `IWorkflowRunnerFactory` + Type
      5. Runtime `step.CanRun(...)` gate
    - `identifier-index` writes in `UpdateSubmissionUseCase` and `BlobSubmissionInfrastructure` are gated on `cross-submission-enrichment` being effectively enabled.
    - Existing unit/integration tests and contract builders (e.g. `CcdElementalV3ContractBuilder`) perform a clean cutover without legacy implicit-enrichment fallback shims.
-   - Extraction of `EstateAmbientReferenceEnricher` into an opt-in `PayloadEntityEnrichmentWorkflowStep` (default `false`) is deferred to Phase 2.
+   - `PayloadEntityEnrichmentWorkflowStep` is implemented as an opt-in workflow step (default `false`), replacing the always-on `EstateAmbientReferenceEnricher` so payload-wide estate entity IDs (`valid_site_ids`, `valid_block_ids`, `valid_evidence_ids`) are extracted only when enabled.
 
 ### Consequences
 
@@ -75,7 +77,7 @@ Chosen option: **"Option 1: `WorkflowStepBase` + `IWorkflowRunnerFactory` + Type
 Compliance will be confirmed via:
 - Unit tests covering `WorkflowStepBase.CanRun` precedence (step default → instance default → group default → schema override → runtime veto), `IWorkflowRunnerFactory`, typed `IWorkflowContextItem` accessors, and `WorkflowStepAddress` formatting.
 - Integration tests verifying zero `identifier-index` writes or reads when `cross-submission-enrichment` is off, and full end-to-end execution when opted in.
-- Updated `GET /api/schemas/engines` diagnostics exposing canonical step addresses and default activation states.
+- Workflow and engine introspection via `GET /api/workflows` and the Admin Portal `/manage/workflows` view alongside `GET /api/schemas/engines`, exposing registered pipelines, canonical step addresses, default activation states, and per-schema overrides.
 
 ## Pros and Cons of the Options
 

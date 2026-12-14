@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using EstateDataCollection.Common.Messages;
 
@@ -468,6 +469,89 @@ public class SchemaMetadata
         }
 
         State = SchemaLifecycleState.Retired;
+    }
+
+    /// <summary>
+    /// Creates an isolated deep copy of this metadata instance so callers mutating lifecycle state
+    /// or configuration cannot poison shared in-memory cache entries or rollback snapshots.
+    /// </summary>
+    public SchemaMetadata Clone()
+    {
+        return new SchemaMetadata
+        {
+            Name = Name,
+            Version = Version,
+            Group = Group,
+            SemanticVersion = SemanticVersion,
+            RawJsonSchema = RawJsonSchema,
+            Sha256Hash = Sha256Hash,
+            State = State,
+            EffectiveFromUtc = EffectiveFromUtc,
+            EffectiveToUtc = EffectiveToUtc,
+            IdentifierConfig = IdentifierConfig is null ? null : IdentifierConfig with { },
+            ValidationPolicy = CloneValidationPolicy(ValidationPolicy),
+            LastTestRunAtUtc = LastTestRunAtUtc,
+            LastTestRunAppVersion = LastTestRunAppVersion,
+            LastTestRunPassed = LastTestRunPassed,
+            LastTestRunErrors = LastTestRunErrors?.ToArray(),
+            LastTestRunInvalidFixtures = LastTestRunInvalidFixtures is null
+                ? null
+                : LastTestRunInvalidFixtures
+                    .Select(f => f with
+                    {
+                        TriggeredErrors = f.TriggeredErrors.ToArray(),
+                        ExpectedErrors = f.ExpectedErrors?.ToArray(),
+                        UnmatchedExpectedErrors = f.UnmatchedExpectedErrors?.ToArray()
+                    })
+                    .ToArray(),
+            LastTestRunWarnings = LastTestRunWarnings?.ToArray(),
+            LastTestRunEngineTraces = LastTestRunEngineTraces?.ToArray(),
+            SignedOffBy = SignedOffBy,
+            SignedOffAtUtc = SignedOffAtUtc,
+            DeletedAtUtc = DeletedAtUtc,
+            HasErrorReport = HasErrorReport,
+            ErrorSummary = ErrorSummary,
+            CreatedAtUtc = CreatedAtUtc
+        };
+    }
+
+    private static SchemaValidationPolicy? CloneValidationPolicy(SchemaValidationPolicy? policy)
+    {
+        if (policy is null)
+        {
+            return null;
+        }
+
+        var clonedSteps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+        if (policy.Steps is { Count: > 0 })
+        {
+            foreach (var (key, value) in policy.Steps)
+            {
+                if (value is null)
+                {
+                    continue;
+                }
+
+                Dictionary<string, JsonNode?>? clonedSettings = null;
+                if (value.Settings is { Count: > 0 })
+                {
+                    clonedSettings = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (sKey, sVal) in value.Settings)
+                    {
+                        clonedSettings[sKey] = sVal?.DeepClone();
+                    }
+                }
+
+                clonedSteps[key] = new WorkflowStepPolicy
+                {
+                    Enabled = value.Enabled,
+                    Operations = value.Operations?.ToArray(),
+                    Settings = clonedSettings
+                };
+            }
+        }
+
+        return policy with { Steps = clonedSteps };
     }
 
     #endregion

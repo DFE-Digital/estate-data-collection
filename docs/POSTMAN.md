@@ -33,11 +33,15 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`1.6 Verify ODCS v3.2.0 Contract via JSON Envelope & Fixtures (Route B)`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Verifies an `odcsYaml` contract wrapped in JSON alongside `sampleValidFixtures` and `sampleInvalidFixtures`.
 - **`1.7 Get Registered Validation Engines`** (`GET {{adminBaseUrl}}/schemas/engines`):
-  - Lists all active validation workflow engines registered on the host (`json-schema`, `jsonlogic`, `cel`, `unique`, `identifier-extraction`, `contract-consistency-analyser`, etc.).
+  - Lists all active validation workflow engines registered on the host (`json-schema`, `jsonlogic`, `cel`, `unique`, `identifier-extractor`, `payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`, `contract-consistency-analyser`).
 - **`1.8 Verify Schema with Multi-Severity Analyzer Findings (Always 200 OK)`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Demonstrates Always-200 diagnostic verification returning grouped `issues` (`critical`, `error`, `warning`, `info`), `analyserFindings`, and per-engine traces even when contract errors/warnings exist.
 - **`1.9 Verify CCD Elemental v3 ODCS v3.2.0 Contract & Ambient Fixtures`** (`POST {{adminBaseUrl}}/schemas/verify`):
-  - Dry-run verifies the CCD Elemental v3 ODCS contract with `ambientFixtures` (cross-submission & reference datasets) without touching blob storage.
+  - Dry-run verifies the CCD Elemental v3 ODCS contract with explicit `workflow.steps` opt-in (`cross-submission-enrichment`, `reference-data-enrichment`) and offline `ambientFixtures` without touching blob storage.
+- **`1.10 Get Workflow & Engine Catalog`** (`GET {{adminBaseUrl}}/workflows`):
+  - Introspects registered workflow pipelines, ordered step bindings (`<pipeline>.<step>` runtime addresses), 4-tier layered step activation defaults, live engine statuses, and per-schema workflow overrides (mirrors the Admin Portal `/manage/workflows` view; supports optional `?pipelineKey=Default` filter).
+- **`1.11 Verify QA-Ingest Contract Group Schema (No URN Required)`** (`POST {{adminBaseUrl}}/schemas/verify`):
+  - Demonstrates group-namespaced dry-run verification with `"group": "qa-ingest"`, verifying an ODCS v3.2.0 contract (`version: "1.0.0"`) without an establishment URN (`IdentifierAlignment = Off` and `identifier-extraction` / `cross-submission-enrichment` / `cde-view-enrichment` disabled by default under the `qa-ingest` group profile).
 
 ### `2. Admin Schema Ingestion, Scheduling & Catalogue (Admin API)`
 - **`2.1 Submit Schema v1 with Companion Rules (Unscheduled 'Validated')`** (`POST {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1`):
@@ -70,6 +74,16 @@ The collection is organized into nine logical folders reflecting the EDC Public,
   - Submits v2 with warning-only findings and confirms it lands in `Unvalidated` state awaiting sign-off.
 - **`2.15 Sign Off Unvalidated Schema v2 (Promote to Validated)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/signoff`):
   - Records explicit business sign-off (`signedOffBy`, `signedOffAtUtc`) and transitions v2 from `Unvalidated` to `Validated`.
+- **`2.16 Activate Lifecycle Schema v2 (Explicit Effective Date)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/schedule`):
+  - Activates the signed-off v2 with an explicit `effectiveFromUtc` so the subsequent v3 activation demonstrates the active-version conflict guardrail.
+- **`2.17 Submit Lifecycle Schema v3 (Validated — Ready for Conflict Prompt)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3`):
+  - Submits a clean `Validated` v3 (`semanticVersion: "1.1.0"`) while v2 is `Active`.
+- **`2.18 Activate Schema v3 Over Active v2 (Expect 409 Confirmation Prompt)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule`):
+  - Calls `{"lifecycleAction": "Activate"}` without `effectiveFromUtc`, `conflictResolution`, or `confirmMissingEffectiveDate` while v2 is `Active`, demonstrating the `409 Conflict` (`Schema.ActivationRequiresConfirmation`) response containing structured warnings, active version details, and `allowedResolutions` (`RetirePreviousImmediately`, `DeprecatePrevious`, `RunInParallel`, `ScheduleInstead`).
+- **`2.19 Confirm Activation of Schema v3 (Conflict Resolution + Missing Date Flag)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule`):
+  - Completes the two-step activation flow with `"conflictResolution": "RetirePreviousImmediately"` and `"confirmMissingEffectiveDate": true`, activating v3 immediately and retiring v2.
+- **`2.20 Submit QA-Results Contract Group Schema v1 (SemVer 1.0.0, No URN)`** (`POST {{adminBaseUrl}}/schemas/{{qaResultsSchemaName}}/versions/1`):
+  - Submits a group-namespaced `"group": "qa-results"` ODCS v3.2.0 contract (`semanticVersion: "1.0.0"`) without an establishment URN (also supported via Event Grid blob drop at `draft-schemas/qa-results/{schemaName}.odcs.yaml`).
 
 ### `3. Public Schema Discovery & Catalogue (Public API)`
 - **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/schemas?includeFields=true`):
@@ -112,7 +126,7 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`5.4 Finalise ODCS Survey Sites Submission`** (`POST {{baseUrl}}/submissions/{{odcsSubmissionId}}/finalise`)
 
 ### `6. CDC Survey Two-Step Validation Pipeline (10 Quality Rules)`
-- **`6.1 Submit CDC Survey Schema v1 + 10 Quality Rules`** (`POST {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1`)
+- **`6.1 Submit CDC Survey Schema v1 + 10 Quality Rules`** (`POST {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1`) — opts in to `payload-entity-enrichment` via `validationPolicy.steps` so rules referencing `valid_site_ids`, `valid_block_ids`, and `valid_evidence_ids` pass verification and live CDC Survey submissions (`4.8`, `4.10`, `6.6`, `6.7`) under ADR 0028's default-off cutover.
 - **`6.2 Schedule / Activate CDC Survey Schema v1`** (`PATCH {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1/schedule`)
 - **`6.3 Create CDC Survey Submission Session`** (`POST {{baseUrl}}/submissions/{{cdcSchemaName}}`)
 - **`6.4 Upload CDC Draft 1 (Fails Step 1 JSON Schema)`** (`PUT {{baseUrl}}/submissions/{{cdcSubmissionId}}`)
@@ -121,13 +135,13 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`6.7 Finalise CDC Survey Submission`** (`POST {{baseUrl}}/submissions/{{cdcSubmissionId}}/finalise`)
 
 ### `7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3)`
-Exercises the full Validation Workflow Engine end-to-end (cross-submission `identifier-index`, reference-data enrichment, 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, `O(N)` `unique` engine, and processed bundle folder layout):
-- **`7.1 Submit Baseline Sites Schema v1 (Cross-Submission Prerequisite)`** (`POST {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1`)
+Exercises the full 7-step Validation Workflow Engine end-to-end with explicit default-off opt-in (`workflow.steps` / `validationPolicy.steps` enabling `cross-submission-enrichment` on `7.1` so `identifier-index` writes are active, and both `cross-submission-enrichment` and `reference-data-enrichment` on `7.6`), 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, `O(N)` `unique` engine, and processed bundle folder layout:
+- **`7.1 Submit Baseline Sites Schema v1 (Cross-Submission Prerequisite)`** (`POST {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1`) — opts in to `cross-submission-enrichment` and `reference-data-enrichment` via `validationPolicy.steps` so baseline submissions index sites/blocks in `identifier-index`.
 - **`7.2 Schedule / Activate Baseline Sites Schema v1`** (`PATCH {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1/schedule`)
 - **`7.3 Create Baseline Sites Submission Session`** (`POST {{baseUrl}}/submissions/{{ccdBaselineSchemaName}}`)
 - **`7.4 Upload & Finalise Baseline Sites Payload (SITE-MAIN / BLK-A, BLK-B)`** (`PUT {{baseUrl}}/submissions/{{ccdBaselineSubmissionId}}`)
 - **`7.5 Finalise Baseline Sites Submission`** (`POST {{baseUrl}}/submissions/{{ccdBaselineSubmissionId}}/finalise`)
-- **`7.6 Submit CCD Elemental v3 ODCS Contract (v1)`** (`POST {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1`)
+- **`7.6 Submit CCD Elemental v3 ODCS Contract (v1)`** (`POST {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1`) — declares `workflow.steps` opt-in for `cross-submission-enrichment` and `reference-data-enrichment` in both ODCS `customProperties` and `validationPolicy.steps`.
 - **`7.7 Schedule / Activate CCD Elemental v3 Contract`** (`PATCH {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1/schedule`)
 - **`7.8 Create CCD Elemental v3 Submission Session`** (`POST {{baseUrl}}/submissions/{{ccdV3SchemaName}}`)
 - **`7.9 Upload Invalid CCD Elemental v3 Draft (Stage-Halting Critical Violation)`** (`PUT {{baseUrl}}/submissions/{{ccdV3SubmissionId}}`)
@@ -178,7 +192,9 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 | `odcsSiteSchemaName` | ODCS v3.2.0 survey sites schema key | `edc-survey-sites` | `edc-survey-sites` |
 | `ccdV3SchemaName` | CCD Elemental Dataset v3 schema key (Folder 7) | `ccd-elemental-v3` | `ccd-elemental-v3` |
 | `ccdBaselineSchemaName` | Cross-submission baseline sites schema key (Folder 7) | `edc-sites-baseline` | `edc-sites-baseline` |
-| `lifecycleSchemaName` | Schema key used for `Invalid`/`Deleted`/`Unvalidated` lifecycle demos (Steps 2.10–2.15) | `edc-lifecycle-demo` | `edc-lifecycle-demo` |
+| `lifecycleSchemaName` | Schema key used for `Invalid`/`Deleted`/`Unvalidated` lifecycle & 409 activation conflict demos (Steps 2.10–2.19) | `edc-lifecycle-demo` | `edc-lifecycle-demo` |
+| `qaIngestSchemaName` | Schema key used for `qa-ingest` contract group verification example (Step 1.11) | `qa-ingest-demo` | `qa-ingest-demo` |
+| `qaResultsSchemaName` | Schema key used for `qa-results` contract group submission example (Step 2.20) | `qa-results-demo` | `qa-results-demo` |
 | `adminFunctionKey` | Admin Azure Function key (`x-functions-key` on Admin API requests) | *(Empty locally)* | `YW5vdGhlci1hZG1pbi1rZXk=` |
 | `entraTenantId` | Microsoft Entra ID tenant GUID | *(Empty for `Disabled`)* | `9c7d9dd3-840c-4b3f-818e-552865082e16` |
 | `publicOAuthClientId` | Public consumer OAuth 2.0 `client_id` | *(Empty)* | `<so-client-id>` |

@@ -1,7 +1,7 @@
 using System.Text;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;

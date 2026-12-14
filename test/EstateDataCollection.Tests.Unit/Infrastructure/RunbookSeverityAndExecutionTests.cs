@@ -3,8 +3,8 @@ using AwesomeAssertions;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -23,7 +23,7 @@ public sealed class RunbookSeverityAndExecutionTests
         ]
         """;
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var grouped = ValidationIssuesHelper.GroupBySeverity([
             new ValidationError("/", "crit", "R1", RuleSeverity.Critical, "reject_submission", "cel"),
             new ValidationError("/", "warn", "R2", RuleSeverity.Warning, "highlight_issue", "cel")
@@ -78,7 +78,7 @@ public sealed class RunbookSeverityAndExecutionTests
         ]
         """;
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         coordinator.ValidateRulesSyntax(rulesJson, out var rules).ShouldSucceed().Should().BeEmpty();
 
         // Act
@@ -138,7 +138,7 @@ public sealed class RunbookSeverityAndExecutionTests
         ]
         """;
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         coordinator.ValidateRulesSyntax(rulesJson, out var rules).ShouldSucceed().Should().BeEmpty();
 
         // Act
@@ -179,7 +179,7 @@ public sealed class RunbookSeverityAndExecutionTests
         ]
         """;
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         coordinator.ValidateRulesSyntax(rulesJson, out var rules).ShouldSucceed().Should().BeEmpty();
 
         // Act

@@ -6,8 +6,6 @@ namespace EstateDataCollection.Domain.Schema;
 public static class ContractGroupNames
 {
     public const string Submission = "submission";
-    public const string QaIngest = "qa-ingest";
-    public const string QaResults = "qa-results";
 
     public const string Default = Submission;
 

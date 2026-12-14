@@ -1,6 +1,6 @@
 using AzureFunctions.Extensions.Swashbuckle.Attribute;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.GetSchemas;
+using EstateDataCollection.Application.UseCases.Schemas.GetSchemas;
 using EstateDataCollection.AzureFunctions.Public.OpenApi;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;

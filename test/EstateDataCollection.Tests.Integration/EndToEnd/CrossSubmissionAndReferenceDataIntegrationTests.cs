@@ -1,10 +1,11 @@
 using System.Text;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
-using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.SubmitSchema;
 using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
+using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
@@ -223,7 +224,7 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
             {
                 Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [Application.Validators.Workflow.WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true)
+                    [WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true)
                 }
             });
 
@@ -238,8 +239,8 @@ public sealed class CrossSubmissionAndReferenceDataIntegrationTests(AzuriteFixtu
                         CrossSubmissionDraftPolicy = CrossSubmissionDraftPolicy.BlockFinaliseOnDraftReferences,
                         Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
                         {
-                            [Application.Validators.Workflow.WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true),
-                            [Application.Validators.Workflow.WorkflowStepIds.ReferenceDataEnrichment] = new(enabled: true)
+                            [WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true),
+                            [WorkflowStepIds.ReferenceDataEnrichment] = new(enabled: true)
                         }
                     })),
                 surveySchema, 1, CancellationToken.None))

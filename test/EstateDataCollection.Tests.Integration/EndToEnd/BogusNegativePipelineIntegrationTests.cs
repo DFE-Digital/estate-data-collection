@@ -1,8 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Common.Markers;
 
 namespace EstateDataCollection.Application.Models.Options;

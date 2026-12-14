@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Middleware;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using EstateDataCollection.Tests.Common.Auth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Azure.Functions.Worker;

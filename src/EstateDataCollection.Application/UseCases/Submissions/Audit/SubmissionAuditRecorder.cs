@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 

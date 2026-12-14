@@ -2,10 +2,10 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models;
+using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using Json.Logic;
@@ -13,9 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 
-public sealed class JsonLogicQualityEngine(
-    IOptions<ValidationOptions>? options = null
-) : IQualityRuleEngine
+public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 {
     private const int MaxAstDepth = 64;
 
@@ -28,12 +26,18 @@ public sealed class JsonLogicQualityEngine(
         Kind: ValidationEngineKinds.QualityRule,
         Description: WorkflowMessages.JsonLogicDescription);
 
-    private readonly ValidationOptions _options = options?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _options;
     private readonly ConcurrentDictionary<string, JsonNode> _normalizedAstCache = new(StringComparer.Ordinal);
 
     static JsonLogicQualityEngine()
     {
         EnsureToleranceComparisonHandlers();
+    }
+
+    public JsonLogicQualityEngine(IOptions<ValidationOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _options = options.Value;
     }
 
     public string EngineName => EngineDescriptor.EngineId;

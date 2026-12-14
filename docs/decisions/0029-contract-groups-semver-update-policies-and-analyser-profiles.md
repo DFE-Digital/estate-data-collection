@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-sub-status: "planning"
+status: "accepted"
+sub-status: "implemented"
 date: 2026-12-10
 decision-makers: ["Chris Kelly"]
 ---
@@ -35,14 +35,16 @@ Chosen option: **"Option 1: `ContractGroupProfile` Namespacing + Embedded SemVer
 1. **Contract Group Namespacing (`Group`):**
    - `DraftSchemaBlobPathParser` is extended to recognise `draft-schemas/{group}/[optional-version/]{schemaName}.{ext}` (defaulting to `submission` when no group segment is present). The path `{version}` segment becomes optional when a contract embeds its version internally.
    - `SchemaMetadata` records `Group` (defaulting to `"submission"`) and optional `SemanticVersion` alongside the existing monotonic `int Version`.
+   - **Group-Ownership Enforcement per `SchemaName`:** Each `SchemaName` is owned by the contract `Group` under which its initial version is registered. Subsequent submissions or draft drops targeting an existing `SchemaName` under a conflicting `Group` are rejected to preserve unambiguous policy, pipeline, and SemVer governance per schema family.
    - All existing ODCS YAML and JSON Schema parsing/storage logic remains unchanged; `Group` maps each schema to its configured `ContractGroupProfile` (registered via `IOption<ContractGroupOptions>` per ADR 0007).
 2. **Contract Group Profile (`ContractGroupProfile`):**
-   - Each group (`submission`, `qa-ingest`, `qa-results`, etc.) configures:
-     - `DefaultPipelineKey` (mapping contracts in the group to their workflow pipeline/runner via ADR 0028)
-     - `PermissionPolicy` (governing API/Admin access and sign-off rights)
+   - `submission` is the built-in default group; additional custom groups are declared via `ContractGroups:Groups:<name>` configuration (see [QA & Non-Submission Pipelines Spike](../spikes/workflows/qa-and-non-submission-pipelines.md) for illustrative internal group profiles).
+   - Each group configures:
+     - `PermissionPolicy` *(reserved metadata on `ContractGroupProfile`; per-group RBAC enforcement is deferred to a follow-up phase while existing host-level Admin Operator/Automation role policies remain in effect)*
      - `StepDefaults` (layering group-level default on/off step switches between instance defaults and per-schema overrides)
      - `AnalyserProfile` (selecting `Error` / `Warning` / `Off` severity for composable `ContractConsistencyAnalyser` checks such as identifier alignment and rule-vs-disabled-step references)
      - `UpdatePolicy` (`SchemaUpdatePolicy`)
+   - Pipeline selection belongs exclusively to endpoints/triggers (`IPipelineDispatcher` per ADR 0028), not `ContractGroupProfile` or `SchemaValidationPolicy`.
 3. **Platform-Owned SemVer `SchemaUpdatePolicy` & `ISchemaUpdatePolicyEvaluator`:**
    - `SchemaUpdatePolicy` is strictly owned by `ContractGroupProfile` configuration—individual ODCS/JSON schema files are **not** permitted to specify or override update/promotion policies.
    - **Ingestion policy (by `SemVerBumpKind`: `Initial`, `Patch`, `Minor`, `Major`, `SameOrLower`):**
@@ -62,7 +64,7 @@ Chosen option: **"Option 1: `ContractGroupProfile` Namespacing + Embedded SemVer
        - `FloatLatestActive` (`*` — always resolves the current active version)
      - `SubmissionSession` records both the `PinnedVersionPattern` (and initial version) and the exact `ResolvedSchemaVersion` / `ResolvedSemanticVersion` evaluated on finalisation so processed bundles and audit logs (ADR 0027) remain 100% deterministic.
 4. **Unified Verification Execution:**
-   - `SchemaVerificationService` fixture evaluation is unified onto `IWorkflowRunnerFactory` (`SchemaVerify`) so contract verification uses the exact same group profile, step toggles, and runtime execution pipeline as live endpoints.
+   - `SchemaVerificationService` fixture evaluation is unified onto `IPipelineDispatcher` (`schema-verify` pipeline) so contract verification uses the exact same group profile, step toggles, and runtime execution pipeline as live endpoints.
 
 ### Consequences
 

@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.GetWorkflowCatalog;
+using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Security;
@@ -18,8 +18,8 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class GetWorkflowCatalogEndpoint(
     IUseCase<GetWorkflowCatalogResult, GetWorkflowCatalogRequest> getWorkflowCatalogUseCase,
-    FunctionEndpointInstrumentation? instrumentation = null
-) : FunctionEndpointBase(instrumentation)
+    FunctionEndpointInstrumentation instrumentation
+) : FunctionEndpointBase(instrumentation ?? throw new ArgumentNullException(nameof(instrumentation)))
 {
     public const string EndpointName = "GetWorkflowCatalog";
 
@@ -30,14 +30,16 @@ public sealed class GetWorkflowCatalogEndpoint(
         HttpRequest http,
         CancellationToken cancellationToken)
     {
-        var pipelineKey = http.Query.TryGetValue("pipelineKey", out var rawKey) && !string.IsNullOrWhiteSpace(rawKey)
-            ? rawKey.ToString().Trim()
-            : null;
+        var pipelineName = http.Query.TryGetValue("pipelineName", out var rawName) && !string.IsNullOrWhiteSpace(rawName)
+            ? rawName.ToString().Trim()
+            : http.Query.TryGetValue("pipelineKey", out var rawKey) && !string.IsNullOrWhiteSpace(rawKey)
+                ? rawKey.ToString().Trim()
+                : null;
 
         return ExecuteAsync(
             EndpointName,
             getWorkflowCatalogUseCase,
-            () => Task.FromResult(Result<GetWorkflowCatalogRequest>.Success(new GetWorkflowCatalogRequest(pipelineKey))),
+            () => Task.FromResult(Result<GetWorkflowCatalogRequest>.Success(new GetWorkflowCatalogRequest(pipelineName))),
             StatusCodes.Status200OK,
             cancellationToken: cancellationToken);
     }

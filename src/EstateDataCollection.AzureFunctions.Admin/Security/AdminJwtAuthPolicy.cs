@@ -2,6 +2,7 @@ using EstateDataCollection.AzureFunctions.Admin.Options;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 

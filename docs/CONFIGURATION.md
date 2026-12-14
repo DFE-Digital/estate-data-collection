@@ -98,7 +98,50 @@ Default values in code are shown below so you only need to seed overrides or env
 | `Validation:CurrencyRoundingTolerance` | *(null)* | Optional global currency rounding tolerance override (e.g. `0.005`) |
 | `Validation:ReferenceDataLocalPath` | *(null)* | Optional local directory searched for reference datasets during offline dev/test |
 | `Validation:ReferenceDataCacheSeconds` | `300` | In-memory cache TTL (seconds) for loaded reference datasets |
+| `Validation:WorkflowStepDefaults:<stepName>` | `{}` *(all optional steps `false`)* | Instance-level default on/off switches keyed by step address (e.g. `payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`). Overrides step code `DefaultEnabled`; overridden by `ContractGroups:Groups:<name>:StepDefaults` and per-schema `SchemaValidationPolicy.Steps` |
 | `Validation:AllowedMetaSchemas:0`..`:5` | Draft `2020-12` & `draft-07` URIs | See [`ValidationOptions.cs`](../src/EstateDataCollection.Application/Models/Options/ValidationOptions.cs#L54-L62) for the 6 default URIs |
+
+### Contract Groups (`ContractGroups` — [`ContractGroupOptions`](../src/EstateDataCollection.Application/Models/Options/ContractGroupOptions.cs), Public & Admin)
+
+Platform-owned contract group profiles ([ADR 0029](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md)). Individual ODCS YAML or JSON Schema files cannot override group `UpdatePolicy` or `AnalyserProfile` settings.
+
+| Key | Initial / Default Value | Notes |
+| :--- | :--- | :--- |
+| `ContractGroups:DefaultGroup` | `submission` | Default group assigned when a contract omits a group namespace |
+| `ContractGroups:Groups:<name>:DefaultPipelineKey` | `submission` / `qa-ingest` / `qa-results` | Default workflow pipeline key for schemas in this group (unless overridden by `SchemaValidationPolicy.WorkflowPipelineKey`). For `submission`, the built-in `DefaultPipelineKey` is `"submission"`, which resolves to the `"Default"` built-in pipeline at runtime when no custom `"submission"` pipeline is registered |
+| `ContractGroups:Groups:<name>:PermissionPolicy` | *(null)* | Reserved permission policy metadata (per-group RBAC enforcement is deferred to a follow-up phase per ADR 0029) |
+| `ContractGroups:Groups:<name>:StepDefaults:<stepName>` | `{}` (`submission`) / `identifier-extraction`, `cross-submission-enrichment`, `cde-view-enrichment` = `false` (`qa-*`) | Group-level default on/off switches per workflow step address; layered between `Validation:WorkflowStepDefaults` and per-schema `workflow.steps` |
+| `ContractGroups:Groups:<name>:AnalyserProfile:IdentifierAlignment` | `Error` (`submission`) / `Off` (`qa-*`) | Severity (`Off`, `Warning`, `Error`) for establishment identifier alignment checks |
+| `ContractGroups:Groups:<name>:AnalyserProfile:RuleFieldExistence` | `Error` | Severity (`Off`, `Warning`, `Error`) for missing schema property references in rules |
+| `ContractGroups:Groups:<name>:AnalyserProfile:RuleFieldCasing` | `Error` | Severity (`Off`, `Warning`, `Error`) for property casing typos in rules |
+| `ContractGroups:Groups:<name>:AnalyserProfile:RuleTargetPaths` | `Error` | Severity (`Off`, `Warning`, `Error`) for invalid or mis-cased `rule.path` targets |
+| `ContractGroups:Groups:<name>:AnalyserProfile:RuleDependencies` | `Error` | Severity (`Off`, `Warning`, `Error`) for missing, later-stage, or cyclic `DependsOn` graphs |
+| `ContractGroups:Groups:<name>:AnalyserProfile:EnumLiterals` | `Error` | Severity (`Off`, `Warning`, `Error`) for rule literal comparisons violating schema `enum` / `const` |
+| `ContractGroups:Groups:<name>:AnalyserProfile:ThresholdInversions` | `Warning` | Severity (`Off`, `Warning`, `Error`) for inverted numeric bounds or severity thresholds |
+| `ContractGroups:Groups:<name>:AnalyserProfile:RequiredVsOptionalConflicts` | `Warning` | Severity (`Off`, `Warning`, `Error`) for required vs. conditional-optional rule contradictions |
+| `ContractGroups:Groups:<name>:AnalyserProfile:DisabledStepAmbientReferences` | `Warning` | Severity (`Off`, `Warning`, `Error`) for rules referencing ambient roots whose producer step is disabled |
+| `ContractGroups:Groups:<name>:UpdatePolicy:AutoIncrementInternalVersion` | `true` | Always allocates the next monotonic integer version (`v1`, `v2`, …) on accepted ingestion |
+| `ContractGroups:Groups:<name>:UpdatePolicy:AutoIncrementPatchWhenSameOrLower` | `false` (`true` for `qa-results`) | Automatically bumps the incoming SemVer patch segment when `SameOrLower` instead of rejecting |
+| `ContractGroups:Groups:<name>:UpdatePolicy:InitialVersion` | `StageAsValidated` (`AutoActivate` for `qa-results`) | Ingestion action (`StageAsValidated`, `AutoActivate`, `Reject`) for the first version of a schema |
+| `ContractGroups:Groups:<name>:UpdatePolicy:Patch` | `StageAsValidated` (`AutoActivate` for `qa-*`) | Ingestion action (`StageAsValidated`, `AutoActivate`, `Reject`) for SemVer `Patch` bumps |
+| `ContractGroups:Groups:<name>:UpdatePolicy:Minor` | `StageAsValidated` (`AutoActivate` for `qa-results`) | Ingestion action (`StageAsValidated`, `AutoActivate`, `Reject`) for SemVer `Minor` bumps |
+| `ContractGroups:Groups:<name>:UpdatePolicy:Major` | `StageAsValidated` | Ingestion action (`StageAsValidated`, `AutoActivate`, `Reject`) for SemVer `Major` bumps |
+| `ContractGroups:Groups:<name>:UpdatePolicy:SameOrLower` | `Reject` (`AutoActivate` for `qa-results`) | Ingestion action (`StageAsValidated`, `AutoActivate`, `Reject`) when incoming SemVer `<=` latest |
+| `ContractGroups:Groups:<name>:UpdatePolicy:MissingEffectiveDate` | `WarnAndPrompt` (`DefaultToImmediateUtcNow` for `qa-results`) | Activation policy (`WarnAndPrompt`, `DefaultToImmediateUtcNow`, `RequireExplicitDate`) when `EffectiveFromUtc` is omitted |
+| `ContractGroups:Groups:<name>:UpdatePolicy:ExistingActiveVersion` | `WarnAndPrompt` (`AutoRetirePrevious` for `qa-results`) | Conflict policy (`WarnAndPrompt`, `AutoRetirePrevious`, `AutoDeprecatePrevious`, `AllowParallel`, `Block`) when another version is already `Active` |
+| `ContractGroups:Groups:<name>:UpdatePolicy:InFlightPinning` | `ExactVersion` (`FloatPatch` for `qa-ingest`, `FloatLatestActive` for `qa-results`) | Session schema pinning strategy (`ExactVersion`, `FloatPatch`, `FloatMinor`, `FloatLatestActive`) |
+
+### CDE View Providers (`CdeView` — [`CdeViewOptions`](../src/EstateDataCollection.Application/Models/Options/CdeViewOptions.cs), Public & Admin)
+
+Medal-agnostic Common Data Environment (CDE) tabular view configuration ([ADR 0030](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md)). When `CdeView:Provider` is unconfigured or set to an unsupported value, DI falls back to `NullCdeViewProvider`.
+
+| Key | Initial / Default Value | Constraints & Notes |
+| :--- | :--- | :--- |
+| `CdeView:Provider` | `Null` | Selects the active `ICdeViewProvider`: `Null` (`NullCdeViewProvider`, default fail-safe) or `BlobStatic` (`BlobStaticCdeViewProvider`). Falls back to `NullCdeViewProvider` when unconfigured or unsupported |
+| `CdeView:ContainerName` | `cde-views` | Non-empty Blob Storage container name hosting static `.csv` / `.ndjson` / `.jsonl` / `.json` view tables when `Provider = BlobStatic` |
+| `CdeView:LocalPath` | *(null)* | Optional local filesystem directory searched as fallback for static view files during local development or offline testing |
+| `CdeView:DefaultCacheSeconds` | `300` | Integer between `0` and `86400`; `BlobStaticCdeViewProvider` caches resolved static view path/blob locations in `IMemoryCache` for `CacheSeconds ?? DefaultCacheSeconds` (bypassed when `<= 0`, evicting stale entries if a cached file disappears; rows are streamed on demand without a configured `SizeLimit`) |
+| `CdeView:MaxMaterializedRows` | `10000` | Integer between `1` and `1000000`; cap on rows materialised per view into `ambient.cde.<alias>` (emits structured warning and truncates when exceeded) |
 
 ### Public API Authentication (`Security:PublicAuth` — [`PublicAuthOptions`](../src/EstateDataCollection.AzureFunctions.Public/Options/PublicAuthOptions.cs), Public host only)
 
@@ -274,6 +317,12 @@ To seed a new Azure App Configuration store in one step (e.g. via **Configuratio
     "CelMaxIterations": 10000,
     "FloatArtifactEpsilon": 1e-9,
     "ReferenceDataCacheSeconds": 300,
+    "WorkflowStepDefaults": {
+      "payload-entity-enrichment": false,
+      "cross-submission-enrichment": false,
+      "reference-data-enrichment": false,
+      "cde-view-enrichment": false
+    },
     "AllowedMetaSchemas": [
       "https://json-schema.org/draft/2020-12/schema",
       "http://json-schema.org/draft/2020-12/schema",
@@ -282,6 +331,110 @@ To seed a new Azure App Configuration store in one step (e.g. via **Configuratio
       "http://json-schema.org/draft-07/schema",
       "https://json-schema.org/draft-07/schema"
     ]
+  },
+  "ContractGroups": {
+    "DefaultGroup": "submission",
+    "Groups": {
+      "submission": {
+        "DefaultPipelineKey": "submission",
+        "PermissionPolicy": null,
+        "StepDefaults": {},
+        "AnalyserProfile": {
+          "IdentifierAlignment": "Error",
+          "RuleFieldExistence": "Error",
+          "RuleFieldCasing": "Error",
+          "RuleTargetPaths": "Error",
+          "RuleDependencies": "Error",
+          "EnumLiterals": "Error",
+          "ThresholdInversions": "Warning",
+          "RequiredVsOptionalConflicts": "Warning",
+          "DisabledStepAmbientReferences": "Warning"
+        },
+        "UpdatePolicy": {
+          "AutoIncrementInternalVersion": true,
+          "AutoIncrementPatchWhenSameOrLower": false,
+          "InitialVersion": "StageAsValidated",
+          "Patch": "StageAsValidated",
+          "Minor": "StageAsValidated",
+          "Major": "StageAsValidated",
+          "SameOrLower": "Reject",
+          "MissingEffectiveDate": "WarnAndPrompt",
+          "ExistingActiveVersion": "WarnAndPrompt",
+          "InFlightPinning": "ExactVersion"
+        }
+      },
+      "qa-ingest": {
+        "DefaultPipelineKey": "qa-ingest",
+        "PermissionPolicy": null,
+        "StepDefaults": {
+          "identifier-extraction": false,
+          "cross-submission-enrichment": false,
+          "cde-view-enrichment": false
+        },
+        "AnalyserProfile": {
+          "IdentifierAlignment": "Off",
+          "RuleFieldExistence": "Error",
+          "RuleFieldCasing": "Error",
+          "RuleTargetPaths": "Error",
+          "RuleDependencies": "Error",
+          "EnumLiterals": "Error",
+          "ThresholdInversions": "Warning",
+          "RequiredVsOptionalConflicts": "Warning",
+          "DisabledStepAmbientReferences": "Warning"
+        },
+        "UpdatePolicy": {
+          "AutoIncrementInternalVersion": true,
+          "AutoIncrementPatchWhenSameOrLower": false,
+          "InitialVersion": "StageAsValidated",
+          "Patch": "AutoActivate",
+          "Minor": "StageAsValidated",
+          "Major": "StageAsValidated",
+          "SameOrLower": "Reject",
+          "MissingEffectiveDate": "WarnAndPrompt",
+          "ExistingActiveVersion": "WarnAndPrompt",
+          "InFlightPinning": "FloatPatch"
+        }
+      },
+      "qa-results": {
+        "DefaultPipelineKey": "qa-results",
+        "PermissionPolicy": null,
+        "StepDefaults": {
+          "identifier-extraction": false,
+          "cross-submission-enrichment": false,
+          "cde-view-enrichment": false
+        },
+        "AnalyserProfile": {
+          "IdentifierAlignment": "Off",
+          "RuleFieldExistence": "Error",
+          "RuleFieldCasing": "Error",
+          "RuleTargetPaths": "Error",
+          "RuleDependencies": "Error",
+          "EnumLiterals": "Error",
+          "ThresholdInversions": "Warning",
+          "RequiredVsOptionalConflicts": "Warning",
+          "DisabledStepAmbientReferences": "Warning"
+        },
+        "UpdatePolicy": {
+          "AutoIncrementInternalVersion": true,
+          "AutoIncrementPatchWhenSameOrLower": true,
+          "InitialVersion": "AutoActivate",
+          "Patch": "AutoActivate",
+          "Minor": "AutoActivate",
+          "Major": "StageAsValidated",
+          "SameOrLower": "AutoActivate",
+          "MissingEffectiveDate": "DefaultToImmediateUtcNow",
+          "ExistingActiveVersion": "AutoRetirePrevious",
+          "InFlightPinning": "FloatLatestActive"
+        }
+      }
+    }
+  },
+  "CdeView": {
+    "Provider": "Null",
+    "ContainerName": "cde-views",
+    "LocalPath": "",
+    "DefaultCacheSeconds": 300,
+    "MaxMaterializedRows": 10000
   }
 }
 ```

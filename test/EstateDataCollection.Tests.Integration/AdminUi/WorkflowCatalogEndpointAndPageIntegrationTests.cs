@@ -1,7 +1,10 @@
 using System.Net;
 using AwesomeAssertions;
-using EstateDataCollection.Application.UseCases.Schema.GetWorkflowCatalog;
-using EstateDataCollection.Application.Validators.Workflow;
+using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.Domain.Schema;
@@ -72,27 +75,55 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.CdeViewEnrichment).Status.Key
             .Should().Be(WorkflowStepActivationStatus.DisabledByDefault);
 
-        catalog.Pipelines.Should().HaveCount(4);
-        catalog.Pipelines.Select(p => p.OperationKind.Key).Should().BeEquivalentTo(
+        catalog.Pipelines.Select(p => p.Name).Should().BeEquivalentTo(
         [
-            WorkflowOperationKind.SubmissionDraft,
-            WorkflowOperationKind.SubmissionFinalise,
-            WorkflowOperationKind.SchemaVerify,
-            WorkflowOperationKind.SchemaIngest
+            PipelineNames.SubmissionDraft,
+            PipelineNames.SubmissionStatus,
+            PipelineNames.SubmissionFinalise,
+            PipelineNames.SchemaVerify
         ]);
+        catalog.Pipelines.Should().HaveCount(4);
 
-        var finalisePipeline = catalog.Pipelines.Single(p => p.OperationKind.Key == WorkflowOperationKind.SubmissionFinalise);
-        finalisePipeline.PipelineKey.Should().Be(WorkflowDefinition.DefaultPipelineKey);
+        var finalisePipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionFinalise);
+        finalisePipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
+        finalisePipeline.ErrorPolicy!.Key.Should().Be(WorkflowErrorPolicy.Hard);
+        finalisePipeline.Triggers.Should().Contain(t =>
+            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "FinaliseSubmission");
+        finalisePipeline.OperationKind!.Key.Should().Be(WorkflowOperationKind.SubmissionFinalise);
         finalisePipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
-            "Default.json-schema",
-            "Default.identifier-extraction",
-            "Default.payload-entity-enrichment",
-            "Default.cross-submission-enrichment",
-            "Default.reference-data-enrichment",
-            "Default.cde-view-enrichment",
-            "Default.quality-rules");
+            "submission-finalise.json-schema",
+            "submission-finalise.identifier-extraction",
+            "submission-finalise.payload-entity-enrichment",
+            "submission-finalise.cross-submission-enrichment",
+            "submission-finalise.reference-data-enrichment",
+            "submission-finalise.cde-view-enrichment",
+            "submission-finalise.quality-rules");
 
-        catalog.AvailablePipelineKeys.Should().Contain(WorkflowDefinition.DefaultPipelineKey);
+        var statusPipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionStatus);
+        statusPipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
+        statusPipeline.ErrorPolicy!.Key.Should().Be(WorkflowErrorPolicy.Soft);
+        statusPipeline.Triggers.Should().Contain(t =>
+            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "GetSubmissionStatus");
+        statusPipeline.Triggers.Should().Contain(t =>
+            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "CheckSubmission");
+        statusPipeline.Triggers.Should().Contain(t =>
+            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "GetSubmissionDetail");
+        statusPipeline.OperationKind!.Key.Should().Be(WorkflowOperationKind.SubmissionStatus);
+        statusPipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
+            "submission-status.json-schema",
+            "submission-status.identifier-extraction",
+            "submission-status.payload-entity-enrichment",
+            "submission-status.cross-submission-enrichment",
+            "submission-status.reference-data-enrichment",
+            "submission-status.cde-view-enrichment",
+            "submission-status.quality-rules");
+
+        catalog.AvailablePipelineNames.Should().BeEquivalentTo([
+            PipelineNames.SubmissionDraft,
+            PipelineNames.SubmissionStatus,
+            PipelineNames.SubmissionFinalise,
+            PipelineNames.SchemaVerify
+        ]);
     }
 
     [Fact]
@@ -134,9 +165,21 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
 
         // Assert — Admin UI page
         html.Should().Contain("Workflows & Engines");
-        html.Should().Contain("Default.json-schema");
-        html.Should().Contain("Default.cross-submission-enrichment");
-        html.Should().Contain("Default.quality-rules");
+        html.Should().Contain("Pipelines & Ordered Steps (4)");
+        html.Should().Contain("govuk-summary-card");
+        html.Should().Contain("data-pipeline=\"submission-finalise\"");
+        html.Should().Contain("data-pipeline=\"submission-status\"");
+        html.Should().Contain("Ordered Steps");
+        html.Should().Contain("View raw pipeline JSON");
+        html.Should().Contain("submission-finalise.json-schema");
+        html.Should().Contain("submission-finalise.cross-submission-enrichment");
+        html.Should().Contain("submission-finalise.quality-rules");
+        html.Should().Contain("submission-status.json-schema");
+        html.Should().Contain("Direct");
+        html.Should().Contain("Hard");
+        html.Should().Contain("Soft");
+        html.Should().Contain("Endpoint: FinaliseSubmission");
+        html.Should().Contain("Endpoint: GetSubmissionStatus");
         html.Should().Contain("Enabled (default)");
         html.Should().Contain("Opt-in (default off)");
         html.Should().Contain("jsonlogic");
@@ -153,13 +196,13 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         // Act
         var pageRes = await _harness.Get<GetWorkflowsPage>()
             .HandleAsync(
-                new HttpRequestBuilder().WithQuery("pipelineKey", "UnknownPipeline").Build(),
+                new HttpRequestBuilder().WithQuery("pipelineName", "UnknownPipeline").Build(),
                 CancellationToken.None);
 
         // Assert
         var html = WebUtility.HtmlDecode(pageRes.Should().BeOfType<ContentResult>().Subject.Content!);
         html.Should().Contain("No registered pipelines matched the current filter.");
-        html.Should().Contain("""<option value="Default">Default</option>""");
+        html.Should().Contain("""<option value="submission-finalise">submission-finalise</option>""");
         html.Should().Contain("Clear");
     }
 }

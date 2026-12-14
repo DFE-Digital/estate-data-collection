@@ -17,15 +17,15 @@ public static class EstateDataCollectionTelemetry
 
     public static readonly Histogram<double> ProcessDurationMs =
         ApplicationMeter.CreateHistogram<double>(
-            "edc.submission.process.duration",
+            "edc.execution.process.duration",
             unit: "ms",
-            description: "Duration of individual submission pipeline process steps in milliseconds.");
+            description: "Duration of individual execution and workflow pipeline process steps in milliseconds.");
 
     public static readonly Counter<long> ProcessExecutions =
         ApplicationMeter.CreateCounter<long>(
-            "edc.submission.process.executions",
+            "edc.execution.process.executions",
             unit: "{execution}",
-            description: "Count of submission pipeline process step executions by action, process, engine, and outcome.");
+            description: "Count of execution and workflow pipeline process step executions by action, pipeline, trigger kind, process, engine, and outcome.");
 
     public static readonly Counter<long> SubmissionAuditEvents =
         ApplicationMeter.CreateCounter<long>(

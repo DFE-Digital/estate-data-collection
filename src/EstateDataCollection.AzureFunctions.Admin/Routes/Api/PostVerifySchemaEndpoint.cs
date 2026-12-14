@@ -1,6 +1,6 @@
 using System.Text.Json;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.AzureFunctions.Admin.Helpers;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Results;
@@ -52,6 +52,8 @@ public sealed class PostVerifySchemaEndpoint(
             return Error.Failure(ErrorCodes.PayloadEmpty);
         }
 
+        var groupHint = TryGetQueryOrHeader(http, ["group"], ["X-Contract-Group", "X-Schema-Group"]);
+
         if (rawBody.TrimStart().StartsWith('['))
         {
             return new VerifySchemaRequest(
@@ -60,7 +62,8 @@ public sealed class PostVerifySchemaEndpoint(
                 SampleInvalidFixtures: [],
                 RulesJson: rawBody,
                 FileName: AdminRequestHelpers.GetFileNameHint(http),
-                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http));
+                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http),
+                Group: groupHint);
         }
 
         VerifySchemaBodyDto? body = null;
@@ -91,7 +94,8 @@ public sealed class PostVerifySchemaEndpoint(
                 SampleInvalidFixtures: [],
                 OdcsYaml: rawBody,
                 FileName: AdminRequestHelpers.GetFileNameHint(http),
-                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http));
+                IdentifierConfig: AdminRequestHelpers.GetIdentifierConfigHint(http),
+                Group: groupHint);
         }
 
         if (body is null ||
@@ -102,6 +106,8 @@ public sealed class PostVerifySchemaEndpoint(
             return Error.Failure(ErrorCodes.PayloadEmpty);
         }
 
+        var group = !string.IsNullOrWhiteSpace(body.Group) ? body.Group.Trim() : groupHint;
+
         return new VerifySchemaRequest(
             SchemaJson: body.SchemaJson,
             SampleValidFixtures: body.SampleValidFixtures ?? [],
@@ -111,6 +117,28 @@ public sealed class PostVerifySchemaEndpoint(
             FileName: body.FileName ?? AdminRequestHelpers.GetFileNameHint(http),
             IdentifierConfig: body.IdentifierConfig ?? AdminRequestHelpers.GetIdentifierConfigHint(http),
             ValidationPolicy: body.ValidationPolicy,
-            AmbientFixtures: body.AmbientFixtures);
+            AmbientFixtures: body.AmbientFixtures,
+            Group: group);
+    }
+
+    private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)
+    {
+        foreach (var qk in queryKeys)
+        {
+            if (http.Query.TryGetValue(qk, out var qv) && !string.IsNullOrWhiteSpace(qv))
+            {
+                return qv.ToString().Trim();
+            }
+        }
+
+        foreach (var hk in headerKeys)
+        {
+            if (http.Headers.TryGetValue(hk, out var hv) && !string.IsNullOrWhiteSpace(hv))
+            {
+                return hv.ToString().Trim();
+            }
+        }
+
+        return null;
     }
 }

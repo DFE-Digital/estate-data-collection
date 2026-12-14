@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -18,13 +18,20 @@ public sealed partial class BlobSchemaRegistry
         CancellationToken cancellationToken = default)
     {
         var normalisedPath = DraftSchemaBlobPathParser.NormaliseDraftBlobPath(blobPath, options.Value.DraftContainerName);
-        DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(
+        var isValidPath = DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(
             normalisedPath,
             out var pathGroup,
             out var pathSchemaName,
             out var pathVersion,
             out var pathSemanticVersion,
             out var basePrefix);
+
+        if (!isValidPath)
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaVerificationFailed,
+                SchemaValidationMessages.InvalidDraftBlobPath(normalisedPath));
+        }
 
         if (DraftSchemaBlobPathParser.IsIgnoredCompanionBlob(normalisedPath, options.Value.DraftErrorBlobSuffix))
         {
@@ -58,7 +65,7 @@ public sealed partial class BlobSchemaRegistry
         string? rawRulesJson = null;
         string? rawOdcsYaml = null;
 
-        if (_odcsParser.IsOdcsYaml(content, normalisedPath))
+        if (odcsParser.IsOdcsYaml(content, normalisedPath))
         {
             rawOdcsYaml = content;
         }
@@ -132,7 +139,7 @@ public sealed partial class BlobSchemaRegistry
             }
         }
 
-        _instrumentation.DraftBlobsCleanedUp(deletedCount, options.Value.DraftContainerName, artifact.TriggerBlobPath);
+        instrumentation.DraftBlobsCleanedUp(deletedCount, options.Value.DraftContainerName, artifact.TriggerBlobPath);
         return Result.Success();
     }
 
@@ -167,7 +174,7 @@ public sealed partial class BlobSchemaRegistry
                 HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" }
             }, cancellationToken);
 
-            _instrumentation.DraftFailureRecorded(errorBlobPath, errors.Count);
+            instrumentation.DraftFailureRecorded(errorBlobPath, errors.Count);
             return Result.Success();
         }
         catch (Exception ex)

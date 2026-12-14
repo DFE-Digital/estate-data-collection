@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -154,7 +154,6 @@ public sealed class OdcsContractParser : IOdcsContractParser
 
         var hasAny = false;
         var failOn = RuleSeverity.Error;
-        string? pipelineKey = null;
         var draftPolicy = CrossSubmissionDraftPolicy.WarnOnDraftReferences;
         decimal? numericTolerance = null;
 
@@ -162,13 +161,6 @@ public sealed class OdcsContractParser : IOdcsContractParser
             RuleSeverityExtensions.TryParse(rawSeverity, out var parsedSeverity))
         {
             failOn = parsedSeverity;
-            hasAny = true;
-        }
-
-        if (TryGetCustomString(props, ["workflowPipelineKey", "validation.workflowPipelineKey"], out var rawPipelineKey) &&
-            !string.IsNullOrWhiteSpace(rawPipelineKey))
-        {
-            pipelineKey = rawPipelineKey.Trim();
             hasAny = true;
         }
 
@@ -201,7 +193,6 @@ public sealed class OdcsContractParser : IOdcsContractParser
         return new SchemaValidationPolicy
         {
             FailOnMinimumSeverity = failOn,
-            WorkflowPipelineKey = pipelineKey,
             CrossSubmissionDraftPolicy = draftPolicy,
             NumericToleranceOverride = numericTolerance,
             Steps = steps

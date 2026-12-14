@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Azure.Storage.Blobs.Models;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;

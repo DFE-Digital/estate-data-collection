@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;

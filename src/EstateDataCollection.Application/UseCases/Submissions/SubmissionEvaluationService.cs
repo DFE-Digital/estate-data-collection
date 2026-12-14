@@ -1,9 +1,13 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Abstraction.Validation;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.UseCases.Submissions.Audit;
-using EstateDataCollection.Application.Validators;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Identifiers;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -19,9 +23,6 @@ public sealed class SubmissionEvaluationService(
     IOptions<ValidationOptions> validationOptions
 ) : ISubmissionEvaluationService
 {
-    private readonly ValidationOptions _options =
-        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
-
     public async Task<SubmissionDraftInventory> LoadDraftInventoryAsync(
         Guid submissionId,
         CancellationToken cancellationToken = default)
@@ -32,7 +33,7 @@ public sealed class SubmissionEvaluationService(
             return raw ?? Result<IReadOnlyList<SubmissionDraftItem>>.Success([]);
         }
 
-        var draftItemsResult = await SubmissionExecutionScope.StepAsync(
+        var draftItemsResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.GetDraftItems,
             FetchDraftItems,
             items => new ProcessStepDetails(
@@ -68,7 +69,7 @@ public sealed class SubmissionEvaluationService(
 
         if (inventory.Count > 1)
         {
-            return Task.FromResult(SubmissionExecutionScope.StepResultSync(
+            return Task.FromResult(ExecutionScope.StepResultSync(
                 SubmissionProcessCatalog.DraftPayloadMerger,
                 () => DraftPayloadMerger.Merge(inventory.Items),
                 _ => new ProcessStepDetails(
@@ -80,7 +81,7 @@ public sealed class SubmissionEvaluationService(
                     Summary: err.Description ?? err.Code)));
         }
 
-        return SubmissionExecutionScope.StepAsync(
+        return ExecutionScope.StepAsync(
             SubmissionProcessCatalog.GetDraftPayload,
             () => infrastructure.GetDraftPayloadAsync(submissionId, cancellationToken),
             payload => new ProcessStepDetails(
@@ -129,7 +130,7 @@ public sealed class SubmissionEvaluationService(
             .Append(incomingPayload)
             .ToList();
 
-        var mergeResult = SubmissionExecutionScope.StepResultSync(
+        var mergeResult = ExecutionScope.StepResultSync(
             SubmissionProcessCatalog.DraftPayloadMerger,
             () => DraftPayloadMerger.MergeJsonPayloads(payloadsToMerge),
             _ => new ProcessStepDetails(
@@ -150,7 +151,7 @@ public sealed class SubmissionEvaluationService(
         int schemaVersion,
         CancellationToken cancellationToken = default)
     {
-        return SubmissionExecutionScope.StepAsync(
+        return ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SchemaResolution,
             () => registry.GetExplicitSchemaAsync(schemaName, schemaVersion, cancellationToken),
             resolved => new ProcessStepDetails(Summary: $"{resolved.Metadata.Name} v{resolved.Metadata.Version}"));
@@ -171,7 +172,7 @@ public sealed class SubmissionEvaluationService(
             return ResolveSchemaWithStampAsync(session, session.SchemaVersion, cancellationToken);
         }
 
-        return SubmissionExecutionScope.StepAsync(
+        return ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SchemaResolution,
             async () =>
             {
@@ -193,12 +194,19 @@ public sealed class SubmissionEvaluationService(
 
                     if (matching.Count > 0)
                     {
-                        var best = matching
-                            .OrderByDescending(v => Domain.Schema.SemanticVersionValue.TryParse(v.SemanticVersion, out var sv)
-                                ? sv
-                                : default(Domain.Schema.SemanticVersionValue?))
-                            .ThenByDescending(v => v.Version)
-                            .First();
+                        // When mixing SemVer and legacy non-SemVer active versions under "*", fall back
+                        // to monotonic Version ordering so a newer non-SemVer v2 is not ranked below an older SemVer v1.
+                        var allHaveParseableSemVer = matching.All(v =>
+                            Domain.Schema.SemanticVersionValue.TryParse(v.SemanticVersion, out _));
+
+                        var best = allHaveParseableSemVer
+                            ? matching
+                                .OrderByDescending(v => Domain.Schema.SemanticVersionValue.Parse(v.SemanticVersion!))
+                                .ThenByDescending(v => v.Version)
+                                .First()
+                            : matching
+                                .OrderByDescending(v => v.Version)
+                                .First();
 
                         targetVersion = best.Version;
                     }
@@ -235,19 +243,31 @@ public sealed class SubmissionEvaluationService(
 
     private static bool MatchesFloatingPattern(Domain.Schema.SchemaMetadata candidate, string pattern)
     {
-        if (pattern == "*")
+        if (Domain.Schema.SemanticVersionValue.TryParse(candidate.SemanticVersion, out var semVer))
         {
-            return true;
+            return semVer.MatchesPinPattern(pattern);
         }
 
-        return Domain.Schema.SemanticVersionValue.TryParse(candidate.SemanticVersion, out var semVer) &&
-               semVer.MatchesPinPattern(pattern);
+        return pattern == "*";
+    }
+
+    public Task<Result<PayloadEvaluationResult>> EvaluatePayloadAsync(
+        string rawPayloadJson,
+        SubmissionSession session,
+        bool isDraftUpdate,
+        CancellationToken cancellationToken = default)
+    {
+        var operationKind = isDraftUpdate
+            ? WorkflowOperationKind.SubmissionDraft
+            : WorkflowOperationKind.SubmissionFinalise;
+
+        return EvaluatePayloadAsync(rawPayloadJson, session, operationKind, cancellationToken);
     }
 
     public async Task<Result<PayloadEvaluationResult>> EvaluatePayloadAsync(
         string rawPayloadJson,
         SubmissionSession session,
-        bool isDraftUpdate,
+        WorkflowOperationKind operationKind,
         CancellationToken cancellationToken = default)
     {
         var schemaResult = await ResolveSchemaForSessionAsync(session, cancellationToken);
@@ -260,25 +280,47 @@ public sealed class SubmissionEvaluationService(
             rawPayloadJson,
             schemaResult.Value,
             session,
-            isDraftUpdate,
+            operationKind,
             cancellationToken);
     }
 
-    public async Task<Result<PayloadEvaluationResult>> EvaluateResolvedPayloadAsync(
+    public Task<Result<PayloadEvaluationResult>> EvaluateResolvedPayloadAsync(
         string rawPayloadJson,
         ResolvedSchema schema,
         SubmissionSession session,
         bool isDraftUpdate,
         CancellationToken cancellationToken = default)
     {
-        var ambientScope = SubmissionExecutionScope.Current;
-        var countBefore = ambientScope?.Processes.Count ?? 0;
+        var operationKind = isDraftUpdate
+            ? WorkflowOperationKind.SubmissionDraft
+            : WorkflowOperationKind.SubmissionFinalise;
 
-        var validationResult = await validationService.ValidatePayloadWithTraceAsync(
-            rawPayloadJson,
-            schema,
-            isDraftUpdate,
-            cancellationToken);
+        return EvaluateResolvedPayloadAsync(rawPayloadJson, schema, session, operationKind, cancellationToken);
+    }
+
+    public async Task<Result<PayloadEvaluationResult>> EvaluateResolvedPayloadAsync(
+        string rawPayloadJson,
+        ResolvedSchema schema,
+        SubmissionSession session,
+        WorkflowOperationKind operationKind,
+        CancellationToken cancellationToken = default)
+    {
+        var ambientScope = ExecutionScope.Current;
+        var countBefore = ambientScope?.Processes.Count ?? 0;
+        var isDraftUpdate = operationKind == WorkflowOperationKind.SubmissionDraft;
+
+        var validationResult = operationKind is WorkflowOperationKind.SubmissionDraft or WorkflowOperationKind.SubmissionFinalise
+            ? await validationService.ValidatePayloadWithTraceAsync(
+                rawPayloadJson,
+                schema,
+                isDraftUpdate,
+                cancellationToken)
+            : await validationService.ValidatePayloadWithTraceAsync(
+                rawPayloadJson,
+                schema,
+                operationKind,
+                ambientFixtures: null,
+                cancellationToken);
 
         if (validationResult.IsFailure)
         {
@@ -286,7 +328,7 @@ public sealed class SubmissionEvaluationService(
         }
 
         // Support mocked IPayloadValidationService instances that return pre-built traces
-        // rather than recording into the ambient SubmissionExecutionScope.Current.
+        // rather than recording into the ambient ExecutionScope.Current.
         if (ambientScope is not null &&
             ambientScope.Processes.Count == countBefore &&
             validationResult.Value.ProcessesExecuted.Count > 0)
@@ -295,7 +337,7 @@ public sealed class SubmissionEvaluationService(
         }
 
         var report = validationResult.Value;
-        var shouldCheckIdentifier = !isDraftUpdate || _options.ValidateIdentifierOnDraftUpdate;
+        var shouldCheckIdentifier = !isDraftUpdate || validationOptions.Value.ValidateIdentifierOnDraftUpdate;
         var identifierEval = report.IdentifierEvaluation ?? EvaluateIdentifier(rawPayloadJson, schema, shouldCheckIdentifier);
         var auditIdentifier = BuildAuditIdentifier(session, identifierEval.Identifier);
 
@@ -305,7 +347,8 @@ public sealed class SubmissionEvaluationService(
             IdentifierEvaluation: identifierEval,
             AuditIdentifier: auditIdentifier,
             Issues: report.EffectiveIssues,
-            AllIssues: report.AllIssues ?? report.Errors);
+            AllIssues: report.AllIssues ?? report.Errors,
+            ErrorPolicy: report.ErrorPolicy);
     }
 
     public bool IsMissingDraftError(Error error)
@@ -332,11 +375,11 @@ public sealed class SubmissionEvaluationService(
         ResolvedSchema schema,
         bool recordScopeStep)
     {
-        if (SubmissionExecutionScope.Current is not null && recordScopeStep)
+        if (ExecutionScope.Current is not null && recordScopeStep)
         {
-            return SubmissionExecutionScope.StepSync(
+            return ExecutionScope.StepSync(
                 SubmissionProcessCatalog.IdentifierExtractor,
-                () => PayloadIdentifierExtractor.Evaluate(rawPayloadJson, schema, _options),
+                () => PayloadIdentifierExtractor.Evaluate(rawPayloadJson, schema, validationOptions.Value),
                 eval => !eval.IsValid && eval.ValidationError is not null
                     ? new ProcessStepDetails(
                         SubmissionProcessOutcome.ValidationErrorsFound,
@@ -354,6 +397,6 @@ public sealed class SubmissionEvaluationService(
                         Summary: eval.Identifier is { } id ? $"{id.Type}={id.Value}" : WorkflowMessages.IdentifierNotRequiredBySchema));
         }
 
-        return PayloadIdentifierExtractor.Evaluate(rawPayloadJson, schema, _options);
+        return PayloadIdentifierExtractor.Evaluate(rawPayloadJson, schema, validationOptions.Value);
     }
 }

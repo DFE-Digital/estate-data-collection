@@ -4,7 +4,7 @@ using EstateDataCollection.Common.Results;
 namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
-/// Per-schema-version validation policy governing severity gating, optional workflow pipeline override,
+/// Per-schema-version validation policy governing severity gating, workflow step toggles/settings,
 /// cross-submission draft referencing behaviour, and numeric tolerance overrides.
 /// </summary>
 public sealed record SchemaValidationPolicy
@@ -17,11 +17,6 @@ public sealed record SchemaValidationPolicy
     /// Setting Warning escalates warnings to fail IsSuccessful.
     /// </summary>
     public RuleSeverity FailOnMinimumSeverity { get; init; } = RuleSeverity.Error;
-
-    /// <summary>
-    /// Optional coded workflow pipeline key override. Null resolves the global "Default" pipeline.
-    /// </summary>
-    public string? WorkflowPipelineKey { get; init; } = null;
 
     /// <summary>
     /// Controls how cross-submission lookups handle references to unfinalised Draft sibling submissions.
@@ -86,9 +81,6 @@ public sealed record SchemaValidationPolicy
 
         return this with
         {
-            WorkflowPipelineKey = string.IsNullOrWhiteSpace(WorkflowPipelineKey)
-                ? null
-                : WorkflowPipelineKey.Trim(),
             Steps = normalisedSteps
         };
     }
