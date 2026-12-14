@@ -105,10 +105,10 @@ Draft contracts dropped under `draft-schemas/qa-ingest/{schemaName}.odcs.yaml` o
 
 When real QA or non-submission runtime endpoints/events are introduced, they plug in via:
 
-1. **Dedicated `IBuiltInPipeline` (or future `.yml` workflow):**
-   - Declare a self-contained pipeline file (e.g., `QaIngestPipeline.cs : IBuiltInPipeline`) specifying its `Name`, `Mode` (`WorkflowExecutionMode.Direct` for synchronous HTTP validation or `WorkflowExecutionMode.Queued` for asynchronous event fan-out), `Triggers` (`Endpoint` or `Event`), and exact inline `Steps`.
-2. **Endpoint / Event Trigger Binding:**
-   - The Azure Function endpoint/event explicitly invokes `IPipelineDispatcher.RunDirectAsync(...)` or `IPipelineDispatcher.DispatchEventAsync(...)` — keeping the endpoint in control of what executes.
+1. **Dedicated `IBuiltInPipeline` (or future `.yml` workflow) + Typed `IEvent`:**
+   - Declare a self-contained pipeline file (e.g., `QaIngestPipeline.cs : IBuiltInPipeline`) specifying its `Name`, `Mode` (`WorkflowExecutionMode.Direct` for synchronous HTTP validation or `WorkflowExecutionMode.Queued` for asynchronous event fan-out), event `Triggers` (`WorkflowTriggerBinding.ForEvent<QaIngestValidatingEvent>()`), and exact inline `Steps`.
+2. **Event Dispatch via `IPipelineDispatcher`:**
+   - The UseCase or Azure Function handler emits the typed `IEvent` into `IPipelineDispatcher.RunDirectForEventAsync(...)` or `IPipelineDispatcher.DispatchEventAsync(...)` — keeping callers decoupled from pipeline names and underlying trigger mechanics.
 3. **Run-Specific Context via `ExecutionScope`:**
    - Pass domain-appropriate context keys (e.g., `batch.id`, `source.system`, `qa.run_id`, `schema.name`, `schema.group`) into `ExecutionScope` so OpenTelemetry spans, `edc.execution.*` metrics, and structured logs carry meaningful correlation tags without requiring a `SubmissionSession` or `SubmissionId`.
 

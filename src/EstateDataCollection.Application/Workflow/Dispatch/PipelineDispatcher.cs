@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Execution;
@@ -6,15 +7,12 @@ using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
-using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
-using EstateDataCollection.Common.Security;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.Workflow.Dispatch;
@@ -32,6 +30,8 @@ public sealed class PipelineDispatcher(
     IActorContext? actorContext = null
 ) : IPipelineDispatcher
 {
+    private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly IPipelineRegistry _registry =
         registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly IWorkflowRunner _runner =
@@ -71,39 +71,63 @@ public sealed class PipelineDispatcher(
         return ExecuteDirectAsync(definition, input, cancellationToken);
     }
 
-    public Task<Result<PayloadValidationReport>> RunDirectForTriggerAsync(
-        WorkflowTriggerBinding trigger,
+    public Task<Result<PayloadValidationReport>> RunDirectForEventAsync(
+        IEvent triggerEvent,
         PipelineRunInput input,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(triggerEvent);
         ArgumentNullException.ThrowIfNull(input);
 
-        var definition = _registry.ResolveDirectForTrigger(trigger);
+        var definition = _registry.ResolveDirectForEvent(triggerEvent.EventName);
         if (definition is null)
         {
             return Task.FromResult(Result<PayloadValidationReport>.Failure(
                 Error.Validation(
                     ErrorCodes.SchemaVerificationFailed.GetName(),
-                    WorkflowMessages.WorkflowTriggerNotRegistered(trigger.Kind, trigger.Name))));
+                    WorkflowMessages.WorkflowEventNotRegistered(triggerEvent.EventName))));
         }
 
-        return ExecuteDirectAsync(definition, input, cancellationToken);
+        var mergedContext = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (triggerEvent is PipelineEvent { ScopeContext.Count: > 0 } dynamicEvent)
+        {
+            foreach (var (key, value) in dynamicEvent.ScopeContext)
+            {
+                mergedContext[key] = value;
+            }
+        }
+
+        if (input.ScopeContext is { Count: > 0 })
+        {
+            foreach (var (key, value) in input.ScopeContext)
+            {
+                mergedContext[key] = value;
+            }
+        }
+
+        mergedContext["workflow.trigger_event"] = triggerEvent.EventName;
+
+        var enrichedInput = input with
+        {
+            SubmissionId = input.SubmissionId ?? (triggerEvent as PipelineEvent)?.SubmissionId,
+            ScopeContext = mergedContext
+        };
+
+        return ExecuteDirectAsync(definition, enrichedInput, cancellationToken);
     }
 
     public async Task<Result<PipelineDispatchReceipt>> DispatchEventAsync(
-        PipelineEvent pipelineEvent,
+        IEvent triggerEvent,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(pipelineEvent);
+        ArgumentNullException.ThrowIfNull(triggerEvent);
 
-        var trigger = new WorkflowTriggerBinding(pipelineEvent.TriggerKind, pipelineEvent.EventName);
-        var subscribers = _registry.ResolveQueuedForTrigger(trigger);
+        var subscribers = _registry.ResolveQueuedForEvent(triggerEvent.EventName);
 
         var originExecutionId = ExecutionScope.Current?.ExecutionId ?? Guid.CreateVersion7();
         if (subscribers.Count == 0)
         {
-            return new PipelineDispatchReceipt(originExecutionId, pipelineEvent.EventName, []);
+            return new PipelineDispatchReceipt(originExecutionId, triggerEvent.EventName, []);
         }
 
         var enqueued = new List<string>(subscribers.Count);
@@ -111,7 +135,7 @@ public sealed class PipelineDispatcher(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var message = BuildRunMessage(definition, pipelineEvent, originExecutionId);
+            var message = BuildRunMessage(definition, triggerEvent, originExecutionId);
             var enqueueResult = await _pipelineQueue.EnqueueAsync(message, cancellationToken);
             if (enqueueResult.IsFailure)
             {
@@ -122,15 +146,15 @@ public sealed class PipelineDispatcher(
         }
 
         ExecutionScope.Current?.SetContext("workflow.enqueued_pipelines", string.Join(",", enqueued));
-        return new PipelineDispatchReceipt(originExecutionId, pipelineEvent.EventName, enqueued);
+        return new PipelineDispatchReceipt(originExecutionId, triggerEvent.EventName, enqueued);
     }
 
     public async Task<Result<PipelineDispatchReceipt>> EnqueueAsync(
         string pipelineName,
-        PipelineEvent pipelineEvent,
+        IEvent triggerEvent,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(pipelineEvent);
+        ArgumentNullException.ThrowIfNull(triggerEvent);
 
         var definition = _registry.GetByName(pipelineName);
         if (definition is null)
@@ -141,7 +165,7 @@ public sealed class PipelineDispatcher(
         }
 
         var originExecutionId = ExecutionScope.Current?.ExecutionId ?? Guid.CreateVersion7();
-        var message = BuildRunMessage(definition, pipelineEvent, originExecutionId);
+        var message = BuildRunMessage(definition, triggerEvent, originExecutionId);
         var enqueueResult = await _pipelineQueue.EnqueueAsync(message, cancellationToken);
         if (enqueueResult.IsFailure)
         {
@@ -149,7 +173,7 @@ public sealed class PipelineDispatcher(
         }
 
         ExecutionScope.Current?.SetContext("workflow.enqueued_pipelines", definition.Name);
-        return new PipelineDispatchReceipt(originExecutionId, pipelineEvent.EventName, [definition.Name]);
+        return new PipelineDispatchReceipt(originExecutionId, triggerEvent.EventName, [definition.Name]);
     }
 
     private async Task<Result<PayloadValidationReport>> ExecuteDirectAsync(
@@ -223,7 +247,7 @@ public sealed class PipelineDispatcher(
 
     private PipelineRunMessage BuildRunMessage(
         WorkflowDefinition definition,
-        PipelineEvent pipelineEvent,
+        IEvent triggerEvent,
         Guid originExecutionId)
     {
         var mergedContext = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -235,23 +259,28 @@ public sealed class PipelineDispatcher(
             }
         }
 
-        if (pipelineEvent.ScopeContext is { Count: > 0 })
+        var dynamicEvent = triggerEvent as PipelineEvent;
+        if (dynamicEvent?.ScopeContext is { Count: > 0 })
         {
-            foreach (var (key, value) in pipelineEvent.ScopeContext)
+            foreach (var (key, value) in dynamicEvent.ScopeContext)
             {
                 mergedContext[key] = value;
             }
         }
 
-        var submissionId = pipelineEvent.SubmissionId ??
+        var submissionId = dynamicEvent?.SubmissionId ??
             (ExecutionScope.Current?.SubmissionId is { } id && id != Guid.Empty ? id : null);
+
+        var payloadJson = dynamicEvent is not null
+            ? dynamicEvent.PayloadJson
+            : JsonSerializer.Serialize(triggerEvent, triggerEvent.GetType(), EventJsonOptions);
 
         return new PipelineRunMessage(
             ExecutionId: Guid.CreateVersion7(),
             OriginExecutionId: originExecutionId,
             PipelineName: definition.Name,
-            TriggerName: pipelineEvent.EventName,
-            PayloadJson: pipelineEvent.PayloadJson,
+            TriggerName: triggerEvent.EventName,
+            PayloadJson: payloadJson,
             SubmissionId: submissionId,
             ScopeContext: mergedContext.Count > 0 ? mergedContext : null,
             ActorDisplay: actorContext?.IsAuthenticated == true ? actorContext.AuditActorDisplay : null,

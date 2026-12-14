@@ -12,9 +12,9 @@ public interface IPipelineRegistry : IApplication
 {
     WorkflowDefinition? GetByName(string pipelineName);
 
-    WorkflowDefinition? ResolveDirectForTrigger(WorkflowTriggerBinding trigger);
+    WorkflowDefinition? ResolveDirectForEvent(string eventName);
 
-    IReadOnlyList<WorkflowDefinition> ResolveQueuedForTrigger(WorkflowTriggerBinding trigger);
+    IReadOnlyList<WorkflowDefinition> ResolveQueuedForEvent(string eventName);
 
     IReadOnlyList<WorkflowDefinition> GetAll();
 }

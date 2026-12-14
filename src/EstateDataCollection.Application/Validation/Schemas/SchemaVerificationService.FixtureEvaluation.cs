@@ -1,16 +1,12 @@
 using System.Diagnostics;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Identifiers;
 using EstateDataCollection.Application.Validation.Rules;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
-using EstateDataCollection.Application.Workflow.Pipelines;
-using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
@@ -131,20 +127,21 @@ public sealed partial class SchemaVerificationService
         CancellationToken cancellationToken)
     {
         var runStart = Stopwatch.GetTimestamp();
-        var runResult = await _pipelineDispatcher.RunDirectAsync(
-            PipelineNames.SchemaVerify,
+        var scopeContext = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["schema.name"] = candidateResolvedSchema.Metadata.Name,
+            ["schema.group"] = candidateResolvedSchema.Metadata.Group,
+            ["fixture.id"] = fixtureId
+        };
+        var runResult = await _pipelineDispatcher.RunDirectForEventAsync(
+            new SchemaVerificationRequestedEvent(),
             new PipelineRunInput(
                 Schema: candidateResolvedSchema,
                 RawPayloadJson: payload,
                 Options: _validationOptions,
                 AmbientFixtures: ambientFixtures,
                 GroupProfile: groupProfile,
-                ScopeContext: new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["schema.name"] = candidateResolvedSchema.Metadata.Name,
-                    ["schema.group"] = candidateResolvedSchema.Metadata.Group,
-                    ["fixture.id"] = fixtureId
-                }),
+                ScopeContext: scopeContext),
             cancellationToken);
         var runTicks = Stopwatch.GetTimestamp() - runStart;
 
@@ -380,20 +377,21 @@ public sealed partial class SchemaVerificationService
         if (candidateResolvedSchema is not null)
         {
             var runStart = Stopwatch.GetTimestamp();
-            var runResult = await _pipelineDispatcher.RunDirectAsync(
-                PipelineNames.SchemaVerify,
+            var scopeContext = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["schema.name"] = candidateResolvedSchema.Metadata.Name,
+                ["schema.group"] = candidateResolvedSchema.Metadata.Group,
+                ["fixture.id"] = fixtureId
+            };
+            var runResult = await _pipelineDispatcher.RunDirectForEventAsync(
+                new SchemaVerificationRequestedEvent(),
                 new PipelineRunInput(
                     Schema: candidateResolvedSchema,
                     RawPayloadJson: payload,
                     Options: _validationOptions,
                     AmbientFixtures: ambientFixtures,
                     GroupProfile: groupProfile,
-                    ScopeContext: new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["schema.name"] = candidateResolvedSchema.Metadata.Name,
-                        ["schema.group"] = candidateResolvedSchema.Metadata.Group,
-                        ["fixture.id"] = fixtureId
-                    }),
+                    ScopeContext: scopeContext),
                 cancellationToken);
             var runTicks = Stopwatch.GetTimestamp() - runStart;
 

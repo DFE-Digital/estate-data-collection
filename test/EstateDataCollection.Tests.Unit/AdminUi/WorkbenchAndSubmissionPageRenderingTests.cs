@@ -10,6 +10,7 @@ using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
 using EstateDataCollection.Application.Workflow.Catalog;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -204,8 +205,8 @@ public sealed class WorkbenchAndSubmissionPageRenderingTests
                     Mode: WorkflowExecutionMode.Direct,
                     Triggers:
                     [
-                        new WorkflowTriggerDescriptor(WorkflowTriggerKind.Endpoint, "FinaliseSubmission"),
-                        new WorkflowTriggerDescriptor(WorkflowTriggerKind.Endpoint, "GetSubmissionStatus")
+                        new WorkflowTriggerDescriptor(nameof(SubmissionFinaliseValidatingEvent)),
+                        new WorkflowTriggerDescriptor(nameof(SubmissionStatusCheckingEvent))
                     ],
                     Steps:
                     [
@@ -255,8 +256,8 @@ public sealed class WorkbenchAndSubmissionPageRenderingTests
         decoded.Should().Contain("Hard");
         decoded.Should().Contain("Error Policy:");
         decoded.Should().Contain("1 step");
-        decoded.Should().Contain("Endpoint: FinaliseSubmission");
-        decoded.Should().Contain("Endpoint: GetSubmissionStatus");
+        decoded.Should().Contain(nameof(SubmissionFinaliseValidatingEvent));
+        decoded.Should().Contain(nameof(SubmissionStatusCheckingEvent));
         decoded.Should().Contain("Ordered Steps");
         decoded.Should().Contain("submission-finalise.json-schema");
         decoded.Should().Contain("Validation:JsonSchema");

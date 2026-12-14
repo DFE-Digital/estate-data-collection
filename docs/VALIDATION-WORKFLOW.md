@@ -51,9 +51,9 @@ Every composable workflow step inherits from `WorkflowStepBase : IWorkflowStep` 
 
 Endpoints, events, and validation services (`PayloadValidationService` and `SchemaVerificationService`) execute pipelines through **`IPipelineDispatcher`** rather than letting schema metadata pick arbitrary pipelines:
 
-1. Each built-in pipeline lives in its own self-contained file implementing **`IBuiltInPipeline`** (`SubmissionDraftPipeline`, `SubmissionStatusPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`), declaring its canonical `Name`, `Mode` (`WorkflowExecutionMode.Direct` or `WorkflowExecutionMode.Queued`), `ErrorPolicy` (`WorkflowErrorPolicy.Soft` or `WorkflowErrorPolicy.Hard`), `Triggers`, and inline `Steps`.
+1. Each built-in pipeline lives in its own self-contained file implementing **`IBuiltInPipeline`** (`SubmissionDraftPipeline`, `SubmissionStatusPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`), declaring its canonical `Name`, `Mode` (`WorkflowExecutionMode.Direct` or `WorkflowExecutionMode.Queued`), `ErrorPolicy` (`WorkflowErrorPolicy.Soft` or `WorkflowErrorPolicy.Hard`), event `Triggers` (`WorkflowTriggerBinding.ForEvent<TEvent>()`), and inline `Steps`.
 2. Scrutor discovers all `IBuiltInPipeline` implementations via DI (ADR 0011), and `BuiltInWorkflowDefinitionProvider` constructs immutable `WorkflowDefinition` records once at startup for `IPipelineRegistry` (future `.yml` workflow loaders plug into the same `IWorkflowDefinitionProvider` contract).
-3. `IPipelineDispatcher` executes `Direct` pipelines inline inside an ambient **`ExecutionScope`** (carrying `SubmissionId` when present plus arbitrary run-specific context metadata such as `schema.name`, `schema.version`, `fixture.id`) and dispatches `Queued` event triggers via `IPipelineQueue`.
+3. `IPipelineDispatcher` routes **`IEvent`** instances (typed `IEvent` records whose class/file name is the event name — e.g. `SubmissionDraftValidatingEvent`, `SubmissionFinaliseValidatingEvent`, `SchemaVerificationRequestedEvent`, and `SubmissionFinalisedEvent` — or dynamic `PipelineEvent` envelopes) by event name: `RunDirectForEventAsync(...)` executes the matching `Direct` pipeline inline inside an ambient **`ExecutionScope`** (tagging `workflow.trigger_event` plus run-specific metadata such as `schema.name`, `schema.version`, `fixture.id`), `RunDirectAsync(pipelineName, ...)` remains available for explicit pipeline invocation, and `DispatchEventAsync(...)` fans out `Queued` event subscribers via `IPipelineQueue`.
 4. `WorkflowContext` is seeded with strongly-typed **`IWorkflowContextItem`** objects accessed via `SetItem<T>`, `TryGetItem<T>`, `GetItem<T>`, and `GetRequiredItem<T>`:
    - `PayloadContextItem` — raw JSON submission payload.
    - `SubmissionFlowContextItem` — submission ID, `IsDraftUpdate` flag, and sibling draft count.
@@ -88,12 +88,12 @@ Optional infrastructure providers are always registered as non-null dependencies
 
 ## 3. Pipelines & Execution Orchestration
 
-The service runs **trigger-owned validation pipelines** orchestrated through `IPipelineDispatcher` and `WorkflowRunner`:
+The service runs **event-triggered validation pipelines** orchestrated through `IEvent`, `IPipelineDispatcher`, and `WorkflowRunner`:
 
-1. **`submission-draft` (`SubmissionDraftPipeline`)** — `Direct` / `Soft` pipeline bound to `Endpoint: UpdateSubmission`, evaluating incremental draft payloads (`WorkflowOperationKind.SubmissionDraft`) with `QualityRules` gated on `NoCriticalIssues` and `DependsOnSteps: ["json-schema"]`.
-2. **`submission-status` (`SubmissionStatusPipeline`)** — `Direct` / `Soft` pipeline bound to `Endpoint: GetSubmissionStatus`, `Endpoint: CheckSubmission`, and `Endpoint: GetSubmissionDetail`, evaluating merged draft payloads (`WorkflowOperationKind.SubmissionStatus`) for read-only readiness checks and Admin UI inspection with `CrossSubmissionDraftPolicy` parity and independent step/operation targeting.
-3. **`submission-finalise` (`SubmissionFinalisePipeline`)** — `Direct` / `Hard` pipeline bound to `Endpoint: FinaliseSubmission`, enforcing full strict validation (`WorkflowOperationKind.SubmissionFinalise`) and `CrossSubmissionDraftPolicy` prior to promoting the submission.
-4. **`schema-verify` (`SchemaVerifyPipeline`)** — `Direct` / `Soft` pipeline bound to `Endpoint: VerifySchema` and `Event: IngestDraftSchemaOnBlobCreated`, evaluating `.valid.json` / `.invalid.json` regression fixtures (`WorkflowOperationKind.SchemaVerify`) with `QualityRules` set to `RunCondition: Always`.
+1. **`submission-draft` (`SubmissionDraftPipeline`)** — `Direct` / `Soft` pipeline triggered by `SubmissionDraftValidatingEvent`, evaluating incremental draft payloads (`WorkflowOperationKind.SubmissionDraft`) with `QualityRules` gated on `NoCriticalIssues` and `DependsOnSteps: ["json-schema"]`.
+2. **`submission-status` (`SubmissionStatusPipeline`)** — `Direct` / `Soft` pipeline triggered by `SubmissionStatusCheckingEvent`, evaluating merged draft payloads (`WorkflowOperationKind.SubmissionStatus`) for read-only readiness checks and Admin UI inspection with `CrossSubmissionDraftPolicy` parity and independent step/operation targeting.
+3. **`submission-finalise` (`SubmissionFinalisePipeline`)** — `Direct` / `Hard` pipeline triggered by `SubmissionFinaliseValidatingEvent`, enforcing full strict validation (`WorkflowOperationKind.SubmissionFinalise`) and `CrossSubmissionDraftPolicy` prior to promoting the submission (followed by emitting `SubmissionFinalisedEvent` to queued subscribers).
+4. **`schema-verify` (`SchemaVerifyPipeline`)** — `Direct` / `Soft` pipeline triggered by `SchemaVerificationRequestedEvent`, evaluating `.valid.json` / `.invalid.json` regression fixtures (`WorkflowOperationKind.SchemaVerify`) with `QualityRules` set to `RunCondition: Always`.
 
 > **Pipeline `ErrorPolicy` vs. UseCase Enforcement:** Each pipeline declares `WorkflowErrorPolicy` (`Soft` or `Hard`), which flows onto `PayloadValidationReport` (`HasBlockingErrors` / `ShouldReject`) and `GET /api/workflows`. The pipeline controls step composition, operation kind, and declarative error posture, while the invoking UseCase enforces HTTP responses, persistence, and audit outcomes (e.g. `FinaliseSubmissionUseCase` rejects with `422` when `ShouldReject` is `true`, whereas `UpdateSubmissionUseCase`, `GetSubmissionStatusUseCase`, and `GetSubmissionDetailUseCase` return `200 OK` with pending errors).
 
@@ -113,7 +113,7 @@ Each built-in pipeline lives in its own `.cs` file under `src/EstateDataCollecti
 
 ```mermaid
 flowchart TD
-    Start["IPipelineDispatcher.RunDirectAsync(pipelineName, input)"] --> S1["Step 1: json-schema (Default On)"]
+    Start["IPipelineDispatcher.RunDirectForEventAsync(IEvent, input)"] --> S1["Step 1: json-schema (Default On)"]
     S1 --> S2["Step 2: identifier-extraction (Default On)"]
     S2 --> S3["Step 3: payload-entity-enrichment (Opt-In)"]
     S3 --> S4["Step 4: cross-submission-enrichment (Opt-In)"]

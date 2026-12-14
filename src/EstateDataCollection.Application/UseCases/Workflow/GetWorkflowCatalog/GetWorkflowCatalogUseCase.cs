@@ -172,7 +172,7 @@ public sealed class GetWorkflowCatalogUseCase(
             }
 
             var triggerDescriptors = def.Triggers
-                .Select(t => new WorkflowTriggerDescriptor(t.Kind, t.Name))
+                .Select(t => new WorkflowTriggerDescriptor(t.EventName))
                 .ToArray();
 
             pipelines.Add(new WorkflowPipelineDescriptor(

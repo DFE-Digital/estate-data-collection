@@ -23,6 +23,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
@@ -521,7 +522,7 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionFinalise,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()],
                 Steps:
                 [
                     new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false),
@@ -589,13 +590,13 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionFinalise,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()],
                 Steps: [new(WorkflowStepIds.ReferenceDataEnrichment, Required: false)],
                 OperationKind: WorkflowOperationKind.SubmissionFinalise),
             new WorkflowDefinition(
                 Name: PipelineNames.SchemaVerify,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "VerifySchema")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SchemaVerificationRequestedEvent>()],
                 Steps: [new(WorkflowStepIds.ReferenceDataEnrichment, Required: false)],
                 OperationKind: WorkflowOperationKind.SchemaVerify)
         ]);

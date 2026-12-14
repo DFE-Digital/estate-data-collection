@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using EstateDataCollection.Application;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
@@ -15,6 +16,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Models;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Runners;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
@@ -212,17 +214,13 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         registry.GetByName(PipelineNames.SubmissionFinalise)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Hard);
         registry.GetByName(PipelineNames.SchemaVerify)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
 
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "FinaliseSubmission"))
+        registry.ResolveDirectForEvent(nameof(SubmissionFinaliseValidatingEvent))
             ?.Name.Should().Be(PipelineNames.SubmissionFinalise);
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "UpdateSubmission"))
+        registry.ResolveDirectForEvent(nameof(SubmissionDraftValidatingEvent))
             ?.Name.Should().Be(PipelineNames.SubmissionDraft);
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "GetSubmissionStatus"))
+        registry.ResolveDirectForEvent(nameof(SubmissionStatusCheckingEvent))
             ?.Name.Should().Be(PipelineNames.SubmissionStatus);
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "CheckSubmission"))
-            ?.Name.Should().Be(PipelineNames.SubmissionStatus);
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "GetSubmissionDetail"))
-            ?.Name.Should().Be(PipelineNames.SubmissionStatus);
-        registry.ResolveDirectForTrigger(new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "VerifySchema"))
+        registry.ResolveDirectForEvent(nameof(SchemaVerificationRequestedEvent))
             ?.Name.Should().Be(PipelineNames.SchemaVerify);
 
         var groupOptions = scope.ServiceProvider.GetRequiredService<IOptions<ContractGroupOptions>>().Value;
@@ -230,12 +228,12 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
     }
 
     [Fact]
-    public async Task PipelineDispatcher_Should_Run_Direct_Pipeline_By_Trigger_And_Reject_Queued_Pipeline_On_RunDirectAsync()
+    public async Task PipelineDispatcher_Should_Run_Direct_Pipeline_By_Event_And_Reject_Queued_Pipeline_On_RunDirectAsync()
     {
         var queuedDef = new WorkflowDefinition(
             Name: "post-finalise-export",
             Mode: WorkflowExecutionMode.Queued,
-            Triggers: [new(WorkflowTriggerKind.Event, PipelineEvents.SubmissionFinalised)],
+            Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
         var registry = PipelineRegistry.CreateDefault([queuedDef]);
@@ -266,13 +264,26 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             RawPayloadJson: """{"urn":104521}""",
             ScopeContext: new Dictionary<string, string> { ["schema.name"] = "test-schema" });
 
-        // Direct run by endpoint trigger succeeds
-        var directReport = (await dispatcher.RunDirectForTriggerAsync(
-            new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "FinaliseSubmission"),
+        // Direct run by typed IEvent succeeds and records workflow.trigger_event onto ambient scope
+        using var scope = ExecutionScope.Start(
+            action: "FinaliseSubmission",
+            triggerKind: ExecutionTriggerKind.HttpEndpoint);
+
+        var directReport = (await dispatcher.RunDirectForEventAsync(
+            new SubmissionFinaliseValidatingEvent(),
             input)).ShouldSucceed();
 
         directReport.Errors.Should().BeEmpty();
         directReport.EngineTraces.Should().Contain(t => t.RuntimeAddress == "submission-finalise.json-schema");
+        scope.Context.Should().ContainKey("workflow.trigger_event")
+            .WhoseValue.Should().Be(nameof(SubmissionFinaliseValidatingEvent));
+
+        // Attempting RunDirectForEventAsync with an unregistered event fails descriptively
+        var unknownEventResult = await dispatcher.RunDirectForEventAsync(
+            new PipelineEvent("UnknownEvent"),
+            input);
+        unknownEventResult.IsFailure.Should().BeTrue();
+        unknownEventResult.Error.Description.Should().Contain("UnknownEvent");
 
         // Attempting RunDirectAsync against a Queued pipeline fails with validation error
         var wrongModeResult = await dispatcher.RunDirectAsync("post-finalise-export", input);
@@ -286,13 +297,13 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         var queuedA = new WorkflowDefinition(
             Name: "cde-export",
             Mode: WorkflowExecutionMode.Queued,
-            Triggers: [new(WorkflowTriggerKind.Event, PipelineEvents.SubmissionFinalised)],
+            Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
         var queuedB = new WorkflowDefinition(
             Name: "notification-dispatch",
             Mode: WorkflowExecutionMode.Queued,
-            Triggers: [new(WorkflowTriggerKind.Event, PipelineEvents.SubmissionFinalised)],
+            Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
         var registry = PipelineRegistry.CreateDefault([queuedA, queuedB]);
@@ -324,10 +335,12 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             context: new Dictionary<string, string> { ["schema.name"] = "survey-v1" });
 
         var receipt = (await dispatcher.DispatchEventAsync(
-            new PipelineEvent(
-                EventName: PipelineEvents.SubmissionFinalised,
+            new SubmissionFinalisedEvent(
                 SubmissionId: submissionId,
-                ScopeContext: new Dictionary<string, string> { ["processed.blob"] = "processed/1.json" }))).ShouldSucceed();
+                SchemaName: "survey-v1",
+                SchemaVersion: 2,
+                SchemaGroup: ContractGroupNames.Submission,
+                ProcessedBlobUri: "processed/1.json"))).ShouldSucceed();
 
         receipt.OriginExecutionId.Should().Be(scope.ExecutionId);
         receipt.EnqueuedPipelines.Should().Equal("cde-export", "notification-dispatch");
@@ -336,11 +349,13 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         enqueuedMessages.Should().OnlyContain(m =>
             m.OriginExecutionId == scope.ExecutionId &&
             m.SubmissionId == submissionId &&
-            m.TriggerName == PipelineEvents.SubmissionFinalised &&
+            m.TriggerName == nameof(SubmissionFinalisedEvent) &&
             m.ActorDisplay != null &&
+            m.PayloadJson != null &&
+            m.PayloadJson.Contains("processed/1.json", StringComparison.Ordinal) &&
+            m.PayloadJson.Contains("survey-v1", StringComparison.Ordinal) &&
             m.ScopeContext != null &&
-            m.ScopeContext["schema.name"] == "survey-v1" &&
-            m.ScopeContext["processed.blob"] == "processed/1.json");
+            m.ScopeContext["schema.name"] == "survey-v1");
         scope.Context["workflow.enqueued_pipelines"].Should().Be("cde-export,notification-dispatch");
     }
 
@@ -376,6 +391,54 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         finaliseReport.HasBlockingErrors.Should().BeTrue();
         finaliseReport.ShouldReject.Should().BeTrue();
         finaliseReport.EngineTraces.Should().Contain(t => t.RuntimeAddress == "submission-finalise.json-schema");
+    }
+
+    [Theory]
+    [InlineData(WorkflowOperationKind.SubmissionDraft, nameof(SubmissionDraftValidatingEvent), PipelineNames.SubmissionDraft)]
+    [InlineData(WorkflowOperationKind.SubmissionStatus, nameof(SubmissionStatusCheckingEvent), PipelineNames.SubmissionStatus)]
+    [InlineData(WorkflowOperationKind.SubmissionFinalise, nameof(SubmissionFinaliseValidatingEvent), PipelineNames.SubmissionFinalise)]
+    [InlineData(WorkflowOperationKind.SchemaVerify, nameof(SchemaVerificationRequestedEvent), PipelineNames.SchemaVerify)]
+    public async Task PayloadValidationService_Should_Route_Each_OperationKind_Through_Matching_Typed_Event(
+        WorkflowOperationKind operationKind,
+        string expectedEventName,
+        string expectedPipelineName)
+    {
+        var schema = new ResolvedSchemaBuilder()
+            .WithSchemaJson(SimpleSchemaJson)
+            .ConfigureMetadata(m => m.WithUrnPointer("/urn", required: true))
+            .Build();
+
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
+
+        using var scope = ExecutionScope.Start(
+            action: operationKind.ToString(),
+            triggerKind: ExecutionTriggerKind.HttpEndpoint);
+
+        var report = (await validationService.ValidatePayloadWithTraceAsync(
+            """{"urn":104521}""",
+            schema,
+            operationKind)).ShouldSucceed();
+
+        report.Errors.Should().BeEmpty();
+        scope.PipelineName.Should().Be(expectedPipelineName);
+        scope.Context.Should().ContainKey("workflow.trigger_event")
+            .WhoseValue.Should().Be(expectedEventName);
+        report.EngineTraces.Should().Contain(t => t.RuntimeAddress == $"{expectedPipelineName}.json-schema");
+    }
+
+    [Fact]
+    public void TypedEvents_Should_Derive_EventName_From_Type_While_PipelineEvent_Uses_Explicit_Name()
+    {
+        var submissionId = Guid.NewGuid();
+
+        IEvent draftEvent = new SubmissionDraftValidatingEvent(submissionId);
+        draftEvent.EventName.Should().Be(nameof(SubmissionDraftValidatingEvent));
+
+        IEvent dynamicEvent = new PipelineEvent("CustomExternalEvent", PayloadJson: "{}", SubmissionId: submissionId);
+        dynamicEvent.EventName.Should().Be("CustomExternalEvent");
+
+        var act = () => WorkflowTriggerBinding.ForEvent<PipelineEvent>();
+        act.Should().Throw<ArgumentException>();
     }
 
     public sealed record SampleTracedRequest(string Source) : ITracedExecutionRequest

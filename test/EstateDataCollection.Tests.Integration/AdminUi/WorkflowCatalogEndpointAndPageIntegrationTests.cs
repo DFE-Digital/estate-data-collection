@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
@@ -87,8 +88,8 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         var finalisePipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionFinalise);
         finalisePipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
         finalisePipeline.ErrorPolicy!.Key.Should().Be(WorkflowErrorPolicy.Hard);
-        finalisePipeline.Triggers.Should().Contain(t =>
-            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "FinaliseSubmission");
+        finalisePipeline.Triggers.Should().ContainSingle(t =>
+            t.EventName == nameof(SubmissionFinaliseValidatingEvent));
         finalisePipeline.OperationKind!.Key.Should().Be(WorkflowOperationKind.SubmissionFinalise);
         finalisePipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
             "submission-finalise.json-schema",
@@ -102,12 +103,8 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         var statusPipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionStatus);
         statusPipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
         statusPipeline.ErrorPolicy!.Key.Should().Be(WorkflowErrorPolicy.Soft);
-        statusPipeline.Triggers.Should().Contain(t =>
-            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "GetSubmissionStatus");
-        statusPipeline.Triggers.Should().Contain(t =>
-            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "CheckSubmission");
-        statusPipeline.Triggers.Should().Contain(t =>
-            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "GetSubmissionDetail");
+        statusPipeline.Triggers.Should().ContainSingle(t =>
+            t.EventName == nameof(SubmissionStatusCheckingEvent));
         statusPipeline.OperationKind!.Key.Should().Be(WorkflowOperationKind.SubmissionStatus);
         statusPipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
             "submission-status.json-schema",
@@ -178,8 +175,8 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         html.Should().Contain("Direct");
         html.Should().Contain("Hard");
         html.Should().Contain("Soft");
-        html.Should().Contain("Endpoint: FinaliseSubmission");
-        html.Should().Contain("Endpoint: GetSubmissionStatus");
+        html.Should().Contain(nameof(SubmissionFinaliseValidatingEvent));
+        html.Should().Contain(nameof(SubmissionStatusCheckingEvent));
         html.Should().Contain("Enabled (default)");
         html.Should().Contain("Opt-in (default off)");
         html.Should().Contain("jsonlogic");

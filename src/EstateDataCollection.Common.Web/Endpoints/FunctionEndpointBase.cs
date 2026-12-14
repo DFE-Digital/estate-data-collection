@@ -1,9 +1,8 @@
 using System.Text.Json;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Web.Extensions;
@@ -122,17 +121,17 @@ public abstract class FunctionEndpointBase(
     }
 
     /// <summary>
-    /// Dispatches a trigger event to subscribed <see cref="WorkflowExecutionMode.Queued"/> pipelines via
+    /// Dispatches an <see cref="IEvent"/> trigger to subscribed <see cref="WorkflowExecutionMode.Queued"/> pipelines via
     /// <see cref="IPipelineDispatcher"/>, returning <paramref name="successStatusCode"/> (defaults to <c>202 Accepted</c>)
     /// with a <see cref="PipelineDispatchReceipt"/>.
     /// </summary>
-    protected Task<IActionResult> DispatchPipelineEventAsync(
+    protected Task<IActionResult> DispatchPipelineEventAsync<TEvent>(
         string endpointName,
         IPipelineDispatcher dispatcher,
-        Func<Task<Result<PipelineEvent>>> bindEventAsync,
+        Func<Task<Result<TEvent>>> bindEventAsync,
         int successStatusCode = StatusCodes.Status202Accepted,
         string? context = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) where TEvent : IEvent
     {
         return ExecuteAsync(
             endpointName,

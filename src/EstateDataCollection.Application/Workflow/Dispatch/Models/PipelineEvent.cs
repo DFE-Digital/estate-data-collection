@@ -1,13 +1,14 @@
-using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Abstraction;
 
 namespace EstateDataCollection.Application.Workflow.Dispatch.Models;
 
 /// <summary>
-/// Event envelope raised by an endpoint, event handler, or use case to trigger subscribed queued pipelines.
+/// Generic ad-hoc <see cref="IEvent"/> envelope raised by an endpoint, event handler, or use case
+/// to trigger direct or queued pipelines dynamically by event name.
 /// </summary>
 public sealed record PipelineEvent(
     string EventName,
-    WorkflowTriggerKind TriggerKind = WorkflowTriggerKind.Event,
     string? PayloadJson = null,
     Guid? SubmissionId = null,
-    IReadOnlyDictionary<string, string>? ScopeContext = null);
+    IReadOnlyDictionary<string, string>? ScopeContext = null
+) : IEvent;

@@ -6,8 +6,8 @@ public static class WorkflowMessages
         $"Workflow pipeline '{pipelineName}' is not registered.";
     public static string WorkflowPipelineNotRegistered(string pipelineKey, object operationKind) =>
         $"Workflow pipeline '{pipelineKey}' is not registered for operation '{operationKind}'.";
-    public static string WorkflowTriggerNotRegistered(object triggerKind, string triggerName) =>
-        $"No direct workflow pipeline is registered for {triggerKind} trigger '{triggerName}'.";
+    public static string WorkflowEventNotRegistered(string eventName) =>
+        $"No direct workflow pipeline is registered for event '{eventName}'.";
     public static string WorkflowPipelineNotDirectMode(string pipelineName, object mode) =>
         $"Workflow pipeline '{pipelineName}' uses execution mode '{mode}' and cannot be executed via RunDirectAsync.";
     public static string RequiredWorkflowStepNotRegistered(string stepId) =>

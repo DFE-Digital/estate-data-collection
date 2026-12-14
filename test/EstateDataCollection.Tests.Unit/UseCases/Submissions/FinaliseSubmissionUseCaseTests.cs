@@ -11,6 +11,7 @@ using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Runners;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
@@ -182,7 +183,7 @@ public sealed class FinaliseSubmissionUseCaseTests
         var softFinaliseDef = new WorkflowDefinition(
             Name: PipelineNames.SubmissionFinalise,
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")],
+            Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()],
             Steps:
             [
                 new(WorkflowStepIds.JsonSchema),

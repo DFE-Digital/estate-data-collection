@@ -8,13 +8,13 @@ namespace EstateDataCollection.Application.Workflow.Dispatch;
 
 /// <summary>
 /// Default <see cref="IPipelineRegistry"/> that indexes pipeline definitions by canonical <see cref="WorkflowDefinition.Name"/>
-/// and by <see cref="WorkflowTriggerBinding"/> for direct and queued dispatch.
+/// and by event name (<see cref="WorkflowTriggerBinding.EventName"/>) for direct and queued dispatch.
 /// </summary>
 public sealed class PipelineRegistry : IPipelineRegistry
 {
     private readonly Dictionary<string, WorkflowDefinition> _byName;
-    private readonly Dictionary<TriggerKey, WorkflowDefinition> _directByTrigger;
-    private readonly Dictionary<TriggerKey, List<WorkflowDefinition>> _queuedByTrigger;
+    private readonly Dictionary<string, WorkflowDefinition> _directByEvent;
+    private readonly Dictionary<string, List<WorkflowDefinition>> _queuedByEvent;
 
     public PipelineRegistry(
         IEnumerable<IWorkflowDefinitionProvider> providers,
@@ -23,8 +23,8 @@ public sealed class PipelineRegistry : IPipelineRegistry
         ArgumentNullException.ThrowIfNull(providers);
 
         _byName = new Dictionary<string, WorkflowDefinition>(StringComparer.OrdinalIgnoreCase);
-        _directByTrigger = new Dictionary<TriggerKey, WorkflowDefinition>(TriggerKeyComparer.Instance);
-        _queuedByTrigger = new Dictionary<TriggerKey, List<WorkflowDefinition>>(TriggerKeyComparer.Instance);
+        _directByEvent = new Dictionary<string, WorkflowDefinition>(StringComparer.OrdinalIgnoreCase);
+        _queuedByEvent = new Dictionary<string, List<WorkflowDefinition>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var provider in providers)
         {
@@ -71,28 +71,24 @@ public sealed class PipelineRegistry : IPipelineRegistry
         return _byName.TryGetValue(pipelineName.Trim(), out var def) ? def : null;
     }
 
-    public WorkflowDefinition? ResolveDirectForTrigger(WorkflowTriggerBinding trigger)
+    public WorkflowDefinition? ResolveDirectForEvent(string eventName)
     {
-        ArgumentNullException.ThrowIfNull(trigger);
-        if (string.IsNullOrWhiteSpace(trigger.Name))
+        if (string.IsNullOrWhiteSpace(eventName))
         {
             return null;
         }
 
-        var key = new TriggerKey(trigger.Kind, trigger.Name.Trim());
-        return _directByTrigger.TryGetValue(key, out var def) ? def : null;
+        return _directByEvent.TryGetValue(eventName.Trim(), out var def) ? def : null;
     }
 
-    public IReadOnlyList<WorkflowDefinition> ResolveQueuedForTrigger(WorkflowTriggerBinding trigger)
+    public IReadOnlyList<WorkflowDefinition> ResolveQueuedForEvent(string eventName)
     {
-        ArgumentNullException.ThrowIfNull(trigger);
-        if (string.IsNullOrWhiteSpace(trigger.Name))
+        if (string.IsNullOrWhiteSpace(eventName))
         {
             return [];
         }
 
-        var key = new TriggerKey(trigger.Kind, trigger.Name.Trim());
-        return _queuedByTrigger.TryGetValue(key, out var defs) ? defs : [];
+        return _queuedByEvent.TryGetValue(eventName.Trim(), out var defs) ? defs : [];
     }
 
     public IReadOnlyList<WorkflowDefinition> GetAll()
@@ -120,41 +116,27 @@ public sealed class PipelineRegistry : IPipelineRegistry
 
         foreach (var trigger in normalised.Triggers)
         {
-            if (trigger is null || string.IsNullOrWhiteSpace(trigger.Name))
+            if (trigger is null || string.IsNullOrWhiteSpace(trigger.EventName))
             {
                 continue;
             }
 
-            var key = new TriggerKey(trigger.Kind, trigger.Name.Trim());
+            var eventKey = trigger.EventName.Trim();
             if (normalised.Mode == WorkflowExecutionMode.Direct)
             {
-                _directByTrigger[key] = normalised;
+                _directByEvent[eventKey] = normalised;
             }
             else
             {
-                if (!_queuedByTrigger.TryGetValue(key, out var list))
+                if (!_queuedByEvent.TryGetValue(eventKey, out var list))
                 {
                     list = [];
-                    _queuedByTrigger[key] = list;
+                    _queuedByEvent[eventKey] = list;
                 }
 
                 list.RemoveAll(existing => string.Equals(existing.Name, normalisedName, StringComparison.OrdinalIgnoreCase));
                 list.Add(normalised);
             }
         }
-    }
-
-    private readonly record struct TriggerKey(WorkflowTriggerKind Kind, string Name);
-
-    private sealed class TriggerKeyComparer : IEqualityComparer<TriggerKey>
-    {
-        public static readonly TriggerKeyComparer Instance = new();
-
-        public bool Equals(TriggerKey x, TriggerKey y) =>
-            x.Kind == y.Kind &&
-            string.Equals(x.Name, y.Name, StringComparison.OrdinalIgnoreCase);
-
-        public int GetHashCode(TriggerKey obj) =>
-            HashCode.Combine(obj.Kind, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Name));
     }
 }

@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 
@@ -22,8 +22,7 @@ public sealed class SchemaVerifyPipeline : IBuiltInPipeline
 
     public IReadOnlyList<WorkflowTriggerBinding> Triggers { get; } =
     [
-        new(WorkflowTriggerKind.Endpoint, "VerifySchema"),
-        new(WorkflowTriggerKind.Event, PipelineEvents.DraftSchemaUploaded)
+        WorkflowTriggerBinding.ForEvent<SchemaVerificationRequestedEvent>()
     ];
 
     public IReadOnlyList<WorkflowStepBinding> Steps { get; } =

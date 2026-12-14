@@ -1,15 +1,15 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using Microsoft.Extensions.Options;
@@ -104,19 +104,19 @@ public sealed class PayloadValidationService(
             ? id
             : (Guid?)null;
 
-        var pipelineName = operationKind switch
-        {
-            WorkflowOperationKind.SubmissionDraft => PipelineNames.SubmissionDraft,
-            WorkflowOperationKind.SubmissionStatus => PipelineNames.SubmissionStatus,
-            WorkflowOperationKind.SchemaVerify => PipelineNames.SchemaVerify,
-            _ => PipelineNames.SubmissionFinalise
-        };
-
         var scopeContext = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["schema.name"] = schema.Metadata.Name,
             ["schema.version"] = schema.Metadata.Version.ToString(CultureInfo.InvariantCulture),
             ["schema.group"] = schema.Metadata.Group
+        };
+
+        IEvent triggerEvent = operationKind switch
+        {
+            WorkflowOperationKind.SubmissionDraft => new SubmissionDraftValidatingEvent(submissionId),
+            WorkflowOperationKind.SubmissionStatus => new SubmissionStatusCheckingEvent(submissionId),
+            WorkflowOperationKind.SchemaVerify => new SchemaVerificationRequestedEvent(),
+            _ => new SubmissionFinaliseValidatingEvent(submissionId)
         };
 
         var input = new PipelineRunInput(
@@ -127,6 +127,6 @@ public sealed class PayloadValidationService(
             AmbientFixtures: ambientFixtures,
             ScopeContext: scopeContext);
 
-        return _pipelineDispatcher.RunDirectAsync(pipelineName, input, cancellationToken);
+        return _pipelineDispatcher.RunDirectForEventAsync(triggerEvent, input, cancellationToken);
     }
 }

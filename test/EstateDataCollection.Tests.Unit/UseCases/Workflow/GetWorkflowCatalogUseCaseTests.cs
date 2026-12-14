@@ -13,6 +13,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
@@ -80,7 +81,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionFinalise,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()],
                 Steps:
                 [
                     new(WorkflowStepIds.JsonSchema),
@@ -137,7 +138,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         pipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
         pipeline.ErrorPolicy!.Key.Should().Be(WorkflowErrorPolicy.Hard);
         pipeline.Triggers.Should().ContainSingle(t =>
-            t.Kind.Key == WorkflowTriggerKind.Endpoint && t.Name == "FinaliseSubmission");
+            t.EventName == nameof(SubmissionFinaliseValidatingEvent));
         pipeline.OperationKind!.Key.Should().Be(WorkflowOperationKind.SubmissionFinalise);
         pipeline.Steps.Select(s => s.RuntimeAddress).Should().ContainInOrder(
             "submission-finalise.json-schema",
@@ -203,7 +204,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionDraft,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "UpdateSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionDraftValidatingEvent>()],
                 Steps: [new(WorkflowStepIds.JsonSchema), new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false)],
                 OperationKind: WorkflowOperationKind.SubmissionDraft)
         ]);
@@ -267,7 +268,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionDraft,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "UpdateSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionDraftValidatingEvent>()],
                 Steps: [new(WorkflowStepIds.IdentifierExtraction)],
                 OperationKind: WorkflowOperationKind.SubmissionDraft)
         ]);
@@ -349,13 +350,13 @@ public sealed class GetWorkflowCatalogUseCaseTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionDraft,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "UpdateSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionDraftValidatingEvent>()],
                 Steps: [new(WorkflowStepIds.JsonSchema)],
                 OperationKind: WorkflowOperationKind.SubmissionDraft),
             new WorkflowDefinition(
                 Name: PipelineNames.SchemaVerify,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "VerifySchema")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SchemaVerificationRequestedEvent>()],
                 Steps: [new(WorkflowStepIds.JsonSchema)],
                 OperationKind: WorkflowOperationKind.SchemaVerify)
         ]);
@@ -396,7 +397,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
             new WorkflowDefinition(
                 Name: PipelineNames.SubmissionFinalise,
                 Mode: WorkflowExecutionMode.Direct,
-                Triggers: [new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")],
+                Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()],
                 Steps: [new(WorkflowStepIds.IdentifierExtraction)],
                 OperationKind: WorkflowOperationKind.SubmissionFinalise)
         ]);
@@ -467,8 +468,8 @@ public sealed class GetWorkflowCatalogUseCaseTests
                     Mode: WorkflowExecutionMode.Direct,
                     Triggers:
                     [
-                        new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission"),
-                        new(WorkflowTriggerKind.Endpoint, "GetSubmissionStatus")
+                        new(nameof(SubmissionFinaliseValidatingEvent)),
+                        new(nameof(SubmissionStatusCheckingEvent))
                     ],
                     Steps: defaultSteps,
                     OperationKind: WorkflowOperationKind.SubmissionFinalise,
@@ -498,7 +499,9 @@ public sealed class GetWorkflowCatalogUseCaseTests
         vm.PipelineGroups[0].OperationKindDisplay.Should().Be("SubmissionFinalise");
         vm.PipelineGroups[0].StepCountShortDisplay.Should().Be("1 step");
         vm.PipelineGroups[0].HasTriggers.Should().BeTrue();
-        vm.PipelineGroups[0].Triggers.Should().Equal("Endpoint: FinaliseSubmission", "Endpoint: GetSubmissionStatus");
+        vm.PipelineGroups[0].Triggers.Should().Equal(
+            nameof(SubmissionFinaliseValidatingEvent),
+            nameof(SubmissionStatusCheckingEvent));
         vm.PipelineGroups[0].RawPipelineJson.Should().Contain("submission-finalise");
         vm.PipelineGroups[0].Steps[0].HasProcessName.Should().BeTrue();
 

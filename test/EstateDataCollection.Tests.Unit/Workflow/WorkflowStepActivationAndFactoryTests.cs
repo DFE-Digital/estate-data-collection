@@ -234,7 +234,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
         var customDef = new WorkflowDefinition(
             Name: "VetoPipeline",
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Manual, "Veto")],
+            Triggers: [],
             Steps:
             [
                 new WorkflowStepBinding(JsonSchemaWorkflowStep.Address),

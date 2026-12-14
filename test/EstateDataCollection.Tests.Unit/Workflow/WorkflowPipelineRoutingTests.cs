@@ -29,7 +29,7 @@ public sealed class WorkflowPipelineRoutingTests
         var customDef = new WorkflowDefinition(
             Name: "CustomFast",
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Endpoint, "CustomFastEndpoint")],
+            Triggers: [WorkflowTriggerBinding.ForEvent("CustomFastRequested")],
             Steps:
             [
                 new WorkflowStepBinding(WorkflowStepIds.JsonSchema),
@@ -83,8 +83,8 @@ public sealed class WorkflowPipelineRoutingTests
             .Build();
 
         // Act
-        var report = (await dispatcher.RunDirectForTriggerAsync(
-            new WorkflowTriggerBinding(WorkflowTriggerKind.Endpoint, "CustomFastEndpoint"),
+        var report = (await dispatcher.RunDirectForEventAsync(
+            new PipelineEvent("CustomFastRequested"),
             new PipelineRunInput(schema, """{"urn":104521}"""))).ShouldSucceed();
 
         // Assert
@@ -119,7 +119,7 @@ public sealed class WorkflowPipelineRoutingTests
         var customDef = new WorkflowDefinition(
             Name: "TimingPipeline",
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Manual, "Timing")],
+            Triggers: [],
             Steps: [new WorkflowStepBinding("spy-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
         var runner = new WorkflowRunner([spyStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);
@@ -153,7 +153,7 @@ public sealed class WorkflowPipelineRoutingTests
         var customDef = new WorkflowDefinition(
             Name: "FailurePipeline",
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Manual, "Failure")],
+            Triggers: [],
             Steps: [new WorkflowStepBinding("failing-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
         var runner = new WorkflowRunner([failingStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);
@@ -186,7 +186,7 @@ public sealed class WorkflowPipelineRoutingTests
         var customDef = new WorkflowDefinition(
             Name: "ExceptionPipeline",
             Mode: WorkflowExecutionMode.Direct,
-            Triggers: [new(WorkflowTriggerKind.Manual, "Exception")],
+            Triggers: [],
             Steps: [new WorkflowStepBinding("throwing-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
         var runner = new WorkflowRunner([throwingStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);

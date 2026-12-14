@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 
@@ -20,7 +20,7 @@ public sealed class SubmissionFinalisePipeline : IBuiltInPipeline
 
     public IReadOnlyList<WorkflowTriggerBinding> Triggers { get; } =
     [
-        new(WorkflowTriggerKind.Endpoint, "FinaliseSubmission")
+        WorkflowTriggerBinding.ForEvent<SubmissionFinaliseValidatingEvent>()
     ];
 
     public IReadOnlyList<WorkflowStepBinding> Steps { get; } =

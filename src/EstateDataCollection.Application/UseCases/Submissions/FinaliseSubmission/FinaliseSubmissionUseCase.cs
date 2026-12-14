@@ -1,12 +1,9 @@
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
-using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
-using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
@@ -210,17 +207,12 @@ public class FinaliseSubmissionUseCase(
             promotion.Value);
 
         await pipelineDispatcher.DispatchEventAsync(
-            new PipelineEvent(
-                EventName: PipelineEvents.SubmissionFinalised,
-                TriggerKind: WorkflowTriggerKind.Event,
+            new SubmissionFinalisedEvent(
                 SubmissionId: session.Value.SubmissionId,
-                ScopeContext: new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["schema.name"] = session.Value.SchemaName,
-                    ["schema.version"] = effectiveVersion.ToString(),
-                    ["schema.group"] = session.Value.SchemaGroup,
-                    ["processed.blob_uri"] = promotion.Value
-                }),
+                SchemaName: session.Value.SchemaName,
+                SchemaVersion: effectiveVersion,
+                SchemaGroup: session.Value.SchemaGroup,
+                ProcessedBlobUri: promotion.Value),
             cancellationToken);
 
         return new FinaliseSubmissionResult(

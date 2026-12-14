@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
@@ -161,7 +162,7 @@ public sealed class SchemaVerificationServiceTests
 
         var dispatcher = Substitute.For<IPipelineDispatcher>();
         dispatcher.GetRegisteredEngineDescriptors().Returns([]);
-        dispatcher.RunDirectAsync(Arg.Any<string>(), Arg.Any<PipelineRunInput>(), Arg.Any<CancellationToken>())
+        dispatcher.RunDirectForEventAsync(Arg.Any<IEvent>(), Arg.Any<PipelineRunInput>(), Arg.Any<CancellationToken>())
             .Returns(Result<PayloadValidationReport>.Failure(
                 Error.Failure(ErrorCodes.StorageReadFailed, new { pipelineName = "schema-verify" })));
 

@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
@@ -528,7 +529,7 @@ public sealed class InFlightSubmissionPinningEdgeCaseTests
         // Arrange
         var pipelineDispatcher = Substitute.For<IPipelineDispatcher>();
         pipelineDispatcher.GetRegisteredEngineDescriptors().Returns([]);
-        pipelineDispatcher.RunDirectAsync(Arg.Any<string>(), Arg.Any<PipelineRunInput>(), Arg.Any<CancellationToken>())
+        pipelineDispatcher.RunDirectForEventAsync(Arg.Any<IEvent>(), Arg.Any<PipelineRunInput>(), Arg.Any<CancellationToken>())
             .Returns(Result<PayloadValidationReport>.Failure(
                 Error.Failure(ErrorCodes.StorageReadFailed, new { Reason = "Simulated storage outage" })));
 

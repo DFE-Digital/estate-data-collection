@@ -1,8 +1,7 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
-using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,15 +55,15 @@ public abstract class FunctionEventBase(
     }
 
     /// <summary>
-    /// Dispatches an event trigger directly to subscribed <see cref="WorkflowExecutionMode.Queued"/> pipelines via
+    /// Dispatches an <see cref="IEvent"/> trigger directly to subscribed <see cref="WorkflowExecutionMode.Queued"/> pipelines via
     /// <see cref="IPipelineDispatcher"/>.
     /// </summary>
-    protected async Task<Result<PipelineDispatchReceipt>> DispatchPipelineEventAsync(
+    protected async Task<Result<PipelineDispatchReceipt>> DispatchPipelineEventAsync<TEvent>(
         string eventName,
         string triggerSource,
         IPipelineDispatcher dispatcher,
-        Func<Task<Result<PipelineEvent>>> bindEventAsync,
-        CancellationToken cancellationToken = default)
+        Func<Task<Result<TEvent>>> bindEventAsync,
+        CancellationToken cancellationToken = default) where TEvent : IEvent
     {
         _instrumentation.EventTriggered(eventName, triggerSource);
 

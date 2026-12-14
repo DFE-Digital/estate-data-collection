@@ -221,13 +221,7 @@ public sealed record WorkflowsViewModel(
                 : string.Empty;
 
             var triggers = pipeline.Triggers
-                .Select(t =>
-                {
-                    var kind = string.IsNullOrWhiteSpace(t.Kind.Name)
-                        ? t.Kind.Key.ToString()
-                        : t.Kind.Name;
-                    return $"{kind}: {t.Name}";
-                })
+                .Select(t => t.EventName)
                 .ToList();
 
             var steps = pipeline.Steps
