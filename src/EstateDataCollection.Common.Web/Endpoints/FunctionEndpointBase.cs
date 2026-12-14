@@ -1,5 +1,9 @@
 using System.Text.Json;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases;
+using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
+using EstateDataCollection.Application.Workflow.Dispatch.Models;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Web.Extensions;
 using EstateDataCollection.Common.Web.Models.Results;
@@ -114,6 +118,33 @@ public abstract class FunctionEndpointBase(
             (actionResult as ObjectResult)?.StatusCode ?? successStatusCode);
 
         return actionResult;
+    }
+
+    /// <summary>
+    /// Dispatches an <see cref="IEvent"/> trigger to subscribed <see cref="WorkflowExecutionMode.Queued"/> pipelines via
+    /// <see cref="IPipelineDispatcher"/>, returning <paramref name="successStatusCode"/> (defaults to <c>202 Accepted</c>)
+    /// with a <see cref="PipelineDispatchReceipt"/>.
+    /// </summary>
+    protected Task<IActionResult> DispatchPipelineEventAsync<TEvent>(
+        string endpointName,
+        IPipelineDispatcher dispatcher,
+        Func<Task<Result<TEvent>>> bindEventAsync,
+        int successStatusCode = StatusCodes.Status202Accepted,
+        string? context = null,
+        CancellationToken cancellationToken = default) where TEvent : IEvent
+    {
+        return ExecuteAsync(
+            endpointName,
+            async ct =>
+            {
+                var bound = await bindEventAsync();
+                return bound.IsFailure
+                    ? Result<PipelineDispatchReceipt>.Failure(bound.Error)
+                    : await dispatcher.DispatchEventAsync(bound.Value, ct);
+            },
+            successStatusCode,
+            context,
+            cancellationToken);
     }
 
     protected static Result<TDto> DeserialiseJson<TDto>(

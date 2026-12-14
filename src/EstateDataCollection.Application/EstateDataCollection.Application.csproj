@@ -17,5 +17,4 @@
     <ProjectReference Include="..\EstateDataCollection.Common\EstateDataCollection.Common.csproj" />
     <ProjectReference Include="..\EstateDataCollection.Domain\EstateDataCollection.Domain.csproj" />
   </ItemGroup>
-
 </Project>

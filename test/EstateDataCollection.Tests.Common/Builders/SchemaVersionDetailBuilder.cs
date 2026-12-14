@@ -1,5 +1,5 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;

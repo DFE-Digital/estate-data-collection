@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.UpdateSchemaTests;
+using EstateDataCollection.Application.UseCases.Schemas.UpdateSchemaTests;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;

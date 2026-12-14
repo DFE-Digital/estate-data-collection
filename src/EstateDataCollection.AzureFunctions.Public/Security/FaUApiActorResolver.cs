@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.Common.Security;
 using Microsoft.AspNetCore.Http;

@@ -12,7 +12,7 @@ This directory contains the official Postman collection and environment configur
 
 ## Collection Structure & Features
 
-The collection is organized into nine logical folders reflecting the EDC Public, Admin, Validation Workflow, and Security domains:
+The collection is organized into ten logical folders reflecting the EDC Public, Admin, Validation Workflow, Security, and Local Schema Authoring domains:
 
 ### `0. Diagnostics & Health (Public API)`
 - **`0.1 Get About & Service Version`** (`GET {{baseUrl}}/about`):
@@ -33,11 +33,17 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`1.6 Verify ODCS v3.2.0 Contract via JSON Envelope & Fixtures (Route B)`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Verifies an `odcsYaml` contract wrapped in JSON alongside `sampleValidFixtures` and `sampleInvalidFixtures`.
 - **`1.7 Get Registered Validation Engines`** (`GET {{adminBaseUrl}}/schemas/engines`):
-  - Lists all active validation workflow engines registered on the host (`json-schema`, `jsonlogic`, `cel`, `unique`, `identifier-extraction`, `contract-consistency-analyser`, etc.).
-- **`1.8 Verify Schema with Multi-Severity Analyzer Findings (Always 200 OK)`** (`POST {{adminBaseUrl}}/schemas/verify`):
+  - Lists all active validation workflow engines registered on the host (`json-schema`, `jsonlogic`, `cel`, `unique`, `identifier-extractor`, `payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`, `contract-consistency-analyser`).
+- **`1.8 Verify Schema with Multi-Severity Analyser Findings (Always 200 OK)`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Demonstrates Always-200 diagnostic verification returning grouped `issues` (`critical`, `error`, `warning`, `info`), `analyserFindings`, and per-engine traces even when contract errors/warnings exist.
 - **`1.9 Verify CCD Elemental v3 ODCS v3.2.0 Contract & Ambient Fixtures`** (`POST {{adminBaseUrl}}/schemas/verify`):
-  - Dry-run verifies the CCD Elemental v3 ODCS contract with `ambientFixtures` (cross-submission & reference datasets) without touching blob storage.
+  - Dry-run verifies the CCD Elemental v3 ODCS contract with explicit `workflow.steps` opt-in (`cross-submission-enrichment`, `reference-data-enrichment`) and offline `ambientFixtures` without touching blob storage.
+- **`1.10 Get Workflow & Engine Catalog`** (`GET {{adminBaseUrl}}/workflows`):
+  - Introspects registered workflow pipelines (`submission-draft`, `submission-status`, `submission-finalise`, `schema-verify`), ordered step bindings (`<pipeline>.<step>` runtime addresses), layered step activation defaults, live engine statuses, and per-schema workflow overrides (mirrors the Admin Portal `/manage/workflows` view).
+- **`1.11 Get Workflow Catalog Filtered by Pipeline Name`** (`GET {{adminBaseUrl}}/workflows?pipelineName=submission-finalise`):
+  - Filters the workflow catalog to a single built-in pipeline (`submission-finalise`) and verifies every bound step carries its canonical `<pipeline>.<step>` `runtimeAddress`.
+- **`1.12 Verify Schema with CDE View Enrichment & Offline Ambient Fixtures (ADR 0030)`** (`POST {{adminBaseUrl}}/schemas/verify`):
+  - Dry-run verifies a contract opting in to `cde-view-enrichment` via `validationPolicy.steps["cde-view-enrichment"]` with a `CdeViewQuerySpec` (`views`) and offline `ambientFixtures.cde` datasets — deterministic even when `CdeView:Provider` is `Null`.
 
 ### `2. Admin Schema Ingestion, Scheduling & Catalogue (Admin API)`
 - **`2.1 Submit Schema v1 with Companion Rules (Unscheduled 'Validated')`** (`POST {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1`):
@@ -70,6 +76,18 @@ The collection is organized into nine logical folders reflecting the EDC Public,
   - Submits v2 with warning-only findings and confirms it lands in `Unvalidated` state awaiting sign-off.
 - **`2.15 Sign Off Unvalidated Schema v2 (Promote to Validated)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/signoff`):
   - Records explicit business sign-off (`signedOffBy`, `signedOffAtUtc`) and transitions v2 from `Unvalidated` to `Validated`.
+- **`2.16 Activate Lifecycle Schema v2 (Explicit Effective Date)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/schedule`):
+  - Activates the signed-off v2 with an explicit `effectiveFromUtc` so the subsequent v3 activation demonstrates the active-version conflict guardrail.
+- **`2.17 Submit Lifecycle Schema v3 (Validated — Ready for Conflict Prompt)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3`):
+  - Submits a clean `Validated` v3 (`semanticVersion: "1.1.0"`) while v2 is `Active`.
+- **`2.18 Activate Schema v3 Over Active v2 (Expect 409 Confirmation Prompt)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule`):
+  - Calls `{"lifecycleAction": "Activate"}` without `effectiveFromUtc`, `conflictResolution`, or `confirmMissingEffectiveDate` while v2 is `Active`, demonstrating the `409 Conflict` (`Schema.ActivationRequiresConfirmation`) response containing structured warnings, active version details, and `allowedResolutions` (`RetirePreviousImmediately`, `DeprecatePrevious`, `RunInParallel`, `ScheduleInstead`).
+- **`2.19 Confirm Activation of Schema v3 (Conflict Resolution + Missing Date Flag)`** (`PATCH {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule`):
+  - Completes the two-step activation flow with `"conflictResolution": "RetirePreviousImmediately"` and `"confirmMissingEffectiveDate": true`, activating v3 immediately and retiring v2.
+- **`2.20 Reject SameOrLower SemVer Bump (409 Schema.VersionRejectedByPolicy)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4`):
+  - Attempts to submit v4 at `semanticVersion: "1.0.0"` after v3 was registered at `"1.1.0"`, verifying the default `submission` group's `SameOrLower = Reject` guardrail (`409 Conflict`, `Schema.VersionRejectedByPolicy`, ADR 0029).
+- **`2.21 Reject Conflicting Contract Group Ownership (409 Schema.GroupConflict)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4`):
+  - Attempts to submit v4 under `"group": "other-group"` for a schema already owned by `"submission"`, verifying ADR 0029 group-ownership enforcement (`409 Conflict`, `Schema.GroupConflict`).
 
 ### `3. Public Schema Discovery & Catalogue (Public API)`
 - **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/schemas?includeFields=true`):
@@ -112,7 +130,7 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`5.4 Finalise ODCS Survey Sites Submission`** (`POST {{baseUrl}}/submissions/{{odcsSubmissionId}}/finalise`)
 
 ### `6. CDC Survey Two-Step Validation Pipeline (10 Quality Rules)`
-- **`6.1 Submit CDC Survey Schema v1 + 10 Quality Rules`** (`POST {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1`)
+- **`6.1 Submit CDC Survey Schema v1 + 10 Quality Rules`** (`POST {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1`) — opts in to `payload-entity-enrichment` via `validationPolicy.steps` so rules referencing `valid_site_ids`, `valid_block_ids`, and `valid_evidence_ids` pass verification and live CDC Survey submissions (`4.8`, `4.10`, `6.6`, `6.7`) under ADR 0028's default-off cutover.
 - **`6.2 Schedule / Activate CDC Survey Schema v1`** (`PATCH {{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1/schedule`)
 - **`6.3 Create CDC Survey Submission Session`** (`POST {{baseUrl}}/submissions/{{cdcSchemaName}}`)
 - **`6.4 Upload CDC Draft 1 (Fails Step 1 JSON Schema)`** (`PUT {{baseUrl}}/submissions/{{cdcSubmissionId}}`)
@@ -121,13 +139,13 @@ The collection is organized into nine logical folders reflecting the EDC Public,
 - **`6.7 Finalise CDC Survey Submission`** (`POST {{baseUrl}}/submissions/{{cdcSubmissionId}}/finalise`)
 
 ### `7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3)`
-Exercises the full Validation Workflow Engine end-to-end (cross-submission `identifier-index`, reference-data enrichment, 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, `O(N)` `unique` engine, and processed bundle folder layout):
-- **`7.1 Submit Baseline Sites Schema v1 (Cross-Submission Prerequisite)`** (`POST {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1`)
+Exercises the full 7-step Validation Workflow Engine end-to-end with explicit default-off opt-in (`workflow.steps` / `validationPolicy.steps` enabling `cross-submission-enrichment` on `7.1` so `identifier-index` writes are active, and both `cross-submission-enrichment` and `reference-data-enrichment` on `7.6`), 4-tier `RuleSeverity`, stage-halting `Critical` rules, `$parent`/`$ancestors` context, automatic float tolerance, `O(N)` `unique` engine, and processed bundle folder layout:
+- **`7.1 Submit Baseline Sites Schema v1 (Cross-Submission Prerequisite)`** (`POST {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1`) — opts in to `cross-submission-enrichment` and `reference-data-enrichment` via `validationPolicy.steps` so baseline submissions index sites/blocks in `identifier-index`.
 - **`7.2 Schedule / Activate Baseline Sites Schema v1`** (`PATCH {{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1/schedule`)
 - **`7.3 Create Baseline Sites Submission Session`** (`POST {{baseUrl}}/submissions/{{ccdBaselineSchemaName}}`)
 - **`7.4 Upload & Finalise Baseline Sites Payload (SITE-MAIN / BLK-A, BLK-B)`** (`PUT {{baseUrl}}/submissions/{{ccdBaselineSubmissionId}}`)
 - **`7.5 Finalise Baseline Sites Submission`** (`POST {{baseUrl}}/submissions/{{ccdBaselineSubmissionId}}/finalise`)
-- **`7.6 Submit CCD Elemental v3 ODCS Contract (v1)`** (`POST {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1`)
+- **`7.6 Submit CCD Elemental v3 ODCS Contract (v1)`** (`POST {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1`) — declares `workflow.steps` opt-in for `cross-submission-enrichment` and `reference-data-enrichment` in both ODCS `customProperties` and `validationPolicy.steps`.
 - **`7.7 Schedule / Activate CCD Elemental v3 Contract`** (`PATCH {{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1/schedule`)
 - **`7.8 Create CCD Elemental v3 Submission Session`** (`POST {{baseUrl}}/submissions/{{ccdV3SchemaName}}`)
 - **`7.9 Upload Invalid CCD Elemental v3 Draft (Stage-Halting Critical Violation)`** (`PUT {{baseUrl}}/submissions/{{ccdV3SubmissionId}}`)
@@ -166,6 +184,22 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 - **`8.14 Admin UI — Same-Origin POST Allowed by CSRF Guard`** (`POST {{adminManageBaseUrl}}/manage/workbench/verify`):
   - Sends matching `Origin: {{adminManageBaseUrl}}` + `Sec-Fetch-Site: same-origin` and verifies the CSRF guard passes.
 
+### `9. Local Schema Upload & Activation (Admin API)`
+Interactive helper folder for verifying, uploading, inspecting, signing off, and activating any local **ODCS v3.2.0 YAML** file or **JSON Schema** contract without editing collection URLs. Configure `localSchemaName`, `localSchemaVersion`, and optional `localSchema*` metadata variables in your Postman environment first (a folder pre-request script injects optional headers only when non-empty):
+
+- **`9.1 Verify Local ODCS YAML File (Dry-Run)`** (`POST {{adminBaseUrl}}/schemas/verify`):
+  - `Content-Type: application/yaml` with Postman **Body → binary → Select File** (or switch to `raw` to paste YAML). Dry-runs your local `.odcs.yaml` without persisting to Blob Storage.
+- **`9.2 Submit Local ODCS YAML File (Upload as Validated)`** (`POST {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}`):
+  - Uploads your selected local `.odcs.yaml` file (or pasted raw YAML) via `Content-Type: application/yaml`, compiling and persisting `.schema.json`, `.rules.json`, `.odcs.yaml`, and `.meta.json`.
+- **`9.3 Submit Local JSON Schema Envelope (JSON Schema + Rules + Policy)`** (`POST {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}`):
+  - Ready-to-edit JSON template (`schemaJson`, `rulesJson`, `identifierConfig`, `validationPolicy.steps`, `sampleValidFixtures`, `sampleInvalidFixtures`) for submitting a local JSON Schema contract.
+- **`9.4 Inspect Local Schema Version Detail`** (`GET {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}?includeUnscheduled=true&includeRawJsonSchema=true`):
+  - Inspects lifecycle state, `group`, `semanticVersion`, extracted fields, quality rules, `validationPolicy`, `identifierConfig`, and any `.error.json` diagnostics.
+- **`9.5 Sign Off Local Schema (Unvalidated -> Validated)`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/signoff`):
+  - Optional step if your local schema landed in `Unvalidated` state due to non-blocking warnings.
+- **`9.6 Activate / Schedule Local Schema Version`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule`):
+  - Activates `{{localSchemaName}}` v`{{localSchemaVersion}}` immediately using `confirmMissingEffectiveDate: true` and `conflictResolution: "{{localSchemaConflictResolution}}"` (handles both initial v1 activation and replacing an existing active version). Add `effectiveFromUtc` and change `lifecycleAction` to `"Schedule"` for future-dated windows.
+
 ## Environment Variables Reference
 
 | Variable | Description | Local Default | Azure Cloud Example |
@@ -178,7 +212,15 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 | `odcsSiteSchemaName` | ODCS v3.2.0 survey sites schema key | `edc-survey-sites` | `edc-survey-sites` |
 | `ccdV3SchemaName` | CCD Elemental Dataset v3 schema key (Folder 7) | `ccd-elemental-v3` | `ccd-elemental-v3` |
 | `ccdBaselineSchemaName` | Cross-submission baseline sites schema key (Folder 7) | `edc-sites-baseline` | `edc-sites-baseline` |
-| `lifecycleSchemaName` | Schema key used for `Invalid`/`Deleted`/`Unvalidated` lifecycle demos (Steps 2.10–2.15) | `edc-lifecycle-demo` | `edc-lifecycle-demo` |
+| `lifecycleSchemaName` | Schema key used for `Invalid`/`Deleted`/`Unvalidated` lifecycle, 409 activation conflict & SemVer/group guardrails (Steps 2.10–2.21) | `edc-lifecycle-demo` | `edc-lifecycle-demo` |
+| `localSchemaName` | Schema key used by Folder 9 (`9.2`–`9.6`) when uploading your own local schema | `my-local-schema` | `my-local-schema` |
+| `localSchemaVersion` | Integer version used by Folder 9 (`9.2`–`9.6`) | `1` | `1` |
+| `localSchemaFileName` | Optional `X-File-Name` hint injected on Folder 9 `POST` requests | `local-contract.odcs.yaml` | `local-contract.odcs.yaml` |
+| `localSchemaGroup` | Optional `X-Contract-Group` override for Folder 9 (blank defaults to `submission`) | *(Empty)* | *(Empty)* |
+| `localSchemaSemanticVersion` | Optional `X-Semantic-Version` override for Folder 9 (auto-extracted from ODCS/JSON Schema `version` when blank) | *(Empty)* | *(Empty)* |
+| `localSchemaIdentifierType` | Optional `X-Identifier-Type` override for Folder 9 (e.g. `URN`, `LAEstab`, `None`; blank auto-detects) | *(Empty)* | *(Empty)* |
+| `localSchemaIdentifierPointer` | Optional `X-Identifier-Pointer` override for Folder 9 (e.g. `/school/urn`; defaults type to `URN` if type is blank) | *(Empty)* | *(Empty)* |
+| `localSchemaConflictResolution` | Conflict resolution used by `9.6` when activating over an existing active version (`RetirePreviousImmediately`, `DeprecatePrevious`, `RunInParallel`, `ScheduleInstead`) | `RetirePreviousImmediately` | `RetirePreviousImmediately` |
 | `adminFunctionKey` | Admin Azure Function key (`x-functions-key` on Admin API requests) | *(Empty locally)* | `YW5vdGhlci1hZG1pbi1rZXk=` |
 | `entraTenantId` | Microsoft Entra ID tenant GUID | *(Empty for `Disabled`)* | `9c7d9dd3-840c-4b3f-818e-552865082e16` |
 | `publicOAuthClientId` | Public consumer OAuth 2.0 `client_id` | *(Empty)* | `<so-client-id>` |
@@ -223,13 +265,18 @@ Dedicated step-by-step requests for testing every authentication and hardening c
 
 You can execute the collection sequentially via **Newman** (Postman's CLI runner) in terminal or CI/CD pipelines:
 
+> [!NOTE]
+> **Folder 9 (`9. Local Schema Upload & Activation (Admin API)`)** is an interactive folder for uploading your own local `.odcs.yaml` / JSON Schema contracts. Attach a local file in `9.1` / `9.2` (or paste your schema JSON in `9.3`) before running Folder 9 in Postman GUI, and target specific folders with `--folder` when running via Newman.
+
 ```bash
 # Install Newman if not already installed
 npm install -g newman
 
-# Execute standard workflow (Folders 0-7) locally
+# Execute verification & schema governance folders locally
 newman run docs/postman/EstateDataCollection.postman_collection.json \
   -e docs/postman/EstateDataCollection.Local.postman_environment.json \
+  --folder "1. Admin Verification & Dry-Run (Admin API)" \
+  --folder "2. Admin Schema Ingestion, Scheduling & Catalogue (Admin API)" \
   --reporters cli
 
 # Execute only the CCD Elemental Dataset v3 workflow folder

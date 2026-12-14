@@ -1,12 +1,12 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Infrastructure.Workflow;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Infrastructure.Workflow.Engines;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -27,7 +27,7 @@ public sealed class CelAndUnknownEngineTests
                 "double(this.estimated_cost) == double(this.repair_quantity) * double(this.repair_rate)")
             .BuildJson();
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var syntaxErrors = coordinator.ValidateRulesSyntax(celRulesJson, out var parsedRules).ShouldSucceed();
 
         // Act
@@ -50,7 +50,7 @@ public sealed class CelAndUnknownEngineTests
                 "this.condition_grade != 'D' || size(this.repairs) > 0")
             .BuildJson();
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         coordinator.ValidateRulesSyntax(celRulesJson, out var parsedRules).ShouldSucceed();
 
         var mutated = JsonNode.Parse(CdePayloadFixtures.ValidSurveyElementsPayload)!;
@@ -74,7 +74,7 @@ public sealed class CelAndUnknownEngineTests
             .AddCelRule("CEL-BROKEN", "survey", "Broken CEL syntax", "survey.updated_at >= == (")
             .BuildJson();
 
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var syntaxErrors = coordinator.ValidateRulesSyntax(invalidCelRulesJson, out var parsedRules).ShouldSucceed();
@@ -93,13 +93,13 @@ public sealed class CelAndUnknownEngineTests
                 "SELECT COUNT(*) FROM survey WHERE updated_at < created_at")
             .BuildJson();
 
-        var strictCoordinator = new QualityRuleCoordinator(
-            [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Fail }));
+        var strictCoordinator = TestValidationFactory.CreateQualityRuleCoordinator(
+            engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
+            options: Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Fail }));
 
-        var lenientCoordinator = new QualityRuleCoordinator(
-            [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Skip }));
+        var lenientCoordinator = TestValidationFactory.CreateQualityRuleCoordinator(
+            engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
+            options: Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Skip }));
 
         lenientCoordinator.ValidateRulesSyntax(sqlRuleJson, out var parsedRules).ShouldSucceed();
 
@@ -124,9 +124,9 @@ public sealed class CelAndUnknownEngineTests
                 "SELECT COUNT(*) FROM survey WHERE updated_at < created_at")
             .BuildJson();
 
-        var lenientCoordinator = new QualityRuleCoordinator(
-            [new JsonLogicQualityEngine(), new CelQualityEngine()],
-            Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Skip }));
+        var lenientCoordinator = TestValidationFactory.CreateQualityRuleCoordinator(
+            engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
+            options: Options.Create(new ValidationOptions { UnknownEngineBehavior = UnknownEngineBehavior.Skip }));
 
         // Act
         var syntaxErrors = lenientCoordinator.ValidateRulesSyntax(sqlRuleJson, out var parsedRules).ShouldSucceed();

@@ -6,5 +6,6 @@ public sealed record FinaliseSubmissionRequest(
     Guid SubmissionId) : IAuditedSubmissionRequest
 {
     string IAuditedSubmissionRequest.AuditActionName => "FinaliseSubmission";
+
     Guid IAuditedSubmissionRequest.InitialSubmissionId => SubmissionId;
 }

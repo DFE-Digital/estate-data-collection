@@ -42,4 +42,10 @@ public sealed partial class UpdateSubmissionUseCaseInstrumentation(
         Message = "Failed to save draft payload for submission {SubmissionId}: {Error}"
     )]
     public partial void DraftPayloadSaveFailed(Guid submissionId, string error);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Failed to update identifier index ({IdentifierType}={IdentifierValue}) for draft submission {SubmissionId}: {Error}"
+    )]
+    public partial void IdentifierIndexUpsertFailed(Guid submissionId, string identifierType, string identifierValue, string error);
 }

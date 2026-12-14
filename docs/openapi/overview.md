@@ -17,6 +17,19 @@ All schema discovery and submission endpoints require a **DfE Find and Use an AP
 5. **Check readiness** using `GET /submissions/{submissionId}/check` to merge uploaded drafts, evaluate quality rules and identifier extraction, and review `isReadyToFinalise` and `nextSteps`.
 6. **Finalise** using `POST /submissions/{submissionId}/finalise` to run strict schema, quality-rule, and identifier validation and promote the payload to the processed landing zone.
 
+## Schema Versioning, Contract Groups & In-Flight Pinning
+
+Schema discovery responses expose monotonic integer `version` numbers, while schema version detail responses (`GET /schemas/{schemaName}/versions/{version}`) also expose contract metadata (`group`, defaulting to `submission`, and `semanticVersion` when declared by the contract).
+
+When a submission session is created via `POST /submissions/{schemeName}`, its schema pinning behaviour is governed by the contract group's configured `InFlightPinning` strategy:
+
+- **`ExactVersion`** *(default for `submission`)*: Pins the session to the exact schema version active at creation (or explicitly requested via `?version=`).
+- **`FloatPatch`** (`<Major>.<Minor>.*`): Automatically resolves newer active `Patch` versions within the same `Major.Minor` series while insulating in-flight sessions from `Minor` or `Major` changes.
+- **`FloatMinor`** (`<Major>.*`): Automatically resolves newer active `Minor` or `Patch` versions within the same `Major` series.
+- **`FloatLatestActive`** (`*`): Resolves the current active version on each evaluation and finalisation.
+
+In all modes, the session records both its pinned pattern and the exact resolved schema version evaluated on finalisation so audit trails and processed bundles remain fully deterministic.
+
 ## Response Envelope & Errors
 
 All responses use the `ApiResponse<T>` envelope:

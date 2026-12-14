@@ -1,17 +1,20 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.Validators;
-using EstateDataCollection.Application.Validators.Workflow;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.Validation;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Runners;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -38,12 +41,12 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
             .Returns(Result<string?>.Success("""{"sites":[{"id":"SITE-MAIN","blocks":[{"id":"BLK-A"},{"id":"BLK-B"}]}]}"""));
 
         var runner = WorkflowRunner.CreateDefault(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
+            TestValidationFactory.CreateJsonSchemaValidator(),
+            TestValidationFactory.CreateQualityRuleCoordinator(),
             identifierIndexRepository: indexRepo,
             referenceDataProvider: refProvider);
 
-        return new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator(), workflowRunner: runner);
+        return TestValidationFactory.CreatePayloadValidationService(workflowRunner: runner);
     }
 
     [Fact]
@@ -107,7 +110,7 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
                 .WithName("ccd-elemental-v3")
                 .WithVersion(3)
                 .WithIdentifierConfig(new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/school/urn", Required = true })
-                .WithValidationPolicy(new SchemaValidationPolicy { FailOnMinimumSeverity = RuleSeverity.Warning }))
+                .WithValidationPolicy(parsed.ValidationPolicy! with { FailOnMinimumSeverity = RuleSeverity.Warning }))
             .Build();
 
         // Act

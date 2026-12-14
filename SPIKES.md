@@ -19,7 +19,13 @@ This index tracks technical spikes, exploratory investigations, and research not
 
 | Document | Summary |
 | --- | --- |
-| [**OpenTelemetry Span Boundaries: Endpoint Wrappers vs. Use-Case Scopes**](docs/spikes/observability/endpoint-vs-usecase-opentelemetry-spans.md) | Architectural comparison of `SubmissionExecutionScope`-only tracing versus wrapping `FunctionEndpointBase` and `FunctionEventBase` with endpoint/event spans and RED metrics. |
+| [**OpenTelemetry Span Boundaries: Endpoint Wrappers vs. Use-Case Scopes**](docs/spikes/observability/endpoint-vs-usecase-opentelemetry-spans.md) | Architectural comparison of `ExecutionScope`-only tracing versus wrapping `FunctionEndpointBase` and `FunctionEventBase` with endpoint/event spans and RED metrics. |
+
+### Workflows & Pipelines
+
+| Document | Summary |
+| --- | --- |
+| [**QA & Non-Submission Contract Groups and Trigger-Driven Pipelines**](docs/spikes/workflows/qa-and-non-submission-pipelines.md) | Preserved findings, SemVer update/pinning patterns, internal contract analyser presets, and reference ODCS v3.2.0 contracts from the `qa-ingest` / `qa-results` prototypes, plus how future non-submission pipelines plug into `IBuiltInPipeline`, `IPipelineDispatcher`, and `ExecutionScope`. |
 
 ### Resilience & Chaos Engineering
 

@@ -43,6 +43,108 @@
             }
 
             <form method="post" action="@Model.FormActionUrl">
+                @if (Model.HasActivationConfirmation)
+                {
+                    <div class="govuk-notification-banner" role="region" aria-labelledby="activation-confirmation-title" data-module="govuk-notification-banner">
+                        <div class="govuk-notification-banner__header">
+                            <h2 class="govuk-notification-banner__title" id="activation-confirmation-title">
+                                @Model.ActivationConfirmationHeading
+                            </h2>
+                        </div>
+                        <div class="govuk-notification-banner__content">
+                            <ul class="govuk-list govuk-list--bullet">
+                                @foreach (var warning in Model.ConfirmationWarnings)
+                                {
+                                    <li>@warning</li>
+                                }
+                            </ul>
+
+                            @if (Model.HasActiveConflictVersions)
+                            {
+                                <table class="govuk-table govuk-!-margin-bottom-0">
+                                    <caption class="govuk-table__caption govuk-table__caption--s">Currently active version(s)</caption>
+                                    <thead class="govuk-table__head">
+                                        <tr class="govuk-table__row">
+                                            <th scope="col" class="govuk-table__header">Version</th>
+                                            <th scope="col" class="govuk-table__header">State</th>
+                                            <th scope="col" class="govuk-table__header">Effective from</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="govuk-table__body">
+                                        @foreach (var activeVersion in Model.ActiveConflictVersions)
+                                        {
+                                            <tr class="govuk-table__row">
+                                                <td class="govuk-table__cell">@activeVersion.VersionLabel</td>
+                                                <td class="govuk-table__cell"><LifecycleTag Model="activeVersion.StateTag" /></td>
+                                                <td class="govuk-table__cell">@activeVersion.EffectiveFromDisplay</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </div>
+
+                    @if (Model.PreserveMissingEffectiveDateConfirmHidden)
+                    {
+                        <input type="hidden" name="confirmMissingEffectiveDate" value="true" />
+                    }
+
+                    @if (Model.PreserveConflictResolutionHidden)
+                    {
+                        <input type="hidden" name="conflictResolution" value="@Model.SelectedConflictResolutionValue" />
+                    }
+
+                    @if (Model.ShowConfirmationInputs)
+                    {
+                        <div class="govuk-form-group">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+                                    Activation confirmation
+                                </legend>
+
+                                @if (Model.ShowConflictResolutionOptions)
+                                {
+                                    <div class="govuk-form-group">
+                                        <fieldset class="govuk-fieldset">
+                                            <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                                How should existing active version(s) be handled?
+                                            </legend>
+                                            <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+                                                @foreach (var option in Model.ConflictResolutionOptions)
+                                                {
+                                                    <div class="govuk-radios__item">
+                                                        <input class="govuk-radios__input" id="@option.InputId" name="conflictResolution" type="radio"
+                                                               value="@option.Value" checked="@option.IsChecked" />
+                                                        <label class="govuk-label govuk-radios__label" for="@option.InputId">
+                                                            @option.Label
+                                                        </label>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </fieldset>
+                                    </div>
+                                }
+
+                                @if (Model.ShowMissingEffectiveDateConfirm)
+                                {
+                                    <div class="govuk-form-group">
+                                        <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                                            <div class="govuk-checkboxes__item">
+                                                <input class="govuk-checkboxes__input" id="confirmMissingEffectiveDate" name="confirmMissingEffectiveDate"
+                                                       type="checkbox" value="true" checked="@Model.ConfirmMissingEffectiveDate" />
+                                                <label class="govuk-label govuk-checkboxes__label" for="confirmMissingEffectiveDate">
+                                                    @Model.ConfirmMissingEffectiveDateLabel
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </fieldset>
+                        </div>
+                    }
+                }
+
                 <div class="govuk-form-group">
                     <fieldset class="govuk-fieldset">
                         <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
@@ -113,7 +215,7 @@
 
                 <div class="govuk-button-group">
                     <button type="submit" class="govuk-button" data-module="govuk-button">
-                        Save Lifecycle &amp; Schedule
+                        @Model.SubmitButtonText
                     </button>
                     <a href="@Model.BackToDetailsUrl" class="govuk-link">
                         Cancel

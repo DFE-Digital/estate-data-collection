@@ -1,4 +1,3 @@
-using EstateDataCollection.Common;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
 

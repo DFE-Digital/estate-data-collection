@@ -14,6 +14,13 @@ public sealed record SchemaIdentifierConfig
 {
     public const string NoneType = "None";
 
+    public static SchemaIdentifierConfig Disabled() => new()
+    {
+        Type = NoneType,
+        JsonPointer = null,
+        Required = false
+    };
+
     /// <summary>
     /// Identifier type/label (e.g. "URN", "UKPRN", "LAEstab", custom label, or "None" to disable).
     /// </summary>

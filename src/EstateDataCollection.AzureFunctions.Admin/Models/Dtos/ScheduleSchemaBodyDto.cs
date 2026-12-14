@@ -7,4 +7,6 @@ public record ScheduleSchemaBodyDto(
     DateTimeOffset? EffectiveToUtc = null,
     string? LifecycleAction = null,
     SchemaIdentifierConfig? IdentifierConfig = null,
-    SchemaValidationPolicy? ValidationPolicy = null);
+    SchemaValidationPolicy? ValidationPolicy = null,
+    string? ConflictResolution = null,
+    bool ConfirmMissingEffectiveDate = false);

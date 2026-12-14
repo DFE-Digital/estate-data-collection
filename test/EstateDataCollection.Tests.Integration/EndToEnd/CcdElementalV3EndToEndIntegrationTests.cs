@@ -4,11 +4,12 @@ using AwesomeAssertions;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
-using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.SubmitSchema;
 using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionDetail;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
+using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
@@ -180,7 +181,14 @@ public sealed class CcdElementalV3EndToEndIntegrationTests(AzuriteFixture fixtur
             siteSchemaName,
             1,
             siteSchemaJson,
-            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true });
+            new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/urn", Required = true },
+            validationPolicy: new SchemaValidationPolicy
+            {
+                Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [WorkflowStepIds.CrossSubmissionEnrichment] = new(enabled: true)
+                }
+            });
 
         var baselineSubId = await _harness.CreateDraftSubmissionAsync(siteSchemaName, 1);
 

@@ -35,7 +35,7 @@ How should payload validation, ambient context enrichment, static contract analy
 Chosen option: **"Option 1: Composable `WorkflowRunner` (`IWorkflowStep`) + Ambient Enrichment Steps + DAG Runbook Quality Coordinator + Static `ContractConsistencyAnalyser` + `Unvalidated`/Tombstone Governance"**:
 
 1. **Composable Runtime Pipeline (`WorkflowRunner` & `IWorkflowStep`):**
-   - [`WorkflowRunner`](../../src/EstateDataCollection.Application/Validators/Workflow/WorkflowRunner.cs) resolves a `WorkflowDefinition` keyed by `(WorkflowOperationKind, PipelineKey)` (defaulting to `"Default"`, overridable per schema via `SchemaValidationPolicy.WorkflowPipelineKey` and extensible via DI).
+   - [`WorkflowRunner`](../../src/EstateDataCollection.Application/Workflow/Engine/WorkflowRunner.cs) resolves a `WorkflowDefinition` keyed by `(WorkflowOperationKind, PipelineKey)` (defaulting to `"Default"`, overridable per schema via `SchemaValidationPolicy.WorkflowPipelineKey` and extensible via DI).
    - Default ordered steps (`WorkflowDefinition.DefaultSubmissionSteps`):
      1. `json-schema` (`JsonSchemaWorkflowStep`) — structural/type/format validation.
      2. `identifier-extraction` (`IdentifierExtractionWorkflowStep`) — schema-verified identifier extraction (ADR 0019).
@@ -68,7 +68,7 @@ Compliance is confirmed via:
 
 Artifacts:
 * [`docs/VALIDATION-WORKFLOW.md`](../VALIDATION-WORKFLOW.md)
-* [`src/EstateDataCollection.Application/Validators/Workflow/WorkflowRunner.cs`](../../src/EstateDataCollection.Application/Validators/Workflow/WorkflowRunner.cs)
+* [`src/EstateDataCollection.Application/Workflow/Engine/WorkflowRunner.cs`](../../src/EstateDataCollection.Application/Workflow/Engine/WorkflowRunner.cs)
 * [`src/EstateDataCollection.Application/Validators/ContractConsistencyAnalyser.cs`](../../src/EstateDataCollection.Application/Validators/ContractConsistencyAnalyser.cs)
 * [`src/EstateDataCollection.Domain/Schema/SchemaValidationPolicy.cs`](../../src/EstateDataCollection.Domain/Schema/SchemaValidationPolicy.cs)
 * [`src/EstateDataCollection.Domain/Schema/SchemaLifecycleState.cs`](../../src/EstateDataCollection.Domain/Schema/SchemaLifecycleState.cs)

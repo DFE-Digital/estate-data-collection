@@ -3,8 +3,8 @@ using EstateDataCollection.AzureFunctions.Admin.Middleware;
 using EstateDataCollection.AzureFunctions.Admin.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
-using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
+using msOptions = Microsoft.Extensions.Options.Options;
 
 namespace EstateDataCollection.Tests.Unit.Admin;
 

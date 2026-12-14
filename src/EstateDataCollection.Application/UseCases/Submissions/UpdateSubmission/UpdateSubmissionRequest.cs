@@ -7,5 +7,6 @@ public sealed record UpdateSubmissionRequest(
     string Payload) : IAuditedSubmissionRequest
 {
     string IAuditedSubmissionRequest.AuditActionName => "UpdateSubmission";
+
     Guid IAuditedSubmissionRequest.InitialSubmissionId => SubmissionId;
 }

@@ -1,28 +1,33 @@
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Resolvers;
+using EstateDataCollection.Application.Workflow.Pipelines;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 
 public class UpdateSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
-    UpdateSubmissionUseCaseInstrumentation? instrumentation = null,
-    IIdentifierIndexRepository? identifierIndexRepository = null
+    IIdentifierIndexRepository identifierIndexRepository,
+    IOptions<ValidationOptions> validationOptions,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    UpdateSubmissionUseCaseInstrumentation instrumentation
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
-    private readonly UpdateSubmissionUseCaseInstrumentation _instrumentation =
-        instrumentation ?? new UpdateSubmissionUseCaseInstrumentation(NullLogger<UpdateSubmissionUseCase>.Instance);
-
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
-        _instrumentation.UpdatingDraftPayload(request.SubmissionId);
+        instrumentation.UpdatingDraftPayload(request.SubmissionId);
 
-        var session = await SubmissionExecutionScope.StepAsync(
+        var session = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.GetSession,
             () => infrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
             loaded => new ProcessStepDetails(
@@ -30,29 +35,32 @@ public class UpdateSubmissionUseCase(
 
         if (session.IsFailure)
         {
-            _instrumentation.SubmissionNotFound(request.SubmissionId);
+            instrumentation.SubmissionNotFound(request.SubmissionId);
             return session.Error;
         }
 
-        SubmissionExecutionScope.Current?.SetSubmissionContext(
+        ExecutionScope.Current?.SetSubmissionContext(
             session.Value,
             evaluationService.BuildAuditIdentifier(session.Value));
 
         if (session.Value.IsFinalised)
         {
-            _instrumentation.SubmissionAlreadyFinalised(request.SubmissionId);
+            instrumentation.SubmissionAlreadyFinalised(request.SubmissionId);
             return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
         }
 
-        var schema = await evaluationService.ResolveSchemaAsync(
-            session.Value.SchemaName,
-            session.Value.SchemaVersion,
+        var schema = await evaluationService.ResolveSchemaForSessionAsync(
+            session.Value,
             cancellationToken);
 
         if (schema.IsFailure)
         {
             return schema.Error;
         }
+
+        ExecutionScope.Current?.SetResolvedSchema(
+            schema.Value.Metadata.Version,
+            schema.Value.Metadata.SemanticVersion);
 
         if (schema.Value.Metadata.IsRetired)
         {
@@ -78,7 +86,7 @@ public class UpdateSubmissionUseCase(
             candidateResult.Value.MergedPayloadJson,
             schema.Value,
             session.Value,
-            isDraftUpdate: true,
+            WorkflowOperationKind.SubmissionDraft,
             cancellationToken);
 
         if (evaluation.IsFailure)
@@ -89,11 +97,11 @@ public class UpdateSubmissionUseCase(
         var errors = evaluation.Value.ValidationErrors;
         var auditIdentifier = evaluation.Value.AuditIdentifier;
 
-        SubmissionExecutionScope.Current?.SetAuditContext(
+        ExecutionScope.Current?.SetAuditContext(
             identifier: auditIdentifier,
             validationErrors: errors);
 
-        var save = await SubmissionExecutionScope.StepAsync(
+        var save = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SaveDraftPayload,
             () => infrastructure.SaveDraftPayloadAsync(request.SubmissionId, request.Payload, cancellationToken),
             () => new ProcessStepDetails(
@@ -102,34 +110,55 @@ public class UpdateSubmissionUseCase(
 
         if (save.IsFailure)
         {
-            _instrumentation.DraftPayloadSaveFailed(request.SubmissionId, save.Error.Description ?? string.Empty);
+            instrumentation.DraftPayloadSaveFailed(request.SubmissionId, save.Error.Description ?? string.Empty);
             return save.Error;
         }
 
-        if (identifierIndexRepository is not null &&
+        var groupProfile = contractGroupOptions.Value.ResolveProfile(schema.Value.Metadata.Group);
+        var validationPolicy = schema.Value.Metadata.EffectiveValidationPolicy;
+        var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                CrossSubmissionEnrichmentWorkflowStep.Address,
+                defaultEnabled: false,
+                validationPolicy,
+                validationOptions.Value,
+                groupProfile) &&
+            IsOperationPermittedForStep(
+                validationPolicy,
+                CrossSubmissionEnrichmentWorkflowStep.Address,
+                WorkflowOperationKind.SubmissionDraft);
+
+        if (isCrossSubmissionEnabled &&
             evaluation.Value.IdentifierEvaluation.Identifier is { } extractedId &&
             !string.IsNullOrWhiteSpace(extractedId.Value))
         {
             var indexEntry = new IdentifierIndexEntry(
                 SubmissionId: request.SubmissionId,
                 SchemaName: session.Value.SchemaName,
-                SchemaVersion: session.Value.SchemaVersion,
+                SchemaVersion: schema.Value.Metadata.Version,
                 Status: SubmissionLifecycleState.Draft,
                 UpdatedAtUtc: DateTimeOffset.UtcNow,
                 PayloadPath: $"{request.SubmissionId}/draft.json");
 
-            await identifierIndexRepository.UpsertEntryAsync(
+            var upsertResult = await identifierIndexRepository.UpsertEntryAsync(
                 extractedId.Type,
                 extractedId.Value,
                 indexEntry,
                 cancellationToken);
+            if (upsertResult is { IsFailure: true })
+            {
+                instrumentation.IdentifierIndexUpsertFailed(
+                    request.SubmissionId,
+                    extractedId.Type,
+                    extractedId.Value,
+                    upsertResult.Error.Description ?? upsertResult.Error.Code);
+            }
         }
 
         var isValid = errors.Count == 0;
 
         if (!isValid)
         {
-            _instrumentation.DraftValidationFailed(request.SubmissionId, errors.Count);
+            instrumentation.DraftValidationFailed(request.SubmissionId, errors.Count);
         }
 
         var guidance = SubmissionNextStepsBuilder.Build(
@@ -140,7 +169,7 @@ public class UpdateSubmissionUseCase(
             draftCount: draftCountAfterSave,
             pendingErrors: errors);
 
-        SubmissionExecutionScope.Current?.SetAuditOutcome(
+        ExecutionScope.Current?.SetAuditOutcome(
             outcomeStatus: isValid
                 ? SubmissionAuditOutcomeStatus.Succeeded
                 : SubmissionAuditOutcomeStatus.SavedWithPendingErrors,
@@ -151,7 +180,7 @@ public class UpdateSubmissionUseCase(
             validationErrors: errors,
             identifier: auditIdentifier);
 
-        _instrumentation.DraftPayloadSaved(request.SubmissionId, isValid, errors.Count);
+        instrumentation.DraftPayloadSaved(request.SubmissionId, isValid, errors.Count);
 
         return new UpdateSubmissionResult(
             SubmissionId: request.SubmissionId,
@@ -163,5 +192,20 @@ public class UpdateSubmissionUseCase(
             Summary: guidance.Summary,
             Issues: evaluation.Value.EffectiveIssues
         );
+    }
+
+    private static bool IsOperationPermittedForStep(
+        Domain.Schema.SchemaValidationPolicy policy,
+        string stepAddress,
+        WorkflowOperationKind operationKind)
+    {
+        if (!policy.TryGetStepPolicy(stepAddress, out var stepPolicy) ||
+            stepPolicy?.Operations is not { Count: > 0 } allowedOperations)
+        {
+            return true;
+        }
+
+        var operationName = operationKind.ToString();
+        return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
     }
 }

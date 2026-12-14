@@ -1,7 +1,7 @@
 using System.Reflection;
 using EstateDataCollection.AzureFunctions.Public.Options;
-using EstateDataCollection.Common.Web.Security;
 using EstateDataCollection.Common.Extensions;
+using EstateDataCollection.Common.Web.Security;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 

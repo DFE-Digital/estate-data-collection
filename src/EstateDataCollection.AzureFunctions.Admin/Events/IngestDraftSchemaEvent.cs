@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.IngestDraftSchema;
+using EstateDataCollection.Application.UseCases.Schemas.IngestDraftSchema;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Web.Events;

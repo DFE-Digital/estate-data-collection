@@ -1,5 +1,5 @@
-using EstateDataCollection.Common.Extensions;
 using AwesomeAssertions;
+using EstateDataCollection.Common.Extensions;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Common;

@@ -1,6 +1,6 @@
-using EstateDataCollection.Application.Models.Contracts;
-using EstateDataCollection.Application.Validators.Logic;
-using EstateDataCollection.Application.Validators.Schema;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Validation.Schemas;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Tests.Common.Fixtures;
 

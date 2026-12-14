@@ -10,17 +10,20 @@ public sealed record Error
     public string Description { get; }
     public ErrorType Type { get; }
     public IReadOnlyList<ValidationError> ValidationErrors { get; }
+    public object? Details { get; }
 
     private Error(
         string code,
         string? description,
         ErrorType type,
-        IReadOnlyList<ValidationError>? validationErrors = null)
+        IReadOnlyList<ValidationError>? validationErrors = null,
+        object? details = null)
     {
         Code = code;
         Description = description ?? string.Empty;
         Type = type;
         ValidationErrors = validationErrors ?? [];
+        Details = details;
     }
 
     public static Error Failure(string code, string? description = null)
@@ -43,14 +46,14 @@ public sealed record Error
         return new Error(code.GetName(), code.GetMessage(args), ErrorType.NotFound);
     }
 
-    public static Error Conflict(string code, string? description = null)
+    public static Error Conflict(string code, string? description = null, object? details = null)
     {
-        return new Error(code, description, ErrorType.Conflict);
+        return new Error(code, description, ErrorType.Conflict, details: details);
     }
 
-    public static Error Conflict(ErrorCodes code, object? args = null)
+    public static Error Conflict(ErrorCodes code, object? args = null, object? details = null)
     {
-        return new Error(code.GetName(), code.GetMessage(args), ErrorType.Conflict);
+        return new Error(code.GetName(), code.GetMessage(args), ErrorType.Conflict, details: details);
     }
 
     public static Error Unauthorized(string code, string? description = null)

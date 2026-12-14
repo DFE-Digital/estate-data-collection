@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Results;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -28,7 +28,7 @@ public sealed class UniqueCombinationEngineTests
     public void ValidateRulesSyntax_Should_Resolve_Unique_Engine_For_Unique_RuleType()
     {
         // Arrange
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         const string rulesJson = """
         [
           {
@@ -80,7 +80,7 @@ public sealed class UniqueCombinationEngineTests
         """;
 
         var rules = BuildUniqueRule();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(duplicatePayload, rules)).ShouldSucceed();
@@ -118,7 +118,7 @@ public sealed class UniqueCombinationEngineTests
         }.ToJsonString();
 
         var rules = BuildUniqueRule();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var sw = Stopwatch.StartNew();

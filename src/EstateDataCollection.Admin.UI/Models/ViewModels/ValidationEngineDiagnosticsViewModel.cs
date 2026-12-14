@@ -1,6 +1,6 @@
 using System.Globalization;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
@@ -115,7 +115,8 @@ public sealed record ValidationEngineDiagnosticsViewModel(
                 ItemsEvaluatedDisplay: t.ItemsEvaluated.ToString(CultureInfo.InvariantCulture),
                 ViolationCountDisplay: t.ViolationCount.ToString(CultureInfo.InvariantCulture),
                 DurationDisplay: $"{t.DurationMs} ms",
-                SummaryDisplay: string.IsNullOrWhiteSpace(t.Summary) ? "—" : t.Summary))
+                SummaryDisplay: string.IsNullOrWhiteSpace(t.Summary) ? "—" : t.Summary,
+                RuntimeAddress: t.RuntimeAddress))
             .ToList();
     }
 
@@ -189,13 +190,15 @@ public sealed record ValidationEngineDiagnosticsViewModel(
             .ToList();
     }
 
-    private static string FormatKindLabel(string kind)
+    public static string FormatKindLabel(string kind)
     {
         return kind switch
         {
             ValidationEngineKinds.StructuralSchema => AdminUiMessages.EngineKindStructuralSchema,
             ValidationEngineKinds.QualityRule => AdminUiMessages.EngineKindQualityRule,
             ValidationEngineKinds.IdentifierExtraction => AdminUiMessages.EngineKindIdentifierExtraction,
+            ValidationEngineKinds.ContextEnrichment => AdminUiMessages.EngineKindContextEnrichment,
+            ValidationEngineKinds.ContractConsistency => AdminUiMessages.EngineKindStaticAnalysis,
             _ => string.IsNullOrWhiteSpace(kind) ? AdminUiMessages.UnknownLabel : kind
         };
     }

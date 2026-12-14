@@ -2,7 +2,7 @@ using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.AzureFunctions.Admin.Helpers;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Helpers;

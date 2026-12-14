@@ -1,5 +1,6 @@
 using System.Text.Json;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
@@ -62,9 +63,8 @@ public sealed class GetSubmissionDetailUseCase(
             }
             else
             {
-                var schemaResult = await evaluationService.ResolveSchemaAsync(
-                    session.SchemaName,
-                    session.SchemaVersion,
+                var schemaResult = await evaluationService.ResolveSchemaForSessionAsync(
+                    session,
                     cancellationToken);
 
                 if (schemaResult.IsSuccess)
@@ -73,7 +73,7 @@ public sealed class GetSubmissionDetailUseCase(
                         mergedDraftPayload,
                         schemaResult.Value,
                         session,
-                        isDraftUpdate: false,
+                        WorkflowOperationKind.SubmissionStatus,
                         cancellationToken);
 
                     if (evaluationResult.IsSuccess)

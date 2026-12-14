@@ -1,5 +1,5 @@
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -78,6 +78,20 @@ public sealed class PatchScheduleSchemaEndpoint(
             lifecycleAction = parsedAction;
         }
 
+        ActiveVersionConflictResolution? conflictResolution = null;
+        if (!string.IsNullOrWhiteSpace(body.ConflictResolution))
+        {
+            if (!Enum.TryParse<ActiveVersionConflictResolution>(body.ConflictResolution.Trim(), ignoreCase: true, out var parsedResolution)
+                || !Enum.IsDefined(parsedResolution))
+            {
+                return Error.Validation(
+                    ErrorCodes.SchemaInvalidSchedule,
+                    SchemaValidationMessages.UnsupportedConflictResolution(body.ConflictResolution));
+            }
+
+            conflictResolution = parsedResolution;
+        }
+
         return new ScheduleSchemaRequest(
             SchemaName: schemaName,
             Version: version,
@@ -85,6 +99,8 @@ public sealed class PatchScheduleSchemaEndpoint(
             EffectiveToUtc: body.EffectiveToUtc,
             LifecycleAction: lifecycleAction,
             IdentifierConfig: body.IdentifierConfig,
-            ValidationPolicy: body.ValidationPolicy);
+            ValidationPolicy: body.ValidationPolicy,
+            ConflictResolution: conflictResolution,
+            ConfirmMissingEffectiveDate: body.ConfirmMissingEffectiveDate);
     }
 }

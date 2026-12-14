@@ -1,10 +1,12 @@
 using System.Reflection;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
 using EstateDataCollection.Common.Web.Events;
 using EstateDataCollection.Common.Web.Middleware;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using EstateDataCollection.Infrastructure.Configuration;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Extensions.Configuration;
@@ -28,11 +30,6 @@ public static class DependencyInjection
     public static IServiceCollection AddFunctions(this IServiceCollection services, Assembly hostAssembly)
     {
         var commonAssembly = typeof(DependencyInjection).Assembly;
-
-        services.TryAddScoped<ActorContext>();
-        services.TryAddScoped<IActorContext>(sp => sp.GetRequiredService<ActorContext>());
-        services.TryAddScoped<UserContext>();
-        services.TryAddScoped<IUserContext>(sp => sp.GetRequiredService<UserContext>());
 
         services.AddSingleton(new FunctionHostAssemblyMarker(hostAssembly));
         services.TryAddSingleton<IFunctionAuthMetadataResolver, FunctionAuthMetadataResolver>();

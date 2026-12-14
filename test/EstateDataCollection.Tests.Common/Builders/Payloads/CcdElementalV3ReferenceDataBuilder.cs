@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 

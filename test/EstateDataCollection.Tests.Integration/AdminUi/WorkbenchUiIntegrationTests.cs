@@ -1,6 +1,6 @@
 using System.Net;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Tests.Common.Builders;

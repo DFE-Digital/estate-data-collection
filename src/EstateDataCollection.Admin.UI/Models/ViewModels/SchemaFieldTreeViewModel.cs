@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 
 namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 

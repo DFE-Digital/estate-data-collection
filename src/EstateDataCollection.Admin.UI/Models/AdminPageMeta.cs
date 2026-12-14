@@ -35,4 +35,9 @@ public sealed record AdminPageMeta(
         string.Equals(ActiveNav, "submissions", StringComparison.OrdinalIgnoreCase)
             ? "dfe-service-nav__link dfe-service-nav__link--active"
             : "dfe-service-nav__link";
+
+    public string WorkflowsNavLinkCssClass =>
+        string.Equals(ActiveNav, "workflows", StringComparison.OrdinalIgnoreCase)
+            ? "dfe-service-nav__link dfe-service-nav__link--active"
+            : "dfe-service-nav__link";
 }

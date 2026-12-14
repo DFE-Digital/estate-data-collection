@@ -5,8 +5,13 @@ using EstateDataCollection.Admin.UI.Models;
 using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
-using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
+using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
+using EstateDataCollection.Application.Workflow.Catalog;
+using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
@@ -183,5 +188,80 @@ public sealed class WorkbenchAndSubmissionPageRenderingTests
         decoded.Should().Contain("href=\"#submission-audit-trail\"");
         decoded.Should().Contain("href=\"#submission-payload-session\"");
         decoded.Should().Contain("href=\"#submission-draft-uploads\"");
+    }
+
+    [Fact]
+    public async Task WorkflowsPage_Should_Render_Pipelines_As_Summary_Cards_Matching_Audit_Log_Structure()
+    {
+        // Arrange
+        var renderer = CreateRenderer();
+        var catalog = new GetWorkflowCatalogResult(
+            Engines: [],
+            Steps: [],
+            Pipelines:
+            [
+                new WorkflowPipelineDescriptor(
+                    Name: PipelineNames.SubmissionFinalise,
+                    Mode: WorkflowExecutionMode.Direct,
+                    Triggers:
+                    [
+                        new WorkflowTriggerDescriptor(nameof(SubmissionFinaliseValidatingEvent)),
+                        new WorkflowTriggerDescriptor(nameof(SubmissionStatusCheckingEvent))
+                    ],
+                    Steps:
+                    [
+                        new WorkflowPipelineStepInfo(
+                            Order: 1,
+                            StepId: WorkflowStepIds.JsonSchema,
+                            RuntimeAddress: "submission-finalise.json-schema",
+                            DisplayName: "JSON Schema Validator",
+                            ProcessName: "Validation:JsonSchema",
+                            BindingEnabled: true,
+                            Required: true,
+                            IsRegistered: true,
+                            RunCondition: WorkflowStepCondition.Always,
+                            DependsOnSteps: [],
+                            DefaultEnabled: true,
+                            EffectiveDefaultEnabled: true,
+                            Status: WorkflowStepActivationStatus.EnabledByDefault)
+                    ],
+                    OperationKind: WorkflowOperationKind.SubmissionFinalise,
+                    ErrorPolicy: WorkflowErrorPolicy.Hard)
+            ],
+            SchemaOverrides: [],
+            DefaultRuleEngine: "jsonlogic",
+            UnknownEngineBehavior: UnknownEngineBehavior.Fail,
+            EnabledRuleEngines: ["jsonlogic", "cel"],
+            InstanceStepDefaults: new Dictionary<string, bool>(),
+            FilteredPipelineName: null,
+            AvailablePipelineNames: [PipelineNames.SubmissionFinalise]);
+
+        var model = new WorkflowsViewModel(CreateMeta("Workflows & Engines", "workflows"), catalog);
+
+        // Act
+        var html = await renderer.RenderComponentAsync<WorkflowsPage>(new Dictionary<string, object?>
+        {
+            ["Model"] = model
+        });
+        var decoded = WebUtility.HtmlDecode(html);
+
+        // Assert
+        decoded.Should().Contain("Pipelines & Ordered Steps (1)");
+        decoded.Should().Contain("class=\"govuk-summary-card govuk-!-margin-bottom-4\" data-pipeline=\"submission-finalise\"");
+        decoded.Should().Contain("govuk-summary-card__title-wrapper");
+        decoded.Should().Contain("<h3 class=\"govuk-summary-card__title\"><span>submission-finalise</span>");
+        decoded.Should().Contain("<span> - </span>");
+        decoded.Should().Contain("<span>SubmissionFinalise</span></h3>");
+        decoded.Should().Contain("govuk-summary-card__actions");
+        decoded.Should().Contain("<strong class=\"govuk-tag govuk-tag--turquoise\">Direct</strong>");
+        decoded.Should().Contain("Pipeline: <code class=\"dfe-code-badge\">submission-finalise</code>");
+        decoded.Should().Contain("Error Policy: <code class=\"dfe-code-badge\">Hard</code>");
+        decoded.Should().Contain("Operation Kind: <code class=\"dfe-code-badge\">SubmissionFinalise</code>");
+        decoded.Should().Contain(nameof(SubmissionFinaliseValidatingEvent));
+        decoded.Should().Contain(nameof(SubmissionStatusCheckingEvent));
+        decoded.Should().Contain("Ordered Steps");
+        decoded.Should().Contain("submission-finalise.json-schema");
+        decoded.Should().Contain("Validation:JsonSchema");
+        decoded.Should().Contain("View raw pipeline JSON");
     }
 }

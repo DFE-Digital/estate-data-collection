@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Common.Markers;
 
 namespace EstateDataCollection.Application.Models.Options;
@@ -114,4 +115,10 @@ public sealed class ValidationOptions : IOption<ValidationOptions>
     /// Cache TTL (in seconds) for loaded reference datasets. Defaults to 300 seconds.
     /// </summary>
     public int ReferenceDataCacheSeconds { get; init; } = 300;
+
+    /// <summary>
+    /// Instance-level default on/off switches per workflow step address (e.g. "cross-submission-enrichment": true).
+    /// Overrides each step's code DefaultEnabled and can be overridden per schema via SchemaValidationPolicy.Steps.
+    /// </summary>
+    public Dictionary<string, bool> WorkflowStepDefaults { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -1,73 +1,129 @@
 # Validation Workflow Steps, Engines & Pipelines
 
-This guide documents the Estate Data Collection (EDC) validation pipelines, current triggers, policies, and links to dedicated deep-dive pages for every **workflow step** and **validation engine**.
+This guide documents the Estate Data Collection (EDC) validation pipelines, step lifecycle architecture, layered activation rules, current triggers, policies, and dedicated deep-dive pages for every **workflow step** and **validation engine**.
 
-> **Live Engine Discovery:** At runtime, the Admin API exposes the registered engine catalogue via `GET /api/schemas/engines` (`GetValidationEnginesEndpoint` → `PayloadValidationService.GetRegisteredEngines()`).
+> **Live Workflow & Engine Discovery:**
+> - **Workflow & Engine Catalog API:** `GET /api/workflows` (optional `?pipelineName=submission-finalise`, `GetWorkflowCatalogEndpoint` → `GetWorkflowCatalogUseCase`) returns all registered pipelines with their execution mode (`Direct` / `Queued`), bound triggers (`on:`), ordered step bindings with `<pipeline>.<step>` runtime addresses, layered activation defaults, live engine statuses, and per-schema step overrides.
+> - **Admin Portal View:** `/manage/workflows` (`GetWorkflowsPage`) renders the same catalog interactively.
+> - **Registered Engines API:** `GET /api/schemas/engines` (`GetValidationEnginesEndpoint` → `PayloadValidationService.GetRegisteredEngines()`) returns flat engine descriptors.
 
 ---
 
 ## 1. Workflow Steps & Validation Engines Index
 
-### Runtime Workflow Steps (`WorkflowDefinition.DefaultSubmissionSteps`)
+### Runtime Workflow Steps (Built-In Pipelines — 7 Steps)
 
-| Order | Step | Step ID | Engine ID(s) | Kind (`ValidationEngineKinds`) | Purpose |
-| :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | [Step 1: JSON Schema](validation-workflow/01-json-schema.md) | `json-schema` | `json-schema` | `structural-schema` | Validates JSON payload structure, types, closed-schema constraints, and formats against compiled JSON Schema (Draft 2020-12 / Draft-07). |
-| 2 | [Step 2: Identifier Extraction](validation-workflow/02-identifier-extraction.md) | `identifier-extraction` | `identifier-extractor` | `identifier-extraction` | Extracts and validates the schema-configured establishment identifier (`URN`, `LAEstab`, `UKPRN`, custom pointer, or disabled via `None`). |
-| 3 | [Step 3: Cross-Submission Enrichment](validation-workflow/03-cross-submission-enrichment.md) | `cross-submission-enrichment` | `cross-submission-enrichment` | `context-enrichment` | Loads sibling `Draft` and `Finalised` submissions sharing the extracted identifier into `ambient.cross_submission.*` and enforces `CrossSubmissionDraftPolicy` on finalisation. |
-| 4 | [Step 4: Reference Data Enrichment](validation-workflow/04-reference-data-enrichment.md) | `reference-data-enrichment` | `reference-data-enrichment` | `context-enrichment` | Loads cached versioned reference datasets from local disk / `reference-data` blob container (or dry-run fixtures) into `ambient.reference.*`. |
-| 5 | [Step 5: Quality Rules](validation-workflow/05-quality-rules.md) | `quality-rules` | `jsonlogic`, `cel`, `unique` | `quality-rule` | Orchestrates ordered runbook evaluation (`Stage`, `Order`, `DependsOn`, `StopOnFailure`), context enrichment (`RuleTargetResolver` + `IRuleContextEnricher`), and severity gating. |
+| Order | Step | Step ID (`WorkflowStepIds`) | Engine ID(s) | Kind (`ValidationEngineKinds`) | Code Default | Purpose |
+| :---: | :--- | :--- | :--- | :--- | :---: | :--- |
+| 1 | [Step 1: JSON Schema](workflow/json-schema.md) | `json-schema` | `json-schema` | `structural-schema` | **On** (`true`) | Validates JSON payload structure, types, closed-schema constraints, and formats against compiled JSON Schema (Draft 2020-12 / Draft-07). |
+| 2 | [Step 2: Identifier Extraction](workflow/identifier-extraction.md) | `identifier-extraction` | `identifier-extractor` | `identifier-extraction` | **On** (`true`) | Extracts and validates the schema-configured establishment identifier (`URN`, `LAEstab`, `UKPRN`, custom pointer, or disabled via `None`). |
+| 3 | [Step 3: Payload Entity Enrichment](workflow/payload-entity-enrichment.md) | `payload-entity-enrichment` | `payload-entity-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in extraction of payload-wide estate lookup collections (`valid_site_ids`, `valid_block_ids`, `valid_evidence_ids`) into `PayloadEntitiesContextItem` and ambient rule context. |
+| 4 | [Step 4: Cross-Submission Enrichment](workflow/cross-submission-enrichment.md) | `cross-submission-enrichment` | `cross-submission-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in correlation of sibling `Draft` and `Finalised` submissions sharing the extracted identifier into `ambient.cross_submission.*`, enforcing `CrossSubmissionDraftPolicy` on finalisation and gating `identifier-index` writes. |
+| 5 | [Step 5: Reference Data Enrichment](workflow/reference-data-enrichment.md) | `reference-data-enrichment` | `reference-data-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in loading of cached versioned JSON reference datasets from local disk / `reference-data` blob container (or dry-run fixtures) into `ambient.reference.*`. |
+| 6 | [Step 6: CDE View Enrichment](workflow/cde-view-enrichment.md) | `cde-view-enrichment` | `cde-view-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in querying of medal-agnostic Common Data Environment (CDE) tabular views via `ICdeViewProvider` (or `ambientFixtures.cde`) into `CdeViewResultsContextItem` and `ambient.cde.<alias>`. |
+| 7 | [Step 7: Quality Rules](workflow/quality-rules.md) | `quality-rules` | `jsonlogic`, `cel`, `unique` | `quality-rule` | **On** (`true`) | Orchestrates ordered runbook evaluation (`Stage`, `Order`, `DependsOn`, `StopOnFailure`), context enrichment (`RuleTargetResolver` + `IRuleContextEnricher`), and severity gating. |
 
 ### Quality & Static Analysis Engines
 
 | Engine | Engine ID | Kind (`ValidationEngineKinds`) | Pipeline | Role |
 | :--- | :--- | :--- | :--- | :--- |
-| [JsonLogic Quality Engine](validation-workflow/engines/jsonlogic.md) | `jsonlogic` | `quality-rule` | Payload & Contract Verify | Default per-target declarative JSON-AST rule engine with automatic floating-point tolerance. |
-| [CEL Quality Engine](validation-workflow/engines/cel.md) | `cel` | `quality-rule` | Payload & Contract Verify | Per-target Common Expression Language engine (Celly) with `$parent`/`$ancestors`/`$root`/`$index` support, numeric tolerance, and iteration caps. |
-| [Unique Combination Engine](validation-workflow/engines/unique.md) | `unique` | `quality-rule` | Payload & Contract Verify | Built-in $O(N)$ batch composite uniqueness engine across target collections and ancestor fields. |
-| [Contract Consistency Analyser](validation-workflow/engines/contract-consistency-analyser.md) | `contract-consistency-analyser` | `contract-consistency` | Contract Verify only | Static cross-check between JSON Schema AST and attached rules (runbook DAG, path/casing typos, enum mismatches, threshold inversions, required-vs-optional conflicts). |
+| [JsonLogic Quality Engine](workflow/engines/jsonlogic.md) | `jsonlogic` | `quality-rule` | Payload & Contract Verify | Default per-target declarative JSON-AST rule engine with automatic floating-point tolerance. |
+| [CEL Quality Engine](workflow/engines/cel.md) | `cel` | `quality-rule` | Payload & Contract Verify | Per-target Common Expression Language engine (Celly) with `$parent`/`$ancestors`/`$root`/`$index` support, numeric tolerance, and iteration caps. |
+| [Unique Combination Engine](workflow/engines/unique.md) | `unique` | `quality-rule` | Payload & Contract Verify | Built-in $O(N)$ batch composite uniqueness engine across target collections and ancestor fields. |
+| [Contract Consistency Analyser](workflow/engines/contract-consistency-analyser.md) | `contract-consistency-analyser` | `contract-consistency` | Contract Verify only | Profile-driven static cross-check between JSON Schema AST, attached rules, and effective workflow step activation (6 checks with per-group `Off`/`Warning`/`Error` severities). |
 
 ---
 
-## 2. Pipelines & Execution Orchestration
+## 2. Standardised Architecture (ADRs 0028–0030)
 
-The service runs **two distinct validation pipelines**:
+### 2.1 `WorkflowStepBase`, `CanRun`, and Runner-Managed Timing
 
-1. **Runtime Payload Validation Pipeline (`WorkflowRunner`)** — evaluates submission payloads (draft updates, status/readiness checks, finalisation, and programmatic dry-run checks) through ordered `IWorkflowStep` bindings.
-2. **Contract Verification & Regression Pipeline (`SchemaVerificationService`)** — validates candidate schema contracts, runs static consistency analysis, and executes stored `.valid.json` / `.invalid.json` regression suites.
+Every composable workflow step inherits from `WorkflowStepBase : IWorkflowStep` (`src/EstateDataCollection.Application/Workflow/Engine/WorkflowStepBase.cs`):
 
-### 2.1 Runtime Payload Validation Pipeline (`WorkflowRunner`)
+- **Canonical Address (`StepName` / `Address`):** Each step exposes a `public const string Address` (e.g. `"json-schema"`, `"cde-view-enrichment"`), referenced by `WorkflowStepIds` and workflow definitions.
+- **Two-Phase Runner Lifecycle (`CanRun` → `ExecuteAsync`):**
+  1. `WorkflowRunner` resolves effective enablement and builds a `WorkflowStepExecutionContext` stamped with a structured `WorkflowStepAddress` (`<pipeline>.<step>`, extensible to `<pipeline>.<step>@<version><runtime>`).
+  2. The runner invokes `step.CanRun(context, stepContext)` first. Base `CanRun` evaluates binding enablement, `EffectiveEnabled`, `SupportedOperations` / per-schema `Operations`, prerequisite `DependsOnSteps`, and `WorkflowStepCondition`. Steps may override `CanRun` to add preconditions (e.g. skipping when no views are configured or no identifier was extracted).
+  3. If `CanRun` returns disallowed, the runner invokes `step.RecordSkipped(...)` (when `RecordTrace == true`) and records a skipped `WorkflowStepOutcome` without executing step logic.
+  4. Otherwise, the runner captures `StartedTimestamp = Stopwatch.GetTimestamp()` on `WorkflowStepExecutionContext` (and `WorkflowContext.StartedTimestamp` at pipeline start), invokes `step.ExecuteAsync(...)`, records `context.StepDurations[step.StepId]` (and `WorkflowContext.Elapsed`), and emits a runner-managed `ValidationEngineTrace` stamped with `RuntimeAddress` (unless `outcome.SuppressRunnerTrace == true`, as used by `QualityRulesWorkflowStep` which emits per-rule-engine traces).
 
-Orchestrated by `WorkflowRunner` (`src/EstateDataCollection.Application/Validators/Workflow/WorkflowRunner.cs`), which resolves a `WorkflowDefinition` keyed by `(WorkflowOperationKind, PipelineKey)`:
+### 2.2 `IBuiltInPipeline`, `IPipelineRegistry`, `IPipelineDispatcher` & Typed `IWorkflowContextItem`
 
-- **`WorkflowOperationKind`**:
-  - `SubmissionDraft` — draft payload saves (`isDraftUpdate: true`).
-  - `SubmissionFinalise` — pre-finalise checks, admin submission inspection, and strict finalisation (`isDraftUpdate: false`).
-  - `SchemaVerify` — registered for programmatic dry-run validation with `ambientFixtures`.
-  - `SchemaIngest` — registered for programmatic ingestion validation.
-- **`PipelineKey`**: Resolved from `SchemaValidationPolicy.WorkflowPipelineKey ?? "Default"`. All four `WorkflowOperationKind` values are registered by default under `"Default"` using `WorkflowDefinition.DefaultSubmissionSteps`. Custom named pipelines can be registered via DI (`IEnumerable<WorkflowDefinition>`); referencing an unregistered key fails with `SchemaVerificationFailed`.
+Endpoints, events, and validation services (`PayloadValidationService` and `SchemaVerificationService`) execute pipelines through **`IPipelineDispatcher`** rather than letting schema metadata pick arbitrary pipelines:
 
-#### Default Step Bindings (`WorkflowDefinition.DefaultSubmissionSteps`)
+1. Each built-in pipeline lives in its own self-contained file implementing **`IBuiltInPipeline`** (`SubmissionDraftPipeline`, `SubmissionStatusPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`), declaring its canonical `Name`, `Mode` (`WorkflowExecutionMode.Direct` or `WorkflowExecutionMode.Queued`), `ErrorPolicy` (`WorkflowErrorPolicy.Soft` or `WorkflowErrorPolicy.Hard`), event `Triggers` (`WorkflowTriggerBinding.ForEvent<TEvent>()`), and inline `Steps`.
+2. Scrutor discovers all `IBuiltInPipeline` implementations via DI (ADR 0011), and `BuiltInWorkflowDefinitionProvider` constructs immutable `WorkflowDefinition` records once at startup for `IPipelineRegistry` (future `.yml` workflow loaders plug into the same `IWorkflowDefinitionProvider` contract).
+3. `IPipelineDispatcher` routes **`IEvent`** instances (typed `IEvent` records whose class/file name is the event name — e.g. `SubmissionDraftValidatingEvent`, `SubmissionFinaliseValidatingEvent`, `SchemaVerificationRequestedEvent`, and `SubmissionFinalisedEvent` — or dynamic `PipelineEvent` envelopes) by event name: `RunDirectForEventAsync(...)` executes the matching `Direct` pipeline inline inside an ambient **`ExecutionScope`** (tagging `workflow.trigger_event` plus run-specific metadata such as `schema.name`, `schema.version`, `fixture.id`), `RunDirectAsync(pipelineName, ...)` remains available for explicit pipeline invocation, and `DispatchEventAsync(...)` fans out `Queued` event subscribers via `IPipelineQueue`.
+4. `WorkflowContext` is seeded with strongly-typed **`IWorkflowContextItem`** objects accessed via `SetItem<T>`, `TryGetItem<T>`, `GetItem<T>`, and `GetRequiredItem<T>`:
+   - `PayloadContextItem` — raw JSON submission payload.
+   - `SubmissionFlowContextItem` — submission ID, `IsDraftUpdate` flag, and sibling draft count.
+   - `IdentifierContextItem` — `PayloadIdentifierExtractor.ExtractionEvaluation` produced by Step 2.
+   - `PayloadEntitiesContextItem` — payload-wide `ValidSiteIds`, `ValidBlockIds`, `ValidEvidenceIds` produced by Step 3 (`payload-entity-enrichment`).
+   - `CdeViewResultsContextItem` — loaded CDE view metadata, status, columns, truncation flags, and rows produced by Step 6 (`cde-view-enrichment`).
 
-| # | Step | `Required` | `RunCondition` | `DependsOnSteps` | Skip Behaviour |
-| :---: | :--- | :---: | :--- | :--- | :--- |
-| 1 | [`json-schema`](validation-workflow/01-json-schema.md) | `true` | `Always` | — | Never skipped; returns error immediately on empty/malformed JSON. |
-| 2 | [`identifier-extraction`](validation-workflow/02-identifier-extraction.md) | `true` | `Always` | — | Skipped on `SubmissionDraft` if `ValidateIdentifierOnDraftUpdate == false`, or if `SchemaIdentifierConfig.Type == "None"`. |
-| 3 | [`cross-submission-enrichment`](validation-workflow/03-cross-submission-enrichment.md) | `false` | `Always` | — | Skipped cleanly if `IIdentifierIndexRepository` is not configured or no identifier was extracted (unless fixture-injected). |
-| 4 | [`reference-data-enrichment`](validation-workflow/04-reference-data-enrichment.md) | `false` | `Always` | — | Skipped cleanly if neither `IReferenceDataProvider` nor reference `ambientFixtures` are present. |
-| 5 | [`quality-rules`](validation-workflow/05-quality-rules.md) | `true` | `NoCriticalIssues` | `["json-schema"]` | Skipped if `json-schema` failed, if any earlier step emitted a `Critical` issue, if the schema has no rules, or on `SubmissionDraft` when `RunQualityRulesOnDraftUpdate == false`. |
+### 2.3 Layered Default-Off Step Activation Precedence
+
+Optional enrichment steps default to **Off** (`DefaultEnabled = false`) so schemas that do not need them pay zero unnecessary I/O or index contention ([ADR 0028](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md)). Effective activation is resolved by `WorkflowStepActivationResolver.IsStepEnabled(...)` from lowest to highest precedence:
+
+1. **Step code default** (`WorkflowStepBase.DefaultEnabled`: `true` for `json-schema`, `identifier-extraction`, `quality-rules`; `false` for `payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`).
+2. **Instance configuration default** (`Validation:WorkflowStepDefaults:<stepName>` in `ValidationOptions`).
+3. **Contract Group default** (`ContractGroups:Groups:<name>:StepDefaults:<stepName>` in `ContractGroupProfile`; `submission` is the built-in default, and custom internal groups are configured via `ContractGroups` — see [QA & Non-Submission Pipelines Spike](spikes/workflows/qa-and-non-submission-pipelines.md)).
+4. **Per-schema / proforma override** (`SchemaValidationPolicy.Steps[stepName]`, configured via ODCS `customProperties` key `workflow.steps` or Admin API `validationPolicy.steps`; optional—omitting it falls back cleanly to layers 1–3).
+5. **Runtime `step.CanRun(...)` gate** (binding enabled, operation filter, `DependsOnSteps`, `WorkflowStepCondition`, and step-specific guards).
+
+> **Gated `identifier-index` Writes:** `UpdateSubmissionUseCase` (draft saves) and `FinaliseSubmissionUseCase` / `BlobSubmissionInfrastructure.PromoteToProcessedAsync` (finalisation) evaluate `WorkflowStepActivationResolver.IsStepEnabled("cross-submission-enrichment", ...)` before writing to `payloads/identifier-index/{type}/{value}.json`. Schemas that do not opt in to `cross-submission-enrichment` incur zero `identifier-index` reads or ETag writes.
+
+### 2.4 Pure Null Object Providers (ADR 0030)
+
+Optional infrastructure providers are always registered as non-null dependencies using the Pure Null Object pattern—never nullable (`= null`) constructor parameters or boolean `IsAvailable` checks:
+
+| Abstraction | Production / Static Implementation | Pure Null Object Fallback | Behaviour When Unconfigured |
+| :--- | :--- | :--- | :--- |
+| `IIdentifierIndexRepository` | `BlobIdentifierIndexRepository` (`Infrastructure/Persistence/IdentifierIndexing/`) | `NullIdentifierIndexRepository` | Returns empty entry list / `null` sibling payload and no-op `Result.Success()` on upsert. |
+| `IReferenceDataProvider` | `BlobReferenceDataProvider` (`Infrastructure/Workflow/ReferenceData/`) | `NullReferenceDataProvider` | Returns an empty dataset dictionary (`Result.Success`). |
+| `ICdeViewProvider` | `BlobStaticCdeViewProvider` (`Infrastructure/Workflow/Cde/`) | `NullCdeViewProvider` | Returns `CdeViewResponse.Unconfigured(...)`, handled per query's `OnUnavailable` policy (`Skip`, `Warn`, `Fail`). |
+| `IPipelineQueue` | Concrete queue transport (future Azure Storage Queue / Service Bus) | `NullPipelineQueue` | No-op `Result.Success()` when no asynchronous queue transport is configured. |
+
+---
+
+## 3. Pipelines & Execution Orchestration
+
+The service runs **event-triggered validation pipelines** orchestrated through `IEvent`, `IPipelineDispatcher`, and `WorkflowRunner`:
+
+1. **`submission-draft` (`SubmissionDraftPipeline`)** — `Direct` / `Soft` pipeline triggered by `SubmissionDraftValidatingEvent`, evaluating incremental draft payloads (`WorkflowOperationKind.SubmissionDraft`) with `QualityRules` gated on `NoCriticalIssues` and `DependsOnSteps: ["json-schema"]`.
+2. **`submission-status` (`SubmissionStatusPipeline`)** — `Direct` / `Soft` pipeline triggered by `SubmissionStatusCheckingEvent`, evaluating merged draft payloads (`WorkflowOperationKind.SubmissionStatus`) for read-only readiness checks and Admin UI inspection with `CrossSubmissionDraftPolicy` parity and independent step/operation targeting.
+3. **`submission-finalise` (`SubmissionFinalisePipeline`)** — `Direct` / `Hard` pipeline triggered by `SubmissionFinaliseValidatingEvent`, enforcing full strict validation (`WorkflowOperationKind.SubmissionFinalise`) and `CrossSubmissionDraftPolicy` prior to promoting the submission (followed by emitting `SubmissionFinalisedEvent` to queued subscribers).
+4. **`schema-verify` (`SchemaVerifyPipeline`)** — `Direct` / `Soft` pipeline triggered by `SchemaVerificationRequestedEvent`, evaluating `.valid.json` / `.invalid.json` regression fixtures (`WorkflowOperationKind.SchemaVerify`) with `QualityRules` set to `RunCondition: Always`.
+
+> **Pipeline `ErrorPolicy` vs. UseCase Enforcement:** Each pipeline declares `WorkflowErrorPolicy` (`Soft` or `Hard`), which flows onto `PayloadValidationReport` (`HasBlockingErrors` / `ShouldReject`) and `GET /api/workflows`. The pipeline controls step composition, operation kind, and declarative error posture, while the invoking UseCase enforces HTTP responses, persistence, and audit outcomes (e.g. `FinaliseSubmissionUseCase` rejects with `422` when `ShouldReject` is `true`, whereas `UpdateSubmissionUseCase`, `GetSubmissionStatusUseCase`, and `GetSubmissionDetailUseCase` return `200 OK` with pending errors).
+
+### 3.1 Built-In Pipeline Definitions (`IBuiltInPipeline`)
+
+Each built-in pipeline lives in its own `.cs` file under `src/EstateDataCollection.Application/Workflow/Pipelines/` and declares its `Name`, `Mode` (`Direct` / `Queued`), `ErrorPolicy` (`Soft` / `Hard`), `Triggers`, and inline `Steps`. New code pipelines are added by implementing `IBuiltInPipeline` (auto-discovered via Scrutor DI scanning); future declarative `.yml` pipelines plug into `IWorkflowDefinitionProvider`.
+
+| # | Step | `Required` | `DefaultEnabled` | `submission-draft` / `submission-status` / `submission-finalise` | `schema-verify` |
+| :---: | :--- | :---: | :---: | :--- | :--- |
+| 1 | [`json-schema`](workflow/json-schema.md) | `true` | `true` | `Always` / — | `Always` / — |
+| 2 | [`identifier-extraction`](workflow/identifier-extraction.md) | `true` | `true` | `Always` / — | `Always` / — |
+| 3 | [`payload-entity-enrichment`](workflow/payload-entity-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
+| 4 | [`cross-submission-enrichment`](workflow/cross-submission-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
+| 5 | [`reference-data-enrichment`](workflow/reference-data-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
+| 6 | [`cde-view-enrichment`](workflow/cde-view-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
+| 7 | [`quality-rules`](workflow/quality-rules.md) | `true` | `true` | `NoCriticalIssues` / `["json-schema"]` | `Always` / — |
 
 ```mermaid
 flowchart TD
-    Start["WorkflowRunner.RunAsync(context)"] --> S1["Step 1: json-schema<br/>(JsonSchemaWorkflowStep)"]
-    S1 --> S2["Step 2: identifier-extraction<br/>(IdentifierExtractionWorkflowStep)"]
-    S2 --> S3["Step 3: cross-submission-enrichment<br/>(CrossSubmissionEnrichmentWorkflowStep)"]
-    S3 --> S4["Step 4: reference-data-enrichment<br/>(ReferenceDataEnrichmentWorkflowStep)"]
-    S4 --> Gate{"json-schema succeeded<br/>AND no Critical issues?"}
-    Gate -- "No" --> Skip5["Record Skipped trace for<br/>quality-rules engines"]
-    Gate -- "Yes" --> S5["Step 5: quality-rules<br/>(QualityRulesWorkflowStep → QualityRuleCoordinator)"]
-    S5 --> Report["WorkflowContext.BuildReport()<br/>Group issues by RuleSeverity &amp;<br/>compute blocking errors via FailOnMinimumSeverity"]
-    Skip5 --> Report
+    Start["IPipelineDispatcher.RunDirectForEventAsync(IEvent, input)"] --> S1["Step 1: json-schema (Default On)"]
+    S1 --> S2["Step 2: identifier-extraction (Default On)"]
+    S2 --> S3["Step 3: payload-entity-enrichment (Opt-In)"]
+    S3 --> S4["Step 4: cross-submission-enrichment (Opt-In)"]
+    S4 --> S5["Step 5: reference-data-enrichment (Opt-In)"]
+    S5 --> S6["Step 6: cde-view-enrichment (Opt-In)"]
+    S6 --> Gate{"Submission pipeline: json-schema succeeded AND no Critical issues?"}
+    Gate -- "No" --> Skip7["Record Skipped trace for quality-rules engines"]
+    Gate -- "Yes (or SchemaVerify)" --> S7["Step 7: quality-rules (QualityRuleCoordinator)"]
+    S7 --> Report["WorkflowContext.BuildReport() — Group issues by RuleSeverity and compute blocking errors"]
+    Skip7 --> Report
 ```
 
 #### Step Binding Conditions (`WorkflowStepCondition`)
@@ -77,45 +133,46 @@ Custom `WorkflowDefinition` pipelines can configure each `WorkflowStepBinding` w
 - `NoBlockingIssues` — skip if any prior step recorded an issue at or above `SchemaValidationPolicy.FailOnMinimumSeverity`.
 - `PreviousStepSucceeded` — skip if the immediately preceding step returned `Succeeded: false`.
 
----
+### 3.2 Contract Verification & Regression Pipeline (`SchemaVerificationService`)
 
-### 2.2 Contract Verification & Regression Pipeline (`SchemaVerificationService`)
-
-Orchestrated by `SchemaVerificationService` (`src/EstateDataCollection.Application/Validators/SchemaVerificationService.cs`) when verifying, ingesting, or regression-testing contracts:
+Orchestrated by `SchemaVerificationService` (`src/EstateDataCollection.Application/Validation/Schemas/SchemaVerificationService.cs`) using the resolved `ContractGroupProfile`:
 
 ```mermaid
 flowchart TD
-    In["Candidate Contract<br/>(ODCS YAML or JSON Schema + Rules + Fixtures)"] --> P1["1. Schema Compilation &amp; Meta-Schema Check<br/>(JsonSchemaCompiler / Draft 2020-12 &amp; Draft-07)"]
-    P1 --> P2["2. Identifier Alignment Check<br/>(IdentifierSchemaValidator)"]
-    P2 --> P3["3. Quality Rule Syntax Check<br/>(QualityRuleCoordinator.ValidateRulesSyntax<br/>→ jsonlogic, cel, unique)"]
-    P3 --> P4["4. Static Contract Consistency Analysis<br/>(ContractConsistencyAnalyser)"]
-    P4 --> P5["5. Regression Fixture Evaluation<br/>.valid.json &amp; .invalid.json against Schema,<br/>Identifier Extractor &amp; Quality Rules<br/>(+ optional ambientFixtures &amp; expectedErrors)"]
-    P5 --> Out["Structured Verification Report<br/>(Errors, Warnings, Analyser Findings,<br/>Fixture Results &amp; Engine Traces)"]
+    In["Candidate Contract (ODCS YAML or JSON Schema + Rules + Fixtures + Group)"] --> P1["1. Schema Compilation & Meta-Schema Check (JsonSchemaCompiler)"]
+    P1 --> P2["2. Group-Profile Identifier Alignment Check (IdentifierSchemaValidator)"]
+    P2 --> P3["3. Quality Rule Syntax Check (QualityRuleCoordinator.ValidateRulesSyntax)"]
+    P3 --> P4["4. Profile-Driven Static Contract Analysis (ContractConsistencyAnalyser)"]
+    P4 --> P5["5. Unified Fixture Evaluation via IPipelineDispatcher (schema-verify)"]
+    P5 --> Out["Structured Verification Report (Errors, Warnings, Analyser Findings, Fixture Results & Engine Traces)"]
 ```
 
 ---
 
-## 3. Current Triggers Matrix
+## 4. Current Triggers Matrix
 
-### 3.1 Runtime Payload Validation Triggers (`WorkflowRunner`)
+### 4.1 Runtime Payload Validation Triggers (`IPipelineDispatcher` → `WorkflowRunner`)
 
 | Surface | Trigger / Route | Use Case | Operation Kind | Pipeline & Notable Behaviour |
 | :--- | :--- | :--- | :--- | :--- |
-| **Public API** | `PUT /api/submissions/{submissionId}` | `UpdateSubmissionUseCase` | `SubmissionDraft` | Merges timestamped draft chunks + incoming payload, runs `WorkflowRunner`, saves draft chunk/snapshot, and upserts `Draft` entry in `identifier-index`. Non-blocking (`200 OK` with `isSuccessful`, `issues`, `pendingErrors`). `CrossSubmissionDraftPolicy` is **not** enforced. |
-| **Public API** | `GET /api/submissions/{submissionId}` | `GetSubmissionStatusUseCase` | `SubmissionFinalise` | If session is still `Draft` and has payload, re-evaluates merged draft under strict finalise rules (`isDraftUpdate: false`) to compute `isReadyToFinalise` and `pendingErrors`. (If already `Finalised`, skips validation.) |
-| **Public API** | `GET /api/submissions/{submissionId}/check` | `GetSubmissionStatusUseCase` | `SubmissionFinalise` | Same strict pre-finalise readiness check as status, tagged with `ActionName: "CheckSubmission"` in the audit trail. |
-| **Public API** | `POST /api/submissions/{submissionId}/finalise` | `FinaliseSubmissionUseCase` | `SubmissionFinalise` | Runs full `WorkflowRunner` including `CrossSubmissionDraftPolicy` and `FailOnMinimumSeverity` gating. Returns `422 Unprocessable Entity` if any blocking issues remain; otherwise promotes bundle to `processed/` and updates `identifier-index` to `Finalised`. |
-| **Admin UI** | `GET /manage/submissions/{submissionId}` | `GetSubmissionDetailUseCase` | `SubmissionFinalise` | For unfinalised submissions with a draft payload, evaluates the merged draft (`isDraftUpdate: false`) to render live pending issues and readiness state in the Submission Inspector. |
+| **Public API** | `PUT /api/submissions/{submissionId}` | `UpdateSubmissionUseCase` | `SubmissionDraft` | Runs `submission-draft` (`Soft`). Merges timestamped draft chunks + incoming payload, runs `WorkflowRunner`, saves draft chunk/snapshot, and upserts `Draft` entry in `identifier-index` **only when `cross-submission-enrichment` is effectively enabled**. Non-blocking (`200 OK`). `CrossSubmissionDraftPolicy` is **not** enforced. |
+| **Public API** | `GET /api/submissions/{submissionId}` | `GetSubmissionStatusUseCase` | `SubmissionStatus` | Runs `submission-status` (`Soft`). If session is still `Draft` and has payload, re-evaluates merged draft to compute `isReadyToFinalise` and `pendingErrors` (including `CrossSubmissionDraftPolicy`). (If already `Finalised`, skips validation.) |
+| **Public API** | `GET /api/submissions/{submissionId}/check` | `GetSubmissionStatusUseCase` | `SubmissionStatus` | Runs `submission-status` (`Soft`). Same pre-finalise readiness check as status, tagged with `ActionName: "CheckSubmission"` in the audit trail. |
+| **Public API** | `POST /api/submissions/{submissionId}/finalise` | `FinaliseSubmissionUseCase` | `SubmissionFinalise` | Runs `submission-finalise` (`Hard`). Runs full `WorkflowRunner` including `CrossSubmissionDraftPolicy` and `FailOnMinimumSeverity` gating. Returns `422 Unprocessable Entity` if `ShouldReject` is true; otherwise promotes bundle to `processed/` and updates `identifier-index` to `Finalised` **only when `cross-submission-enrichment` is effectively enabled**. |
+| **Admin UI** | `GET /manage/submissions/{submissionId}` | `GetSubmissionDetailUseCase` | `SubmissionStatus` | Runs `submission-status` (`Soft`). For unfinalised submissions with a draft payload, evaluates the merged draft to render live pending issues and readiness state in the Submission Inspector. |
 
-### 3.2 Contract Verification & Regression Triggers (`SchemaVerificationService`)
+### 4.2 Contract Verification, Regression & Introspection Triggers
 
 | Surface | Trigger / Route | Use Case | What Runs |
 | :--- | :--- | :--- | :--- |
-| **Admin API** | `POST /api/schemas/verify` | `VerifySchemaUseCase` | Always-200 dry-run verification: schema compile, identifier alignment, rule syntax, `ContractConsistencyAnalyser`, and fixture evaluation (with optional `ambientFixtures` and `validationPolicy`). |
+| **Admin API** | `GET /api/workflows` | `GetWorkflowCatalogUseCase` | Returns registered pipelines (`Name`, `Mode`, `ErrorPolicy`, `Triggers`), ordered step bindings (`<pipeline>.<step>`), layered activation defaults, live engine statuses, and per-schema step overrides (optional `?pipelineName=`). |
+| **Admin UI** | `GET /manage/workflows` | `GetWorkflowCatalogUseCase` | Interactive Workflows & Engines inspector page. |
+| **Admin API** | `GET /api/schemas/engines` | `GetValidationEnginesUseCase` | Returns flat list of registered validation engine descriptors. |
+| **Admin API** | `POST /api/schemas/verify` | `VerifySchemaUseCase` | Always-200 dry-run verification: schema compile, group-profile identifier alignment, rule syntax, `ContractConsistencyAnalyser`, and unified workflow fixture evaluation (with optional `ambientFixtures`, `validationPolicy`, and `group`). |
 | **Admin UI** | `POST /manage/workbench/verify` | `VerifySchemaUseCase` | Workbench dry-run verification form submission. |
 | **Admin API** | `POST /api/schemas/{schemaName}/versions/{version}` | `SubmitSchemaUseCase` | Full verification before persisting `Validated`, `Unvalidated` (warnings only), or `Invalid` (hard errors) schema metadata and error reports. |
 | **Admin UI** | `POST /manage/workbench/submit` | `SubmitSchemaUseCase` | Workbench contract submission. |
-| **Event Grid / Blob** | Blob created in `draft-schemas/{blobPath}` (`IngestDraftSchemaEvent`) | `IngestDraftSchemaUseCase` | Event-driven automatic ingestion of `.odcs.yaml`, `.schema.json`, `.rules.json`, and companion fixtures; runs full verification and promotes valid contracts to `schemas/`. |
+| **Event Grid / Blob** | Blob created in `draft-schemas/{group}/[version/]{schemaName}.{ext}` (`IngestDraftSchemaEvent`) | `IngestDraftSchemaUseCase` | Event-driven ingestion applying `ContractGroupProfile` SemVer update policies, full verification, and automatic promotion/activation to `schemas/`. |
 | **Admin API** | `PUT /api/schemas/{schemaName}/versions/{version}/tests` | `UpdateSchemaTestsUseCase` | Re-verifies updated `.valid.json` / `.invalid.json` suites against the immutable schema before saving fixtures (with rollback on write failure). |
 | **Admin UI** | `POST /manage/schemas/{schemaName}/{version}/tests` | `UpdateSchemaTestsUseCase` | Regression Test Suite Editor save action. |
 | **Admin API** | `POST /api/schemas/tests/run` | `RunSchemaTestsUseCase` | Executes live regression verification across all non-retired/non-deleted schemas (or a targeted schema version) and persists `LastTestRun*` diagnostics and engine traces onto `SchemaMetadata`. |
@@ -123,31 +180,36 @@ flowchart TD
 
 ---
 
-## 4. Policy & Configuration Reference
+## 5. Policy & Configuration Reference
 
 ### Per-Schema Policy (`SchemaValidationPolicy`)
-Configured via Admin API (`validationPolicy` body property on verify/submit/schedule) or ODCS `customProperties` (parsed by `OdcsContractParser`; explicit API request policy takes precedence):
+Configured via Admin API (`validationPolicy` body property on verify/submit/schedule) or ODCS `customProperties` (parsed by `OdcsContractParser`; explicit API request `validationPolicy` takes precedence over ODCS `customProperties`):
 
 | Property | ODCS `customProperties` Keys | Default | Effect |
 | :--- | :--- | :--- | :--- |
 | `FailOnMinimumSeverity` | `failOnMinimumSeverity`, `validation.failOnMinimumSeverity` | `Error` | Minimum `RuleSeverity` treated as blocking for `IsSuccessful` / `IsReadyToFinalise` (`Critical`, `Error`, `Warning`, `Info`). |
-| `WorkflowPipelineKey` | `workflowPipelineKey`, `validation.workflowPipelineKey` | `null` (`"Default"`) | Selects the named `WorkflowDefinition` pipeline in `WorkflowRunner`. |
 | `CrossSubmissionDraftPolicy` | `crossSubmissionDraftPolicy`, `validation.crossSubmissionDraftPolicy` | `WarnOnDraftReferences` | Governs `/finalise` behaviour when sibling drafts exist (`AllowDraftReferences`, `WarnOnDraftReferences`, `BlockFinaliseOnDraftReferences`). |
 | `NumericToleranceOverride` | `numericToleranceOverride`, `validation.numericToleranceOverride` | `null` | Per-schema numeric comparison epsilon override (must be `>= 0`). |
+| `Steps` | `workflow.steps`, `validation.workflow.steps`, `workflowSteps` | `{}` | Map of `<stepName>` → `{ enabled, operations?, settings? }` overriding instance and group defaults for individual workflow steps (e.g. enabling `cross-submission-enrichment`, `reference-data-enrichment`, `payload-entity-enrichment`, or `cde-view-enrichment` with `settings.views`). |
 
-### Global Options (`ValidationOptions` — `Validation` Config Section)
+### Global & Group Options (`Validation`, `ContractGroups`, `CdeView`)
+
+See [CONFIGURATION.md](CONFIGURATION.md) for the complete reference and App Configuration JSON seed. Key settings used by workflow steps:
 
 | Setting | Default | Used By |
 | :--- | :--- | :--- |
-| `EnabledEngines` | `["jsonlogic", "cel", "unique"]` | `QualityRuleCoordinator` |
-| `DefaultEngine` | `"jsonlogic"` | `QualityRuleCoordinator`, `QualityRulesWorkflowStep` |
-| `UnknownEngineBehavior` | `Fail` | `QualityRuleCoordinator` (`Fail` or `Skip`) |
-| `RunQualityRulesOnDraftUpdate` | `true` | [`05-quality-rules.md`](validation-workflow/05-quality-rules.md) |
-| `ValidateIdentifierOnDraftUpdate` | `true` | [`02-identifier-extraction.md`](validation-workflow/02-identifier-extraction.md) |
-| `RequireFormatValidation` | `true` | [`01-json-schema.md`](validation-workflow/01-json-schema.md) |
-| `AllowedMetaSchemas` | Draft 2020-12 & Draft-07 URIs | [`01-json-schema.md`](validation-workflow/01-json-schema.md) / `SchemaVerificationService` |
-| `RequireIdentifierOnFinalise` | `true` | [`02-identifier-extraction.md`](validation-workflow/02-identifier-extraction.md) |
-| `DefaultIdentifierType` / `DefaultIdentifierJsonPaths` | `"URN"` / `["school.urn", "urn"]` | [`02-identifier-extraction.md`](validation-workflow/02-identifier-extraction.md) |
-| `CelMaxIterations` | `10000` | [`engines/cel.md`](validation-workflow/engines/cel.md) |
-| `FloatArtifactEpsilon` / `CurrencyRoundingTolerance` | `1e-9` / `null` | [`engines/jsonlogic.md`](validation-workflow/engines/jsonlogic.md), [`engines/cel.md`](validation-workflow/engines/cel.md) |
-| `ReferenceDataLocalPath` / `ReferenceDataCacheSeconds` | `null` / `300` | [`04-reference-data-enrichment.md`](validation-workflow/04-reference-data-enrichment.md) |
+| `Validation:EnabledEngines` | `["jsonlogic", "cel", "unique"]` | `QualityRuleCoordinator` |
+| `Validation:DefaultEngine` | `"jsonlogic"` | `QualityRuleCoordinator`, `QualityRulesWorkflowStep` |
+| `Validation:UnknownEngineBehavior` | `Fail` | `QualityRuleCoordinator` (`Fail` or `Skip`) |
+| `Validation:WorkflowStepDefaults:<stepName>` | `{}` (all opt-in steps `false`) | `WorkflowStepActivationResolver` (Layer 2 instance default) |
+| `Validation:RunQualityRulesOnDraftUpdate` | `true` | [`quality-rules.md`](workflow/quality-rules.md) |
+| `Validation:ValidateIdentifierOnDraftUpdate` | `true` | [`identifier-extraction.md`](workflow/identifier-extraction.md) |
+| `Validation:RequireFormatValidation` | `true` | [`json-schema.md`](workflow/json-schema.md) |
+| `Validation:AllowedMetaSchemas` | Draft 2020-12 & Draft-07 URIs | [`json-schema.md`](workflow/json-schema.md) / `SchemaVerificationService` |
+| `Validation:RequireIdentifierOnFinalise` | `true` | [`identifier-extraction.md`](workflow/identifier-extraction.md) |
+| `Validation:DefaultIdentifierType` / `DefaultIdentifierJsonPaths` | `"URN"` / `["school.urn", "urn"]` | [`identifier-extraction.md`](workflow/identifier-extraction.md) |
+| `Validation:CelMaxIterations` | `10000` | [`engines/cel.md`](workflow/engines/cel.md) |
+| `Validation:FloatArtifactEpsilon` / `CurrencyRoundingTolerance` | `1e-9` / `null` | [`engines/jsonlogic.md`](workflow/engines/jsonlogic.md), [`engines/cel.md`](workflow/engines/cel.md) |
+| `Validation:ReferenceDataLocalPath` / `ReferenceDataCacheSeconds` | `null` / `300` | [`reference-data-enrichment.md`](workflow/reference-data-enrichment.md) |
+| `ContractGroups:Groups:<name>:StepDefaults` / `AnalyserProfile` | Per-group (`submission` built-in; additional groups via configuration) | `WorkflowStepActivationResolver` (Layer 3), [`engines/contract-consistency-analyser.md`](workflow/engines/contract-consistency-analyser.md) |
+| `CdeView:Provider` / `ContainerName` / `LocalPath` / `DefaultCacheSeconds` / `MaxMaterializedRows` | `Null` / `"cde-views"` / `null` / `300` / `10000` | [`cde-view-enrichment.md`](workflow/cde-view-enrichment.md) |

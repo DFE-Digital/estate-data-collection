@@ -1,15 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models;
-using EstateDataCollection.Application.Validators;
-using EstateDataCollection.Application.Validators.Logic;
-using EstateDataCollection.Infrastructure.Workflow;
+using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Infrastructure.Workflow.Engines;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -29,7 +27,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(schemaJson)
             .WithRules(rules)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidSchoolSitePayload, resolvedSchema)).ShouldSucceed();
@@ -49,7 +47,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(schemaJson)
             .WithRules(rules)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.InvalidTimestampSchoolSitePayload, resolvedSchema)).ShouldSucceed();
@@ -69,7 +67,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(EdcSurveyElementsContractBuilder.DefaultSchemaJson)
             .WithRules(JsonSerializer.Deserialize<List<BusinessRule>>(EdcSurveyElementsContractBuilder.DefaultRulesJson, JsonOptions)!)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidSurveyElementsPayload, elementsResolved)).ShouldSucceed();
@@ -87,7 +85,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(EdcEvidenceAnswersContractBuilder.DefaultSchemaJson)
             .WithRules(JsonSerializer.Deserialize<List<BusinessRule>>(EdcEvidenceAnswersContractBuilder.DefaultRulesJson, JsonOptions)!)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidEvidenceAndAnswersPayload, answersResolved)).ShouldSucceed();
@@ -100,7 +98,7 @@ public class QualityRulesEngineTests
     public async Task JsonLogicQualityEngine_Should_Preserve_Subsecond_Timestamp_Precision()
     {
         // Arrange
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
         var timestampRuleJson = new QualityRulesBuilder()
             .AddCustomRule(
                 "JL-SUBSECOND",
@@ -147,7 +145,7 @@ public class QualityRulesEngineTests
             Message = "Excessively nested rule",
             Implementation = deepNode
         };
-        var engine = new JsonLogicQualityEngine();
+        var engine = TestValidationFactory.CreateJsonLogicEngine();
 
         // Act
         var syntaxErrors = engine.ValidateSyntax(deepRule, "JL-DEEP");

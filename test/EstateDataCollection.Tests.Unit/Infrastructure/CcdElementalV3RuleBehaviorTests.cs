@@ -2,10 +2,10 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -210,7 +210,7 @@ public sealed class CcdElementalV3RuleBehaviorTests
         var parsed = new OdcsContractParser().Parse(CcdElementalV3ContractBuilder.DefaultOdcsYaml).ShouldSucceed();
         var ambientFixtures = CcdElementalV3PayloadBuilder.BuildAmbientDictionary();
         var payload = new CcdElementalV3PayloadBuilder().Mutate(mutator).BuildJson();
-        var coordinator = new QualityRuleCoordinator();
+        var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
 
         // Act
         var result = (await coordinator.ValidateAsync(

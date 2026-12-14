@@ -33,6 +33,9 @@ public static class DomainMessages
     public static string UnsupportedCrossSubmissionDraftPolicy(object value) =>
         $"Unsupported CrossSubmissionDraftPolicy value '{value}'.";
     public const string NumericToleranceMustBeNonNegative = "NumericToleranceOverride must be non-negative.";
+    public const string WorkflowStepKeyCannotBeEmpty = "Workflow step key in validationPolicy.steps cannot be empty.";
+    public static string WorkflowStepOperationCannotBeEmpty(string stepKey) =>
+        $"Workflow step '{stepKey}' contains an empty operation name in validationPolicy.steps.";
 
     public static string DraftPayloadMalformed(string errorMessage) =>
         $"Draft payload is not valid JSON: {errorMessage}";

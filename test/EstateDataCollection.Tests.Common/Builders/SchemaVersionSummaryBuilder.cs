@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
 

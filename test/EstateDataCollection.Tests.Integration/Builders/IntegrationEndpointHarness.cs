@@ -1,10 +1,10 @@
 using Azure.Storage.Blobs;
 using EstateDataCollection.Admin.UI.Rendering;
 using EstateDataCollection.Application;
-using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
-using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
+using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
+using EstateDataCollection.Application.UseCases.Schemas.SubmitSchema;
 using EstateDataCollection.Application.UseCases.Submissions.CreateSubmission;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
@@ -110,13 +110,15 @@ public class IntegrationEndpointHarness : IDisposable, IAsyncDisposable
         int version,
         string schemaJson,
         SchemaIdentifierConfig? identifierConfig = null,
-        string? rulesJson = null)
+        string? rulesJson = null,
+        SchemaValidationPolicy? validationPolicy = null)
     {
         var submitRes = await Get<PostSubmitSchemaEndpoint>().HandleAsync(
             HttpRequestBuilder.FromJson(new SubmitSchemaBodyDto(
                 SchemaJson: schemaJson,
                 RulesJson: rulesJson,
-                IdentifierConfig: identifierConfig)),
+                IdentifierConfig: identifierConfig,
+                ValidationPolicy: validationPolicy)),
             schemaName,
             version,
             CancellationToken.None);

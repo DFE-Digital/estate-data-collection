@@ -8,6 +8,7 @@ public static class AdminUiMessages
     public const string StatisticsTitle = "Submission Statistics";
     public static string SubmissionDetailTitle(Guid submissionId) => $"Submission {submissionId}";
     public const string SubmissionsTitle = "Submissions";
+    public const string WorkflowsTitle = "Workflows & Engines";
     public const string WorkbenchTitle = "Contract Workbench";
 
     public static string NoticeSchemaSubmitted(string schemaName, int version) =>
@@ -139,6 +140,8 @@ public static class AdminUiMessages
     public const string EngineKindStructuralSchema = "Structural Schema";
     public const string EngineKindQualityRule = "Quality Rule";
     public const string EngineKindIdentifierExtraction = "Identifier Extraction";
+    public const string EngineKindContextEnrichment = "Context Enrichment";
+    public const string EngineKindStaticAnalysis = "Static Analysis";
     public const string UnknownLabel = "Unknown";
 
     public static string EvaluatedFixturesSummary(int validCount, int invalidCount, int ruleCount) =>
@@ -181,4 +184,12 @@ public static class AdminUiMessages
         "Per-engine execution outcomes across schema syntax, quality rules, identifier extraction, and golden fixtures.";
     public const string VerifySummaryTabLabel = "Summary & fixtures";
     public const string VerifyEngineDiagnosticsTabLabel = "Engine diagnostics";
+
+    public const string ActivationConfirmationHeading = "Confirmation required before activating schema";
+    public const string ActivationConfirmationSubmitButton = "Confirm and apply schedule";
+    public const string ResolutionRetirePreviousLabel = "Retire previous active version(s) immediately";
+    public const string ResolutionDeprecatePreviousLabel = "Deprecate previous active version(s) (grace period)";
+    public const string ResolutionRunInParallelLabel = "Run in parallel alongside active version(s)";
+    public const string ResolutionScheduleInsteadLabel = "Schedule for a future date instead";
+    public const string ConfirmMissingEffectiveDateLabel = "Confirm immediate activation (use current UTC time as EffectiveFromUtc)";
 }

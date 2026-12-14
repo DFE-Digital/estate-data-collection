@@ -1,5 +1,5 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;

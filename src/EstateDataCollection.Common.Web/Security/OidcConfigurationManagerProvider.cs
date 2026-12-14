@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using EstateDataCollection.Common.Web.Security.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;

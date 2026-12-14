@@ -1,9 +1,8 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.Common.Results;
-using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Tests.Integration.Builders;
 using EstateDataCollection.Tests.Integration.Extensions;
 using EstateDataCollection.Tests.Integration.Fixtures;

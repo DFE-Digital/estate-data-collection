@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using EstateDataCollection.Common.Messages;
 
@@ -9,6 +10,8 @@ public class SchemaMetadata
 {
     public required string Name { get; init; }
     public required int Version { get; init; }
+    public string Group { get; init; } = ContractGroupNames.Default;
+    public string? SemanticVersion { get; init; }
     public required string RawJsonSchema { get; init; }
     public required string Sha256Hash { get; init; }
 
@@ -79,7 +82,9 @@ public class SchemaMetadata
         int version,
         string rawJsonSchema,
         SchemaIdentifierConfig? identifierConfig = null,
-        SchemaValidationPolicy? validationPolicy = null)
+        SchemaValidationPolicy? validationPolicy = null,
+        string? group = null,
+        string? semanticVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -92,6 +97,8 @@ public class SchemaMetadata
         {
             Name = name,
             Version = version,
+            Group = ContractGroupNames.Normalise(group),
+            SemanticVersion = string.IsNullOrWhiteSpace(semanticVersion) ? null : semanticVersion.Trim(),
             RawJsonSchema = rawJsonSchema,
             Sha256Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawJsonSchema))),
             State = SchemaLifecycleState.Draft,
@@ -110,7 +117,9 @@ public class SchemaMetadata
         string? rawJsonSchema,
         SchemaIdentifierConfig? identifierConfig = null,
         SchemaValidationPolicy? validationPolicy = null,
-        string? errorSummary = null)
+        string? errorSummary = null,
+        string? group = null,
+        string? semanticVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -140,6 +149,8 @@ public class SchemaMetadata
         {
             Name = name,
             Version = version,
+            Group = ContractGroupNames.Normalise(group),
+            SemanticVersion = string.IsNullOrWhiteSpace(semanticVersion) ? null : semanticVersion.Trim(),
             RawJsonSchema = schemaText,
             Sha256Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(schemaText))),
             State = SchemaLifecycleState.Invalid,
@@ -458,6 +469,89 @@ public class SchemaMetadata
         }
 
         State = SchemaLifecycleState.Retired;
+    }
+
+    /// <summary>
+    /// Creates an isolated deep copy of this metadata instance so callers mutating lifecycle state
+    /// or configuration cannot poison shared in-memory cache entries or rollback snapshots.
+    /// </summary>
+    public SchemaMetadata Clone()
+    {
+        return new SchemaMetadata
+        {
+            Name = Name,
+            Version = Version,
+            Group = Group,
+            SemanticVersion = SemanticVersion,
+            RawJsonSchema = RawJsonSchema,
+            Sha256Hash = Sha256Hash,
+            State = State,
+            EffectiveFromUtc = EffectiveFromUtc,
+            EffectiveToUtc = EffectiveToUtc,
+            IdentifierConfig = IdentifierConfig is null ? null : IdentifierConfig with { },
+            ValidationPolicy = CloneValidationPolicy(ValidationPolicy),
+            LastTestRunAtUtc = LastTestRunAtUtc,
+            LastTestRunAppVersion = LastTestRunAppVersion,
+            LastTestRunPassed = LastTestRunPassed,
+            LastTestRunErrors = LastTestRunErrors?.ToArray(),
+            LastTestRunInvalidFixtures = LastTestRunInvalidFixtures is null
+                ? null
+                : LastTestRunInvalidFixtures
+                    .Select(f => f with
+                    {
+                        TriggeredErrors = f.TriggeredErrors.ToArray(),
+                        ExpectedErrors = f.ExpectedErrors?.ToArray(),
+                        UnmatchedExpectedErrors = f.UnmatchedExpectedErrors?.ToArray()
+                    })
+                    .ToArray(),
+            LastTestRunWarnings = LastTestRunWarnings?.ToArray(),
+            LastTestRunEngineTraces = LastTestRunEngineTraces?.ToArray(),
+            SignedOffBy = SignedOffBy,
+            SignedOffAtUtc = SignedOffAtUtc,
+            DeletedAtUtc = DeletedAtUtc,
+            HasErrorReport = HasErrorReport,
+            ErrorSummary = ErrorSummary,
+            CreatedAtUtc = CreatedAtUtc
+        };
+    }
+
+    private static SchemaValidationPolicy? CloneValidationPolicy(SchemaValidationPolicy? policy)
+    {
+        if (policy is null)
+        {
+            return null;
+        }
+
+        var clonedSteps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+        if (policy.Steps is { Count: > 0 })
+        {
+            foreach (var (key, value) in policy.Steps)
+            {
+                if (value is null)
+                {
+                    continue;
+                }
+
+                Dictionary<string, JsonNode?>? clonedSettings = null;
+                if (value.Settings is { Count: > 0 })
+                {
+                    clonedSettings = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (sKey, sVal) in value.Settings)
+                    {
+                        clonedSettings[sKey] = sVal?.DeepClone();
+                    }
+                }
+
+                clonedSteps[key] = new WorkflowStepPolicy
+                {
+                    Enabled = value.Enabled,
+                    Operations = value.Operations?.ToArray(),
+                    Settings = clonedSettings
+                };
+            }
+        }
+
+        return policy with { Steps = clonedSteps };
     }
 
     #endregion

@@ -33,13 +33,13 @@ How should immutable submission audit records be captured, correlated with OpenT
 
 Chosen option: **"Option 1: Scrutor `IUseCase<,>` Audit Decorator + Ambient `SubmissionExecutionScope` + Append-Only `BlobSubmissionAuditStore`"**:
 
-1. **Opt-In Request Marker (`IAuditedSubmissionRequest`) & Scrutor Decoration:**
-   - Submission write requests implement `IAuditedSubmissionRequest` (exposing `AuditActionName` and `InitialSubmissionId`).
-   - [`DependencyInjection.AddApplication`](../../src/EstateDataCollection.Application/DependencyInjection.cs) registers `services.Decorate(typeof(IUseCase<,>), typeof(SubmissionUseCaseAuditDecorator<,>))` via Scrutor.
-   - [`SubmissionUseCaseAuditDecorator<TResult, TRequest>`](../../src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionUseCaseAuditDecorator.cs) passes non-audited use cases straight through with zero overhead, while wrapping audited submission requests in a `SubmissionExecutionScope`.
-2. **Ambient Execution Scope (`SubmissionExecutionScope`):**
-   - Captures the ambient `IActorContext`, starts the root OpenTelemetry span via `ProcessExecutionInstrumentation`, collects step-level traces emitted during `WorkflowRunner` execution, and records `SchemaName`, `SchemaVersion`, `Identifier`, `ValidationErrors`, `OutcomeStatus` (`SubmissionAuditOutcomeStatus`), and `HttpStatus`.
-   - On completion, the decorator persists either a success or error audit entry centrally — guaranteeing consistent audit capture across every `Result.Success` and `Result.Failure` path.
+1. **Opt-In Request Markers (`IAuditedSubmissionRequest`, `ITracedExecutionRequest`) & Scrutor Decoration:**
+   - Submission write requests implement `IAuditedSubmissionRequest` (exposing `AuditActionName` and `InitialSubmissionId`); non-submission requests may implement `ITracedExecutionRequest`.
+   - [`DependencyInjection.AddApplication`](../../src/EstateDataCollection.Application/DependencyInjection.cs) registers `services.Decorate(typeof(IUseCase<,>), typeof(ExecutionScopeDecorator<,>))` via Scrutor.
+   - [`ExecutionScopeDecorator<TResult, TRequest>`](../../src/EstateDataCollection.Application/Execution/ExecutionScopeDecorator.cs) passes non-traced use cases straight through with zero overhead, wraps traced/audited requests in an ambient [`ExecutionScope`](../../src/EstateDataCollection.Application/Execution/ExecutionScope.cs), and delegates durable persistence to matching [`IExecutionAuditSink`](../../src/EstateDataCollection.Application/Execution/IExecutionAuditSink.cs) implementations (such as [`SubmissionExecutionAuditSink`](../../src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionExecutionAuditSink.cs)).
+2. **Pipeline-Agnostic Ambient Execution Scope (`ExecutionScope`):**
+   - Captures the ambient `IActorContext`, starts the root OpenTelemetry span (`edc.execution.process.*` metrics via `ProcessExecutionInstrumentation`), retains `SubmissionId` when running submission flows while accepting arbitrary run-specific `Context` metadata (`schema.name`, `schema.version`, `fixture.id`, etc.) propagated onto spans and logs, and collects step-level traces emitted during `WorkflowRunner` execution.
+   - On completion, `SubmissionExecutionAuditSink` persists either a success or error submission audit entry centrally — guaranteeing consistent audit capture across every `Result.Success` and `Result.Failure` path while allowing non-submission pipelines to reuse `ExecutionScope` without submission coupling.
 3. **Immutable Append-Only Blob Persistence & Processed Bundle Mirroring (`BlobSubmissionAuditStore`):**
    - [`BlobSubmissionAuditStore`](../../src/EstateDataCollection.Infrastructure/Persistence/BlobSubmissionAuditStore.cs) writes each `SubmissionAuditEntry` as a timestamp- and event-ID-keyed JSON blob under the submission's `payloads` prefix with `Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All }` to enforce immutability and prevent silent overwrites, alongside searchable blob metadata (`submission_id`, `event_id`, `action`, `outcome_status`, `http_status`, `schema_name`, `schema_version`, `timestamp_utc`).
    - Post-promotion audit entries (such as `FinaliseSubmission` `Succeeded`, recorded after `PromoteToProcessedAsync` returns) are automatically mirrored into the promoted `processed` bundle so the final archived submission carries its complete chronological audit history.
@@ -61,8 +61,9 @@ Compliance is confirmed via:
 ## More Information
 
 Artifacts:
-* [`src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionUseCaseAuditDecorator.cs`](../../src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionUseCaseAuditDecorator.cs)
-* [`src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionExecutionScope.cs`](../../src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionExecutionScope.cs)
+* [`src/EstateDataCollection.Application/Execution/ExecutionScopeDecorator.cs`](../../src/EstateDataCollection.Application/Execution/ExecutionScopeDecorator.cs)
+* [`src/EstateDataCollection.Application/Execution/ExecutionScope.cs`](../../src/EstateDataCollection.Application/Execution/ExecutionScope.cs)
+* [`src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionExecutionAuditSink.cs`](../../src/EstateDataCollection.Application/UseCases/Submissions/Audit/SubmissionExecutionAuditSink.cs)
 * [`src/EstateDataCollection.Infrastructure/Persistence/BlobSubmissionAuditStore.cs`](../../src/EstateDataCollection.Infrastructure/Persistence/BlobSubmissionAuditStore.cs)
 * [`src/EstateDataCollection.Domain/Submission/SubmissionAuditEntry.cs`](../../src/EstateDataCollection.Domain/Submission/SubmissionAuditEntry.cs)
 

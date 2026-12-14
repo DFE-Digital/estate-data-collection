@@ -29,7 +29,7 @@ docker run -d -p 10000:10000 -p 10001:10001 -p 10002:10002 \
   mcr.microsoft.com/azure-storage/azurite
 ```
 
-Create the local containers (`schemas`, `draft-schemas`, `payloads`, `processed`, `reference-data`):
+Create the local containers (`schemas`, `draft-schemas`, `payloads`, `processed`, `reference-data`, `cde-views`):
 
 ```bash
 AZURITE_CONN="DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
@@ -39,6 +39,7 @@ az storage container create --name draft-schemas --connection-string "$AZURITE_C
 az storage container create --name payloads --connection-string "$AZURITE_CONN"
 az storage container create --name processed --connection-string "$AZURITE_CONN"
 az storage container create --name reference-data --connection-string "$AZURITE_CONN"
+az storage container create --name cde-views --connection-string "$AZURITE_CONN"
 ```
 
 ---
@@ -70,6 +71,8 @@ func start --script-root src/EstateDataCollection.AzureFunctions.Public --port 7
 func start --script-root src/EstateDataCollection.AzureFunctions.Admin --port 7072
 ```
 
+Once running, inspect registered validation pipelines, step defaults, live engine status, and per-schema workflow overrides in the Admin Portal at **`http://localhost:7072/manage/workflows`** or via the Admin API at **`GET http://localhost:7072/api/workflows`**.
+
 ### Emulating Azure Easy Auth Locally (`docker-compose.yml`)
 
 When testing the Admin Portal with `Security:AdminAuth:Mode = "EasyAuth"` and `WEBSITE_AUTH_ENABLED = "True"`, `docker compose up -d` starts [`tools/easyauth-emulator/server.mjs`](../tools/easyauth-emulator/server.mjs) on **`http://localhost:8080`** proxying to your local Admin Function App on `:7072`:
@@ -96,6 +99,6 @@ dotnet test EstateDataCollection.slnx
 
 Use [EstateDataCollection.Admin.http](../src/EstateDataCollection.AzureFunctions.Admin/EstateDataCollection.Admin.http), [EstateDataCollection.http](../src/EstateDataCollection.AzureFunctions.Public/EstateDataCollection.http), or the [Postman Development & Test Kit](POSTMAN.md) to walk through:
 
-1. ODCS YAML / JSON Schema verification (`Always 200 OK`) & JsonLogic/CEL/`unique` quality rules verification.
-2. Schema submission, `Invalid`/`Unvalidated`/`Deleted` lifecycle & sign-off, scheduling (`Schedule` / `Activate` / `Deprecate` / `Retire`), and identifier config (`URN`, `LAEstab`, `None`).
-3. Multi-step survey submission sessions, cross-submission/reference-data enrichment, draft saves, and promotion to `processed/` bundle folders.
+1. ODCS YAML / JSON Schema verification (`Always 200 OK`), workflow catalog introspection (`GET /api/workflows`), and JsonLogic/CEL/`unique` quality rules verification across contract groups (`submission`, `qa-ingest`, `qa-results`).
+2. Schema submission, `Invalid`/`Unvalidated`/`Deleted` lifecycle & sign-off, scheduling (`Schedule` / `Activate` / `Deprecate` / `Retire`), activation conflict prompts (`409 Conflict` requiring `conflictResolution` and/or `confirmMissingEffectiveDate` in API calls, or the interactive confirmation prompt in `/manage/schemas/{schemaName}/{version}/schedule`), and identifier config (`URN`, `LAEstab`, `None`).
+3. Multi-step survey submission sessions, opt-in enrichment steps (`payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`), draft saves, and promotion to `processed/` bundle folders.

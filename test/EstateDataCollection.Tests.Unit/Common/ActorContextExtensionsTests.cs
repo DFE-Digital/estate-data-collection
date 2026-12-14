@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Common.Security;
 using Xunit;
 

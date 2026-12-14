@@ -1,12 +1,14 @@
 using System.Text;
 using System.Text.Json;
+using AwesomeAssertions;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using AwesomeAssertions;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
+using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -33,7 +35,10 @@ public class BlobSubmissionInfrastructureTests
 
         var infra = new BlobSubmissionInfrastructure(
             blobServiceClient,
-            Options.Create(new BlobSubmissionRepositoryOptions()));
+            Options.Create(new BlobSubmissionRepositoryOptions()),
+            NullIdentifierIndexRepository.Instance,
+            TestInstrumentation.BlobSubmissionInfrastructure,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         await infra.PromoteToProcessedAsync(submissionId, null, null, "edc-survey-elements", 1, CancellationToken.None);
@@ -75,7 +80,10 @@ public class BlobSubmissionInfrastructureTests
 
         var infra = new BlobSubmissionInfrastructure(
             blobServiceClient,
-            Options.Create(new BlobSubmissionRepositoryOptions()));
+            Options.Create(new BlobSubmissionRepositoryOptions()),
+            NullIdentifierIndexRepository.Instance,
+            TestInstrumentation.BlobSubmissionInfrastructure,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         var uri = (await infra.PromoteToProcessedAsync(
@@ -162,7 +170,10 @@ public class BlobSubmissionInfrastructureTests
 
         var infra = new BlobSubmissionInfrastructure(
             blobServiceClient,
-            Options.Create(new BlobSubmissionRepositoryOptions()));
+            Options.Create(new BlobSubmissionRepositoryOptions()),
+            NullIdentifierIndexRepository.Instance,
+            TestInstrumentation.BlobSubmissionInfrastructure,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         var uri = (await infra.PromoteToProcessedAsync(
@@ -239,7 +250,10 @@ public class BlobSubmissionInfrastructureTests
                 PayloadContainerName = "payloads",
                 ProcessedContainerName = "processed",
                 ProcessedBlobNameFormat = "urn={urn}/schema={schemaName}/v={schemaVersion}/{submissionId}.json"
-            }));
+            }),
+            NullIdentifierIndexRepository.Instance,
+            TestInstrumentation.BlobSubmissionInfrastructure,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         var uri = (await infra.PromoteToProcessedAsync(
@@ -280,7 +294,10 @@ public class BlobSubmissionInfrastructureTests
                 PayloadContainerName = "payloads",
                 ProcessedContainerName = "processed",
                 ProcessedBlobNameFormat = "urn={establishmentIdentifier}/schema={schemaName}/v={schemaVersion}/{submissionId}/canonical.json"
-            }));
+            }),
+            NullIdentifierIndexRepository.Instance,
+            TestInstrumentation.BlobSubmissionInfrastructure,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         await infra.PromoteToProcessedAsync(submissionId, "URN", "104521", "edc-survey-elements", 1, CancellationToken.None);

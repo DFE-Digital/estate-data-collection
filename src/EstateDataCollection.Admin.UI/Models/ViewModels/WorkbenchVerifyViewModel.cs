@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
+using EstateDataCollection.Application.UseCases.Schemas.VerifySchema;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 

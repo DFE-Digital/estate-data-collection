@@ -4,7 +4,7 @@ using EstateDataCollection.Common.Results;
 namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
-/// Per-schema-version validation policy governing severity gating, optional workflow pipeline override,
+/// Per-schema-version validation policy governing severity gating, workflow step toggles/settings,
 /// cross-submission draft referencing behaviour, and numeric tolerance overrides.
 /// </summary>
 public sealed record SchemaValidationPolicy
@@ -19,11 +19,6 @@ public sealed record SchemaValidationPolicy
     public RuleSeverity FailOnMinimumSeverity { get; init; } = RuleSeverity.Error;
 
     /// <summary>
-    /// Optional coded workflow pipeline key override. Null resolves the global "Default" pipeline.
-    /// </summary>
-    public string? WorkflowPipelineKey { get; init; } = null;
-
-    /// <summary>
     /// Controls how cross-submission lookups handle references to unfinalised Draft sibling submissions.
     /// </summary>
     public CrossSubmissionDraftPolicy CrossSubmissionDraftPolicy { get; init; } =
@@ -34,12 +29,61 @@ public sealed record SchemaValidationPolicy
     /// </summary>
     public decimal? NumericToleranceOverride { get; init; }
 
-    public SchemaValidationPolicy Normalise() => this with
+    /// <summary>
+    /// Optional per-workflow-step activation and configuration overrides keyed by step address
+    /// (e.g. "cross-submission-enrichment", "reference-data-enrichment").
+    /// Steps omitted from this map fall back to instance defaults and each step's DefaultEnabled.
+    /// </summary>
+    public IReadOnlyDictionary<string, WorkflowStepPolicy> Steps { get; init; } =
+        new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+
+    public bool TryGetStepPolicy(string stepName, out WorkflowStepPolicy? policy)
     {
-        WorkflowPipelineKey = string.IsNullOrWhiteSpace(WorkflowPipelineKey)
-            ? null
-            : WorkflowPipelineKey.Trim()
-    };
+        policy = null;
+        if (string.IsNullOrWhiteSpace(stepName) || Steps is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        if (Steps.TryGetValue(stepName, out var direct))
+        {
+            policy = direct;
+            return true;
+        }
+
+        foreach (var (key, value) in Steps)
+        {
+            if (string.Equals(key?.Trim(), stepName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                policy = value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public SchemaValidationPolicy Normalise()
+    {
+        var normalisedSteps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+        if (Steps is { Count: > 0 })
+        {
+            foreach (var (key, value) in Steps)
+            {
+                if (string.IsNullOrWhiteSpace(key) || value is null)
+                {
+                    continue;
+                }
+
+                normalisedSteps[key.Trim()] = value.Normalise();
+            }
+        }
+
+        return this with
+        {
+            Steps = normalisedSteps
+        };
+    }
 
     public Result ValidateDefinition()
     {
@@ -62,6 +106,28 @@ public sealed record SchemaValidationPolicy
             return Error.Validation(
                 ErrorCodes.SchemaVerificationFailed,
                 errors: [new ValidationError("validationPolicy.numericToleranceOverride", DomainMessages.NumericToleranceMustBeNonNegative)]);
+        }
+
+        if (Steps is { Count: > 0 })
+        {
+            foreach (var (stepKey, stepPolicy) in Steps)
+            {
+                if (string.IsNullOrWhiteSpace(stepKey))
+                {
+                    return Error.Validation(
+                        ErrorCodes.SchemaVerificationFailed,
+                        errors: [new ValidationError("validationPolicy.steps", DomainMessages.WorkflowStepKeyCannotBeEmpty)]);
+                }
+
+                if (stepPolicy is not null)
+                {
+                    var stepValidation = stepPolicy.ValidateDefinition(stepKey.Trim());
+                    if (stepValidation.IsFailure)
+                    {
+                        return stepValidation.Error;
+                    }
+                }
+            }
         }
 
         return Result.Success();

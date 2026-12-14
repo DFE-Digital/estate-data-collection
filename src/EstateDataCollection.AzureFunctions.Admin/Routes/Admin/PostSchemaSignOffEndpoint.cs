@@ -1,10 +1,10 @@
 using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.GetSchemaDetail;
-using EstateDataCollection.Application.UseCases.Schema.SignOffSchema;
+using EstateDataCollection.Application.UseCases.Schemas.GetSchemaDetail;
+using EstateDataCollection.Application.UseCases.Schemas.SignOffSchema;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.Common.Routing;
 using EstateDataCollection.Common.Web.Endpoints;

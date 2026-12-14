@@ -98,8 +98,6 @@ public class OdcsContractParserTests
         customProperties:
           - property: failOnMinimumSeverity
             value: WARNING
-          - property: workflowPipelineKey
-            value: StrictPipeline
           - property: crossSubmissionDraftPolicy
             value: BlockFinaliseOnDraftReferences
           - property: numericToleranceOverride
@@ -137,7 +135,6 @@ public class OdcsContractParserTests
         // Assert
         parsed.ValidationPolicy.Should().NotBeNull();
         parsed.ValidationPolicy!.FailOnMinimumSeverity.Should().Be(RuleSeverity.Warning);
-        parsed.ValidationPolicy.WorkflowPipelineKey.Should().Be("StrictPipeline");
         parsed.ValidationPolicy.CrossSubmissionDraftPolicy.Should().Be(CrossSubmissionDraftPolicy.BlockFinaliseOnDraftReferences);
         parsed.ValidationPolicy.NumericToleranceOverride.Should().Be(0.005m);
 

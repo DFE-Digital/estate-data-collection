@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.AzureFunctions.Public.OpenApi;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
@@ -10,7 +12,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace EstateDataCollection.AzureFunctions.Public.Routes;
 

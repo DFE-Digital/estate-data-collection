@@ -3,8 +3,8 @@ using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Security;
 using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
-using msOptions = Microsoft.Extensions.Options.Options;
 using Xunit;
+using msOptions = Microsoft.Extensions.Options.Options;
 
 namespace EstateDataCollection.Tests.Unit.Public;
 

@@ -15,6 +15,8 @@ public static class SchemaValidationMessages
     public const string OdcsParseFailedFallback = "Failed to parse ODCS YAML contract.";
 
     public const string DraftBlobPathEmpty = "Draft blob path cannot be empty.";
+    public static string InvalidDraftBlobPath(string blobPath) =>
+        $"Draft blob path '{blobPath}' is invalid. Paths must not contain traversal segments ('..') or exceed 3 segments.";
     public const string MalformedDraftMetaJsonFallback = "Malformed draft .meta.json companion file.";
     public static string DraftMetaMustBeJsonObject(string metaBlobPath) =>
         $"Draft metadata file '{metaBlobPath}' must be a JSON object.";
@@ -35,6 +37,12 @@ public static class SchemaValidationMessages
     public const string SchemaRetiredLogReason = "Schema is already retired.";
     public static string UnsupportedLifecycleAction(string? lifecycleAction) =>
         $"Unsupported LifecycleAction '{lifecycleAction}'. Allowed values: Schedule, Activate, Deprecate, Retire.";
+    public static string UnsupportedConflictResolution(string? conflictResolution) =>
+        $"Unsupported ConflictResolution '{conflictResolution}'. Allowed values: RetirePreviousImmediately, DeprecatePrevious, RunInParallel, ScheduleInstead.";
+    public static string SchemaGroupConflict(string schemaName, string requestedGroup, string existingGroup) =>
+        $"Schema '{schemaName}' already belongs to contract group '{existingGroup}' and cannot be registered under group '{requestedGroup}'.";
+    public static string InvalidSemanticVersion(string? semanticVersion) =>
+        $"SemanticVersion '{semanticVersion}' is not a valid Semantic Version 2.0 value (expected Major.Minor.Patch with optional pre-release).";
     public const string ScheduleRequiresInputField =
         "Either EffectiveFromUtc, LifecycleAction, IdentifierConfig, or ValidationPolicy must be provided.";
     public static string SchemaVerificationFoundErrors(int count) =>

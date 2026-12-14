@@ -1,11 +1,12 @@
 using System.Text.Json;
+using AwesomeAssertions;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using AwesomeAssertions;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -56,7 +57,10 @@ public sealed class BlobSubmissionAuditStoreTests
                 BlobsModelFactory.BlobDownloadResult(BinaryData.FromString(JsonSerializer.Serialize(session))),
                 Substitute.For<Response>()));
 
-        var store = new BlobSubmissionAuditStore(blobServiceClient, Options.Create(new BlobSubmissionRepositoryOptions()));
+        var store = new BlobSubmissionAuditStore(
+            blobServiceClient,
+            Options.Create(new BlobSubmissionRepositoryOptions()),
+            TestInstrumentation.BlobSubmissionAuditStore);
 
         var entry = new SubmissionAuditEntry
         {
@@ -114,7 +118,10 @@ public sealed class BlobSubmissionAuditStoreTests
                 BlobsModelFactory.BlobDownloadResult(BinaryData.FromString(JsonSerializer.Serialize(session))),
                 Substitute.For<Response>()));
 
-        var store = new BlobSubmissionAuditStore(blobServiceClient, Options.Create(new BlobSubmissionRepositoryOptions()));
+        var store = new BlobSubmissionAuditStore(
+            blobServiceClient,
+            Options.Create(new BlobSubmissionRepositoryOptions()),
+            TestInstrumentation.BlobSubmissionAuditStore);
 
         var entry = new SubmissionAuditEntry
         {

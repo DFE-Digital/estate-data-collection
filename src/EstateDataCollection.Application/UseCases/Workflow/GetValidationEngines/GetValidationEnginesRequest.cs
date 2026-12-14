@@ -1,0 +1,3 @@
+namespace EstateDataCollection.Application.UseCases.Workflow.GetValidationEngines;
+
+public sealed record GetValidationEnginesRequest;

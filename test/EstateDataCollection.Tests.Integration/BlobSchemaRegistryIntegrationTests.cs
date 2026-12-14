@@ -1,8 +1,8 @@
 using System.Text;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.UseCases;
-using EstateDataCollection.Application.UseCases.Schema.IngestDraftSchema;
+using EstateDataCollection.Application.UseCases.Schemas.IngestDraftSchema;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;

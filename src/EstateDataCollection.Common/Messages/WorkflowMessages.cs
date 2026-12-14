@@ -2,8 +2,14 @@ namespace EstateDataCollection.Common.Messages;
 
 public static class WorkflowMessages
 {
+    public static string WorkflowPipelineNotRegistered(string pipelineName) =>
+        $"Workflow pipeline '{pipelineName}' is not registered.";
     public static string WorkflowPipelineNotRegistered(string pipelineKey, object operationKind) =>
         $"Workflow pipeline '{pipelineKey}' is not registered for operation '{operationKind}'.";
+    public static string WorkflowEventNotRegistered(string eventName) =>
+        $"No direct workflow pipeline is registered for event '{eventName}'.";
+    public static string WorkflowPipelineNotDirectMode(string pipelineName, object mode) =>
+        $"Workflow pipeline '{pipelineName}' uses execution mode '{mode}' and cannot be executed via RunDirectAsync.";
     public static string RequiredWorkflowStepNotRegistered(string stepId) =>
         $"Required workflow step '{stepId}' is not registered.";
     public const string SkippedStructuralSchemaFailed = "Skipped because structural JSON Schema validation failed";
@@ -12,6 +18,14 @@ public static class WorkflowMessages
     public const string SkippedCriticalIssue = "Skipped because an earlier step emitted a Critical issue";
     public const string SkippedBlockingIssues = "Skipped because an earlier step emitted blocking validation issues";
     public const string SkippedPreviousStepFailed = "Skipped because the previous workflow step did not succeed";
+    public static string StepDisabledByPolicy(string runtimeAddress) =>
+        $"Skipped because step '{runtimeAddress}' is disabled by workflow policy";
+    public static string StepDisabledInPipelineBinding(string runtimeAddress) =>
+        $"Skipped because step '{runtimeAddress}' is disabled in pipeline definition";
+    public static string StepNotEnabledForOperation(string runtimeAddress, object operationKind) =>
+        $"Skipped because step '{runtimeAddress}' is not enabled for operation '{operationKind}'";
+    public static string StepSkippedDefault(string runtimeAddress) =>
+        $"Skipped step '{runtimeAddress}'";
 
     public const string JsonSchemaDisplayName = "JSON Schema Validator";
     public const string JsonSchemaDescription = "Structural JSON Schema validator.";
@@ -27,8 +41,6 @@ public static class WorkflowMessages
     public const string CrossSubmissionDescription =
         "Loads sibling submissions sharing the extracted establishment identifier (draft + finalised) and enforces draft-reference policies.";
     public const string InjectedCrossSubmissionFixture = "Injected cross-submission ambient fixture";
-    public const string SkippedRepositoryNotConfigured = "Cross-submission index repository is not configured";
-    public const string SkippedNoIndexRepository = "Skipped (no index repository)";
     public const string SkippedNoIdentifierExtracted = "No establishment identifier extracted for cross-submission lookup";
     public const string SkippedNoIdentifierShort = "Skipped (no identifier)";
     public const string CrossSubmissionLookupFailed = "Failed to look up sibling submissions in identifier index.";
@@ -44,13 +56,36 @@ public static class WorkflowMessages
     public const string ReferenceDataDisplayName = "Reference Data Enrichment";
     public const string ReferenceDataDescription =
         "Loads versioned reference datasets from blob storage, local paths, or verify fixtures into ambient.reference.";
-    public const string SkippedProviderNotConfigured = "Reference data provider is not configured";
-    public const string SkippedNoReferenceProvider = "Skipped (no reference data provider)";
     public const string NoReferenceDatasetsRegistered = "No reference datasets registered for schema";
     public static string LoadedReferenceDatasetsIntoAmbient(int count) =>
         $"Loaded {count} reference dataset key(s) into ambient.reference";
     public static string LoadedReferenceDatasetsShort(int count) =>
         $"Loaded {count} reference dataset key(s)";
+
+    public const string PayloadEntityDisplayName = "Payload Entity Enrichment";
+    public const string PayloadEntityDescription =
+        "Extracts payload-wide estate lookup collections (valid site, block, and evidence identifiers) into typed context and ambient rule variables.";
+    public static string ExtractedPayloadEntitiesSummary(int siteCount, int blockCount, int evidenceCount) =>
+        $"Extracted {siteCount} site, {blockCount} block, and {evidenceCount} evidence identifier(s)";
+
+    public const string CdeViewDisplayName = "CDE View Enrichment";
+    public const string CdeViewDescription =
+        "Queries configured Common Data Environment (CDE) tabular views or verify fixtures and projects filtered datasets into ambient.cde.";
+    public const string CdeViewNoViewsConfigured = "No CDE view queries configured and no ambient.cde fixtures supplied";
+    public const string CdeViewProviderUnconfigured = "CDE view provider is not configured in this host";
+    public static string UnsupportedCdeViewProvider(object? provider) =>
+        $"Unsupported CdeView:Provider value '{provider}'. Expected one of: Null or BlobStatic.";
+    public const string CdeViewAddressEmpty = "CDE view address was empty.";
+    public static string CdeViewNotFoundInStaticStore(string viewAddress, string containerName) =>
+        $"Static CDE view '{viewAddress}' was not found in container '{containerName}'.";
+    public static string CdeViewUnavailableMessage(string alias, string viewAddress, string reason) =>
+        $"CDE view '{viewAddress}' (alias '{alias}') is unavailable: {reason}";
+    public static string CdeViewInvalidQuerySpec(string reason) =>
+        $"Invalid CDE view query specification in workflow.steps.cde-view-enrichment.settings.views: {reason}";
+    public static string LoadedCdeViewsSummary(int viewCount, int totalRows, int skippedCount) =>
+        skippedCount > 0
+            ? $"Loaded {viewCount} CDE view(s) ({totalRows} row(s)); {skippedCount} skipped"
+            : $"Loaded {viewCount} CDE view(s) ({totalRows} row(s))";
 
     public const string QualityRulesCoordinatorDisplayName = "Quality Rules Coordinator";
     public const string QualityRulesCoordinatorDescription =

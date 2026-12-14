@@ -1,10 +1,10 @@
+using AwesomeAssertions;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
-using AwesomeAssertions;
 using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -81,7 +81,7 @@ public class BlobSchemaRegistryTests
         var secondLoad = (await registry.GetExplicitSchemaAsync("estate-survey", 1)).ShouldSucceed();
         var v2Load = (await registry.GetExplicitSchemaAsync("estate-survey", 2)).ShouldSucceed();
 
-        var validator = new JsonSchemaNetValidator();
+        var validator = TestValidationFactory.CreateJsonSchemaValidator();
 
         (await validator.ValidateAsync("""{"urn":123456}""", firstLoad.Schema)).ShouldSucceed().IsValid.Should().BeTrue();
         (await validator.ValidateAsync("""{"urn":123456}""", secondLoad.Schema)).ShouldSucceed().IsValid.Should().BeTrue();
@@ -138,7 +138,9 @@ public class BlobSchemaRegistryTests
         var registry = new BlobSchemaRegistry(
             blobServiceClient,
             Options.Create(new BlobSchemaRegistryOptions()),
-            cache);
+            cache,
+            TestInstrumentation.BlobSchemaRegistry,
+            new OdcsContractParser());
 
         return (registry, cache);
     }
