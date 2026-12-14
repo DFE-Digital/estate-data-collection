@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
 

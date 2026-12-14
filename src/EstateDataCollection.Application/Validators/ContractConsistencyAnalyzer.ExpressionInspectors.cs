@@ -160,10 +160,12 @@ public sealed partial class ContractConsistencyAnalyser
         }
     }
 
-    private static string StripJsonLogicVirtualLength(string varPath) =>
-        varPath.EndsWith(".length", StringComparison.Ordinal) && varPath.Length > ".length".Length
+    private static string StripJsonLogicVirtualLength(string varPath)
+    {
+        return varPath.EndsWith(".length", StringComparison.Ordinal) && varPath.Length > ".length".Length
             ? varPath[..^".length".Length]
             : varPath;
+    }
 
     private static void CheckJsonLogicEnumComparison(
         JsonObject obj,

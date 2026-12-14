@@ -1,9 +1,14 @@
+using System.Diagnostics;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators.Workflow.Steps;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.Validators.Workflow;
 
@@ -16,9 +21,12 @@ public sealed class WorkflowRunner : IWorkflowRunner
 
     public WorkflowRunner(
         IEnumerable<IWorkflowStep> steps,
-        IEnumerable<WorkflowDefinition>? definitions = null,
+        IEnumerable<WorkflowDefinition> definitions,
         ProcessExecutionInstrumentation? processInstrumentation = null)
     {
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(definitions);
+
         _processInstrumentation = processInstrumentation;
         _stepsById = new Dictionary<string, IWorkflowStep>(StringComparer.OrdinalIgnoreCase);
 
@@ -27,24 +35,37 @@ public sealed class WorkflowRunner : IWorkflowRunner
             _stepsById[step.StepId] = step;
         }
 
-        _definitions = new Dictionary<(WorkflowOperationKind, string), WorkflowDefinition>();
+        _definitions = new Dictionary<(WorkflowOperationKind, string), WorkflowDefinition>(WorkflowDefinitionKeyComparer.Instance);
 
         // Register built-in Default pipelines
         RegisterDefaultDefinitions();
 
         // Allow DI-registered definitions to override or extend defaults
-        if (definitions is not null)
+        foreach (var def in definitions)
         {
-            foreach (var def in definitions)
-            {
-                var key = string.IsNullOrWhiteSpace(def.PipelineKey)
-                    ? WorkflowDefinition.DefaultPipelineKey
-                    : def.PipelineKey.Trim();
-                _definitions[(def.OperationKind, key)] = def;
-            }
+            var key = string.IsNullOrWhiteSpace(def.PipelineKey)
+                ? WorkflowDefinition.DefaultPipelineKey
+                : def.PipelineKey.Trim();
+            _definitions[(def.OperationKind, key)] = def;
         }
 
         _engineDescriptors = BuildEngineDescriptors(_stepsById.Values);
+    }
+
+    private sealed class WorkflowDefinitionKeyComparer : IEqualityComparer<(WorkflowOperationKind OperationKind, string PipelineKey)>
+    {
+        public static readonly WorkflowDefinitionKeyComparer Instance = new();
+
+        public bool Equals((WorkflowOperationKind OperationKind, string PipelineKey) x, (WorkflowOperationKind OperationKind, string PipelineKey) y)
+        {
+            return x.OperationKind == y.OperationKind &&
+                   string.Equals(x.PipelineKey, y.PipelineKey, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public int GetHashCode((WorkflowOperationKind OperationKind, string PipelineKey) obj)
+        {
+            return HashCode.Combine(obj.OperationKind, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.PipelineKey));
+        }
     }
 
     public static WorkflowRunner CreateDefault(
@@ -74,12 +95,12 @@ public sealed class WorkflowRunner : IWorkflowRunner
 
         if (cdeViewProvider is not null)
         {
-            steps.Add(new CdeViewEnrichmentWorkflowStep(cdeViewProvider));
+            steps.Add(new CdeViewEnrichmentWorkflowStep(cdeViewProvider, Options.Create(new CdeViewOptions())));
         }
 
         steps.Add(new QualityRulesWorkflowStep(logicValidator));
 
-        return new WorkflowRunner(steps, definitions: null, processInstrumentation);
+        return new WorkflowRunner(steps, definitions: [], processInstrumentation);
     }
 
     public IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngineDescriptors()
@@ -104,6 +125,8 @@ public sealed class WorkflowRunner : IWorkflowRunner
         WorkflowContext context,
         CancellationToken cancellationToken = default)
     {
+        context.MarkStarted(Stopwatch.GetTimestamp());
+
         var pipelineKey = string.IsNullOrWhiteSpace(context.PipelineKey)
             ? WorkflowDefinition.DefaultPipelineKey
             : context.PipelineKey.Trim();
@@ -153,7 +176,8 @@ public sealed class WorkflowRunner : IWorkflowRunner
                 step.StepId,
                 step.DefaultEnabled,
                 context.Policy,
-                context.Options);
+                context.Options,
+                context.GroupProfile);
 
             var stepContext = new WorkflowStepExecutionContext(
                 Address: new WorkflowStepAddress(definition.PipelineKey, step.StepId),
@@ -181,13 +205,78 @@ public sealed class WorkflowRunner : IWorkflowRunner
                 continue;
             }
 
-            var stepResult = await step.ExecuteAsync(context, stepContext, cancellationToken);
+            stepContext = stepContext with { StartedTimestamp = Stopwatch.GetTimestamp() };
+            var traceCountBefore = context.EngineTraces.Count;
+            Result<WorkflowStepOutcome> stepResult;
+
+            try
+            {
+                stepResult = await step.ExecuteAsync(context, stepContext, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var failedElapsed = stepContext.Elapsed;
+                context.StepDurations[step.StepId] = failedElapsed;
+
+                if (context.EngineTraces.Count == traceCountBefore)
+                {
+                    context.EngineTraces.Add(new ValidationEngineTrace(
+                        Descriptor: step.EngineDescriptor,
+                        Outcome: SubmissionProcessOutcome.Failed,
+                        ItemsEvaluated: 0,
+                        ViolationCount: 1,
+                        DurationMs: (long)failedElapsed.TotalMilliseconds,
+                        Summary: ex.Message,
+                        RuntimeAddress: stepContext.RuntimeAddress));
+                }
+
+                throw;
+            }
+
+            var elapsed = stepContext.Elapsed;
+            var durationMs = (long)elapsed.TotalMilliseconds;
+            context.StepDurations[step.StepId] = elapsed;
+
             if (stepResult.IsFailure)
             {
+                if (context.EngineTraces.Count == traceCountBefore)
+                {
+                    context.EngineTraces.Add(new ValidationEngineTrace(
+                        Descriptor: step.EngineDescriptor,
+                        Outcome: SubmissionProcessOutcome.Failed,
+                        ItemsEvaluated: 0,
+                        ViolationCount: 1,
+                        DurationMs: durationMs,
+                        Summary: stepResult.Error.Description ?? stepResult.Error.Code,
+                        RuntimeAddress: stepContext.RuntimeAddress));
+                }
+
                 return stepResult.Error;
             }
 
             var outcome = stepResult.Value;
+            if (!outcome.SuppressRunnerTrace && context.EngineTraces.Count == traceCountBefore)
+            {
+                var traceOutcome = outcome.TraceOutcome ?? (outcome.WasSkipped
+                    ? SubmissionProcessOutcome.Skipped
+                    : outcome.Succeeded
+                        ? SubmissionProcessOutcome.Succeeded
+                        : SubmissionProcessOutcome.ValidationErrorsFound);
+
+                context.EngineTraces.Add(new ValidationEngineTrace(
+                    Descriptor: step.EngineDescriptor,
+                    Outcome: traceOutcome,
+                    ItemsEvaluated: outcome.ItemsEvaluated,
+                    ViolationCount: outcome.ViolationCount,
+                    DurationMs: durationMs,
+                    Summary: outcome.TraceSummary ?? outcome.Summary,
+                    RuntimeAddress: stepContext.RuntimeAddress));
+            }
+
             context.StepOutcomes[step.StepId] = outcome;
             if (!outcome.WasSkipped)
             {
@@ -221,7 +310,7 @@ public sealed class WorkflowRunner : IWorkflowRunner
             new WorkflowDefinition(
                 WorkflowOperationKind.SchemaVerify,
                 WorkflowDefinition.DefaultPipelineKey,
-                WorkflowDefinition.DefaultSubmissionSteps);
+                WorkflowDefinition.DefaultVerificationSteps);
 
         _definitions[(WorkflowOperationKind.SchemaIngest, WorkflowDefinition.DefaultPipelineKey)] =
             new WorkflowDefinition(

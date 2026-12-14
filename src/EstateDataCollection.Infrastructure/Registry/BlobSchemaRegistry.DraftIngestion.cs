@@ -18,7 +18,13 @@ public sealed partial class BlobSchemaRegistry
         CancellationToken cancellationToken = default)
     {
         var normalisedPath = DraftSchemaBlobPathParser.NormaliseDraftBlobPath(blobPath, options.Value.DraftContainerName);
-        DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(normalisedPath, out var pathSchemaName, out var pathVersion, out var basePrefix);
+        DraftSchemaBlobPathParser.TryParseDraftBlobPathConvention(
+            normalisedPath,
+            out var pathGroup,
+            out var pathSchemaName,
+            out var pathVersion,
+            out var pathSemanticVersion,
+            out var basePrefix);
 
         if (DraftSchemaBlobPathParser.IsIgnoredCompanionBlob(normalisedPath, options.Value.DraftErrorBlobSuffix))
         {
@@ -32,7 +38,9 @@ public sealed partial class BlobSchemaRegistry
                 SampleValidFixtures: [],
                 SampleInvalidFixtures: [],
                 ConsumedDraftBlobPaths: [],
-                IsIgnoredCompanionBlob: true);
+                IsIgnoredCompanionBlob: true,
+                Group: pathGroup,
+                PathSemanticVersion: pathSemanticVersion);
         }
 
         var draftContainer = blobServiceClient.GetBlobContainerClient(options.Value.DraftContainerName);
@@ -98,7 +106,9 @@ public sealed partial class BlobSchemaRegistry
             SampleInvalidFixtures: invalidFixtures,
             ConsumedDraftBlobPaths: consumedBlobs,
             IsIgnoredCompanionBlob: false,
-            IdentifierConfig: metaLoadResult.Value);
+            IdentifierConfig: metaLoadResult.Value,
+            Group: pathGroup,
+            PathSemanticVersion: pathSemanticVersion);
     }
 
     public async Task<Result> CompleteDraftIngestionAsync(

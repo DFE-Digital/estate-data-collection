@@ -16,5 +16,6 @@ public interface ISchemaVerificationService : IApplication
         SchemaIdentifierConfig? identifierConfig = null,
         CancellationToken cancellationToken = default,
         SchemaValidationPolicy? validationPolicy = null,
-        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null);
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
+        ContractGroupProfile? groupProfile = null);
 }

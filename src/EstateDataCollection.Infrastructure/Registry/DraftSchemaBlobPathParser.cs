@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Infrastructure.Registry;
 
-internal static partial class DraftSchemaBlobPathParser
+public static partial class DraftSchemaBlobPathParser
 {
     public const string RegexName = "name";
     public const string RegexVersion = "ver";
@@ -62,8 +63,21 @@ internal static partial class DraftSchemaBlobPathParser
         out int? version,
         out string basePrefix)
     {
+        TryParseDraftBlobPathConvention(normalizedPath, out _, out schemaName, out version, out _, out basePrefix);
+    }
+
+    public static void TryParseDraftBlobPathConvention(
+        string normalizedPath,
+        out string group,
+        out string? schemaName,
+        out int? version,
+        out string? pathSemanticVersion,
+        out string basePrefix)
+    {
+        group = ContractGroupNames.Default;
         schemaName = null;
         version = null;
+        pathSemanticVersion = null;
         basePrefix = normalizedPath;
 
         foreach (var suffix in KnownContractSuffixes)
@@ -75,27 +89,99 @@ internal static partial class DraftSchemaBlobPathParser
             }
         }
 
-        // Pattern 1: {schemaName}/v{version}.{ext} or {schemaName}/{version}.{ext}
-        var folderMatch = FolderVersionRegex().Match(basePrefix);
-        if (folderMatch.Success)
+        var segments = basePrefix.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (segments.Length >= 3)
         {
-            schemaName = folderMatch.Groups[RegexName].Value;
-            if (int.TryParse(folderMatch.Groups[RegexVersion].Value, out var v) && v > 0)
+            // Group-namespaced 3-segment paths:
+            //   {group}/{schemaName}/v{ver}.{ext}
+            //   {group}/v{ver}/{schemaName}.{ext}
+            //   {group}/{semver}/{schemaName}.{ext}
+            //   {group}/{schemaName}/{semver}.{ext}
+            group = ContractGroupNames.Normalise(segments[0]);
+            var second = segments[1];
+            var third = segments[2];
+
+            if (TryParseIntVersionSegment(third, out var trailingVer))
             {
-                version = v;
+                schemaName = second;
+                version = trailingVer;
+                return;
             }
+
+            if (TryParseIntVersionSegment(second, out var middleVer))
+            {
+                version = middleVer;
+                schemaName = third;
+                return;
+            }
+
+            if (SemanticVersionValue.TryParse(second, out var middleSemVer))
+            {
+                pathSemanticVersion = middleSemVer.ToString();
+                schemaName = third;
+                return;
+            }
+
+            if (SemanticVersionValue.TryParse(third, out var trailingSemVer))
+            {
+                schemaName = second;
+                pathSemanticVersion = trailingSemVer.ToString();
+                return;
+            }
+
+            schemaName = third;
             return;
         }
 
-        // Pattern 2: {schemaName}-v{version}.{ext} or {schemaName}_v{version}.{ext}
-        var flatVersionMatch = FlatVersionRegex().Match(basePrefix);
-        if (flatVersionMatch.Success)
+        if (segments.Length == 2)
         {
-            schemaName = flatVersionMatch.Groups[RegexName].Value;
-            if (int.TryParse(flatVersionMatch.Groups[RegexVersion].Value, out var v) && v > 0)
+            var first = segments[0];
+            var second = segments[1];
+
+            // Legacy Pattern 1: {schemaName}/v{version}.{ext} or {schemaName}/{version}.{ext}
+            if (TryParseIntVersionSegment(second, out var legacyVer))
             {
-                version = v;
+                group = ContractGroupNames.Default;
+                schemaName = first;
+                version = legacyVer;
+                return;
             }
+
+            // Group-namespaced flat versioned: {group}/{schemaName}-v{version}.{ext}
+            group = ContractGroupNames.Normalise(first);
+            var flatInGroup = FlatVersionRegex().Match(second);
+            if (flatInGroup.Success)
+            {
+                schemaName = flatInGroup.Groups[RegexName].Value;
+                if (int.TryParse(flatInGroup.Groups[RegexVersion].Value, out var v) && v > 0)
+                {
+                    version = v;
+                }
+                return;
+            }
+
+            // Group-namespaced unversioned: {group}/{schemaName}.{ext}
+            schemaName = second;
+            return;
+        }
+
+        if (segments.Length == 1)
+        {
+            // Legacy Pattern 2: {schemaName}-v{version}.{ext} or {schemaName}_v{version}.{ext}
+            var flatVersionMatch = FlatVersionRegex().Match(segments[0]);
+            if (flatVersionMatch.Success)
+            {
+                schemaName = flatVersionMatch.Groups[RegexName].Value;
+                if (int.TryParse(flatVersionMatch.Groups[RegexVersion].Value, out var v) && v > 0)
+                {
+                    version = v;
+                }
+                return;
+            }
+
+            // Legacy unversioned single segment: {schemaName}.{ext}
+            schemaName = segments[0];
         }
     }
 
@@ -124,8 +210,17 @@ internal static partial class DraftSchemaBlobPathParser
         return array.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    [GeneratedRegex($@"^(?<{RegexName}>[^/]+)/v?(?<{RegexVersion}>\d+)$", RegexOptions.IgnoreCase)]
-    private static partial Regex FolderVersionRegex();
+    private static bool TryParseIntVersionSegment(string segment, out int version)
+    {
+        version = 0;
+        var match = VersionSegmentRegex().Match(segment);
+        return match.Success &&
+               int.TryParse(match.Groups[RegexVersion].Value, out version) &&
+               version > 0;
+    }
+
+    [GeneratedRegex($@"^v?(?<{RegexVersion}>\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex VersionSegmentRegex();
 
     [GeneratedRegex($@"^(?<{RegexName}>.+?)[-_]v(?<{RegexVersion}>\d+)$", RegexOptions.IgnoreCase)]
     private static partial Regex FlatVersionRegex();

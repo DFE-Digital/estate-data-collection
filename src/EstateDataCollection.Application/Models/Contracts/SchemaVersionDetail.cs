@@ -1,4 +1,3 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
 
@@ -37,6 +36,8 @@ namespace EstateDataCollection.Application.Models.Contracts;
 /// <param name="SignedOffBy">Identity of the operator who signed off an Unvalidated schema version.</param>
 /// <param name="SignedOffAtUtc">UTC timestamp when the schema version was signed off.</param>
 /// <param name="DeletedAtUtc">UTC timestamp when the schema version was tombstoned as Deleted.</param>
+/// <param name="Group">Contract group namespace for this schema version (e.g. submission, qa-ingest, qa-results).</param>
+/// <param name="SemanticVersion">Optional semantic version declared by the contract (e.g. 1.2.0).</param>
 public sealed record SchemaVersionDetail(
     string SchemaName,
     int Version,
@@ -67,5 +68,7 @@ public sealed record SchemaVersionDetail(
     SchemaErrorReport? ErrorReport = null,
     string? SignedOffBy = null,
     DateTimeOffset? SignedOffAtUtc = null,
-    DateTimeOffset? DeletedAtUtc = null
+    DateTimeOffset? DeletedAtUtc = null,
+    string Group = ContractGroupNames.Default,
+    string? SemanticVersion = null
 );

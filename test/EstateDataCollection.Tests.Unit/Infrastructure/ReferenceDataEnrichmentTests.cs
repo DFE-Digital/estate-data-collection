@@ -10,11 +10,11 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Infrastructure.Workflow;
-using EstateDataCollection.Infrastructure.Workflow.Enrichment;
 using EstateDataCollection.Infrastructure.Workflow.Providers;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -108,7 +108,7 @@ public sealed class ReferenceDataEnrichmentTests
             new QualityRuleCoordinator(),
             referenceDataProvider: provider);
 
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator(), workflowRunner: runner);
+        var service = TestValidationFactory.CreatePayloadValidationService(workflowRunner: runner);
         return (service, cache);
     }
 

@@ -3,12 +3,14 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.IngestDraftSchema;
+using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -22,7 +24,12 @@ public sealed class IngestDraftFailureTests
 
     public IngestDraftFailureTests()
     {
-        _sut = new IngestDraftSchemaUseCase(_registry, _verifier, new OdcsContractParser());
+        _sut = new IngestDraftSchemaUseCase(
+            _registry,
+            _verifier,
+            new OdcsContractParser(),
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -56,7 +63,8 @@ public sealed class IngestDraftFailureTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(
                 new SchemaVerificationResult([], ["SampleValidFixtures:0 violated quality rules: /survey"])));
         _registry.SaveSchemaAsync(

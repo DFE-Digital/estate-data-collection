@@ -7,5 +7,6 @@ public sealed record CreateSubmissionRequest(
     int? Version) : IAuditedSubmissionRequest
 {
     string IAuditedSubmissionRequest.AuditActionName => "CreateSubmission";
+
     Guid IAuditedSubmissionRequest.InitialSubmissionId => Guid.Empty;
 }

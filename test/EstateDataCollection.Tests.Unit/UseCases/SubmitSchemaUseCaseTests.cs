@@ -5,7 +5,9 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -19,7 +21,11 @@ public class SubmitSchemaUseCaseTests
 
     public SubmitSchemaUseCaseTests()
     {
-        _sut = new SubmitSchemaUseCase(_registry, _verifier);
+        _sut = new SubmitSchemaUseCase(
+            _registry,
+            _verifier,
+            new OdcsContractParser(),
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -60,7 +66,8 @@ public class SubmitSchemaUseCaseTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult(
                 ["Syntax error in schema"], [])));
 
@@ -106,7 +113,8 @@ public class SubmitSchemaUseCaseTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [])));
 
         _registry.SaveSchemaAsync(Arg.Any<SchemaMetadata>(), Arg.Any<CancellationToken>())

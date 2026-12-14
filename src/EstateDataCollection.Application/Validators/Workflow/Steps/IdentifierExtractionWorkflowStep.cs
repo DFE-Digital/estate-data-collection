@@ -1,5 +1,4 @@
-using System.Diagnostics;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
@@ -43,7 +42,6 @@ public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var idStart = Stopwatch.GetTimestamp();
         var identifierEval = SubmissionExecutionScope.StepSync(
             ProcessDescriptor,
             () => PayloadIdentifierExtractor.Evaluate(context.RawPayloadJson, context.Schema, context.Options),
@@ -73,40 +71,8 @@ public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
                     Outcome: SubmissionProcessOutcome.Succeeded,
                     Summary: idLabel);
             });
-        var idDurationMs = (long)Stopwatch.GetElapsedTime(idStart).TotalMilliseconds;
 
         context.IdentifierEvaluation = identifierEval;
-
-        if (!identifierEval.IsEnabled)
-        {
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: SubmissionProcessOutcome.Skipped,
-                ItemsEvaluated: 0,
-                ViolationCount: 0,
-                DurationMs: idDurationMs,
-                Summary: WorkflowMessages.IdentifierDisabledBySchema,
-                RuntimeAddress: stepContext.RuntimeAddress));
-        }
-        else
-        {
-            var idSummary = !identifierEval.IsValid && identifierEval.ValidationError is not null
-                ? identifierEval.ValidationError.Message
-                : identifierEval.Identifier is { } id
-                    ? $"{id.Type}={id.Value}"
-                    : WorkflowMessages.IdentifierNotRequiredBySchema;
-
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: identifierEval.IsValid
-                    ? SubmissionProcessOutcome.Succeeded
-                    : SubmissionProcessOutcome.ValidationErrorsFound,
-                ItemsEvaluated: 1,
-                ViolationCount: identifierEval.IsValid ? 0 : 1,
-                DurationMs: idDurationMs,
-                Summary: idSummary,
-                RuntimeAddress: stepContext.RuntimeAddress));
-        }
 
         if (!identifierEval.IsValid && identifierEval.ValidationError is not null)
         {
@@ -124,7 +90,31 @@ public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
             }
         }
 
+        if (!identifierEval.IsEnabled)
+        {
+            return Task.FromResult(Result<WorkflowStepOutcome>.Success(
+                new WorkflowStepOutcome(
+                    Succeeded: identifierEval.IsValid,
+                    TraceOutcome: SubmissionProcessOutcome.Skipped,
+                    ItemsEvaluated: 0,
+                    ViolationCount: 0,
+                    TraceSummary: WorkflowMessages.IdentifierDisabledBySchema)));
+        }
+
+        var idSummary = !identifierEval.IsValid && identifierEval.ValidationError is not null
+            ? identifierEval.ValidationError.Message
+            : identifierEval.Identifier is { } extractedId
+                ? $"{extractedId.Type}={extractedId.Value}"
+                : WorkflowMessages.IdentifierNotRequiredBySchema;
+
         return Task.FromResult(Result<WorkflowStepOutcome>.Success(
-            new WorkflowStepOutcome(Succeeded: identifierEval.IsValid)));
+            new WorkflowStepOutcome(
+                Succeeded: identifierEval.IsValid,
+                TraceOutcome: identifierEval.IsValid
+                    ? SubmissionProcessOutcome.Succeeded
+                    : SubmissionProcessOutcome.ValidationErrorsFound,
+                ItemsEvaluated: 1,
+                ViolationCount: identifierEval.IsValid ? 0 : 1,
+                TraceSummary: idSummary)));
     }
 }

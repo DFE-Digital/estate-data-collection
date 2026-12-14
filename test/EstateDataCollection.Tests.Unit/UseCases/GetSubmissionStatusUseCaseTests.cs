@@ -11,6 +11,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -25,8 +26,12 @@ public class GetSubmissionStatusUseCaseTests
 
     public GetSubmissionStatusUseCaseTests()
     {
-        var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_repository, _registry, validationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: _validator);
+        var evaluationService = new SubmissionEvaluationService(
+            _repository,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
         _sut = new GetSubmissionStatusUseCase(_repository, evaluationService);
     }
 

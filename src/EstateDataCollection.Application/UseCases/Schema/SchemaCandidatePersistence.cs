@@ -39,7 +39,9 @@ internal static class SchemaCandidatePersistence
         SchemaValidationPolicy? validationPolicy,
         Error error,
         string defaultPath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? group = null,
+        string? semanticVersion = null)
     {
         var normalised = NormaliseError(error, defaultPath);
 
@@ -49,7 +51,9 @@ internal static class SchemaCandidatePersistence
             rawSchemaJson,
             identifierConfig,
             validationPolicy,
-            normalised.Summary);
+            normalised.Summary,
+            group,
+            semanticVersion);
 
         var saveResult = await SaveWithArtifactsAsync(
             schemaRegistry,
@@ -96,7 +100,9 @@ internal static class SchemaCandidatePersistence
         SchemaIdentifierConfig? effectiveIdentifierConfig,
         SchemaValidationPolicy? effectiveValidationPolicy,
         SchemaVerificationResult report,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? group = null,
+        string? semanticVersion = null)
     {
         var errorReport = report.ToErrorReport(schemaName, version);
         var invalidMeta = SchemaMetadata.CreateInvalid(
@@ -105,7 +111,9 @@ internal static class SchemaCandidatePersistence
             effectiveSchemaJson,
             effectiveIdentifierConfig,
             effectiveValidationPolicy,
-            errorReport.Summary);
+            errorReport.Summary,
+            group,
+            semanticVersion);
 
         var saveInvalidResult = await SaveWithArtifactsAsync(
             schemaRegistry,
@@ -137,14 +145,18 @@ internal static class SchemaCandidatePersistence
         SchemaIdentifierConfig? effectiveIdentifierConfig,
         SchemaValidationPolicy? effectiveValidationPolicy,
         SchemaVerificationResult report,
-        out SchemaErrorReport? warningReport)
+        out SchemaErrorReport? warningReport,
+        string? group = null,
+        string? semanticVersion = null)
     {
         var metadata = SchemaMetadata.CreateDraft(
             schemaName,
             version,
             effectiveSchemaJson,
             effectiveIdentifierConfig,
-            effectiveValidationPolicy);
+            effectiveValidationPolicy,
+            group,
+            semanticVersion);
 
         if (report.HasWarnings)
         {

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;

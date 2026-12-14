@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
@@ -15,10 +16,11 @@ public sealed class SubmissionEvaluationService(
     ISubmissionInfrastructure infrastructure,
     ISchemaRegistry registry,
     IPayloadValidationService validationService,
-    IOptions<ValidationOptions>? validationOptions = null
+    IOptions<ValidationOptions> validationOptions
 ) : ISubmissionEvaluationService
 {
-    private readonly ValidationOptions _options = validationOptions?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _options =
+        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
 
     public async Task<SubmissionDraftInventory> LoadDraftInventoryAsync(
         Guid submissionId,
@@ -154,13 +156,101 @@ public sealed class SubmissionEvaluationService(
             resolved => new ProcessStepDetails(Summary: $"{resolved.Metadata.Name} v{resolved.Metadata.Version}"));
     }
 
+    public Task<Result<ResolvedSchema>> ResolveSchemaForSessionAsync(
+        SubmissionSession session,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        var pattern = session.PinnedVersionPattern?.Trim();
+        var isFloating = !string.IsNullOrWhiteSpace(pattern) &&
+                         (pattern == "*" || pattern.EndsWith(".*", StringComparison.Ordinal));
+
+        if (!isFloating)
+        {
+            return ResolveSchemaWithStampAsync(session, session.SchemaVersion, cancellationToken);
+        }
+
+        return SubmissionExecutionScope.StepAsync(
+            SubmissionProcessCatalog.SchemaResolution,
+            async () =>
+            {
+                var targetVersion = session.SchemaVersion;
+                var listResult = await registry.ListSchemasAsync(session.SchemaName, cancellationToken);
+                if (listResult is { IsSuccess: true, Value: { Count: > 0 } candidates })
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    var normalisedGroup = Domain.Schema.ContractGroupNames.Normalise(session.SchemaGroup);
+
+                    var matching = candidates
+                        .Where(v => string.Equals(
+                                        Domain.Schema.ContractGroupNames.Normalise(v.Group),
+                                        normalisedGroup,
+                                        StringComparison.OrdinalIgnoreCase) &&
+                                    v.IsActiveAt(now) &&
+                                    MatchesFloatingPattern(v, pattern!))
+                        .ToList();
+
+                    if (matching.Count > 0)
+                    {
+                        var best = matching
+                            .OrderByDescending(v => Domain.Schema.SemanticVersionValue.TryParse(v.SemanticVersion, out var sv)
+                                ? sv
+                                : default(Domain.Schema.SemanticVersionValue?))
+                            .ThenByDescending(v => v.Version)
+                            .First();
+
+                        targetVersion = best.Version;
+                    }
+                }
+
+                var resolved = await registry.GetExplicitSchemaAsync(session.SchemaName, targetVersion, cancellationToken);
+                if (resolved.IsSuccess)
+                {
+                    session.RecordResolvedSchemaVersion(
+                        resolved.Value.Metadata.Version,
+                        resolved.Value.Metadata.SemanticVersion);
+                }
+
+                return resolved;
+            },
+            resolved => new ProcessStepDetails(Summary: $"{resolved.Metadata.Name} v{resolved.Metadata.Version}"));
+    }
+
+    private async Task<Result<ResolvedSchema>> ResolveSchemaWithStampAsync(
+        SubmissionSession session,
+        int schemaVersion,
+        CancellationToken cancellationToken)
+    {
+        var result = await ResolveSchemaAsync(session.SchemaName, schemaVersion, cancellationToken);
+        if (result.IsSuccess)
+        {
+            session.RecordResolvedSchemaVersion(
+                result.Value.Metadata.Version,
+                result.Value.Metadata.SemanticVersion);
+        }
+
+        return result;
+    }
+
+    private static bool MatchesFloatingPattern(Domain.Schema.SchemaMetadata candidate, string pattern)
+    {
+        if (pattern == "*")
+        {
+            return true;
+        }
+
+        return Domain.Schema.SemanticVersionValue.TryParse(candidate.SemanticVersion, out var semVer) &&
+               semVer.MatchesPinPattern(pattern);
+    }
+
     public async Task<Result<PayloadEvaluationResult>> EvaluatePayloadAsync(
         string rawPayloadJson,
         SubmissionSession session,
         bool isDraftUpdate,
         CancellationToken cancellationToken = default)
     {
-        var schemaResult = await ResolveSchemaAsync(session.SchemaName, session.SchemaVersion, cancellationToken);
+        var schemaResult = await ResolveSchemaForSessionAsync(session, cancellationToken);
         if (schemaResult.IsFailure)
         {
             return schemaResult.Error;

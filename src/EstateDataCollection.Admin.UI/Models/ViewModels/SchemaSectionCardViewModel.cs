@@ -1,4 +1,3 @@
-using System.Globalization;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Routing;

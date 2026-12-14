@@ -7,6 +7,7 @@ using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Application.Validators.Schema;
+using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -18,28 +19,36 @@ namespace EstateDataCollection.Application.Validators;
 
 public sealed partial class SchemaVerificationService(
     IBusinessLogicValidator logicValidator,
-    IOdcsContractParser? odcsParser = null,
-    IOptions<ValidationOptions>? validationOptions = null,
-    SchemaVerificationServiceInstrumentation? instrumentation = null,
-    ISchemaValidator? schemaValidator = null,
-    IContractConsistencyAnalyser? consistencyAnalyser = null
+    ISchemaValidator schemaValidator,
+    IOdcsContractParser odcsParser,
+    IContractConsistencyAnalyser consistencyAnalyser,
+    IWorkflowRunnerFactory workflowRunnerFactory,
+    IOptions<ValidationOptions> validationOptions,
+    SchemaVerificationServiceInstrumentation? instrumentation = null
 ) : ISchemaVerificationService
 {
     private static readonly JsonSerializerOptions RuleJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _validationOptions =
+        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
     private readonly SchemaVerificationServiceInstrumentation _instrumentation =
         instrumentation ?? new SchemaVerificationServiceInstrumentation(NullLogger<SchemaVerificationService>.Instance);
 
     private readonly WorkflowEngineDescriptor _schemaEngineDescriptor =
-        schemaValidator?.Descriptor ?? new WorkflowEngineDescriptor(
+        (schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator))).Descriptor ?? new WorkflowEngineDescriptor(
             EngineId: "json-schema",
             DisplayName: SchemaValidationMessages.SchemaValidatorFallbackDisplayName,
             Kind: ValidationEngineKinds.StructuralSchema,
             Description: SchemaValidationMessages.SchemaValidatorFallbackDescription);
 
+    private readonly IOdcsContractParser _odcsParser =
+        odcsParser ?? throw new ArgumentNullException(nameof(odcsParser));
+
     private readonly IContractConsistencyAnalyser _consistencyAnalyser =
-        consistencyAnalyser ?? new ContractConsistencyAnalyser();
+        consistencyAnalyser ?? throw new ArgumentNullException(nameof(consistencyAnalyser));
+
+    private readonly IWorkflowRunnerFactory _workflowRunnerFactory =
+        workflowRunnerFactory ?? throw new ArgumentNullException(nameof(workflowRunnerFactory));
 
     public async Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
         string? rawSchemaJson,
@@ -49,8 +58,11 @@ public sealed partial class SchemaVerificationService(
         SchemaIdentifierConfig? identifierConfig = null,
         CancellationToken cancellationToken = default,
         SchemaValidationPolicy? validationPolicy = null,
-        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null)
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
+        ContractGroupProfile? groupProfile = null)
     {
+        var effectiveAnalyserProfile = groupProfile?.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault();
+
         var syntaxErrors = new List<ValidationMessage>();
         var fixtureErrors = new List<ValidationMessage>();
         var warnings = new List<ValidationMessage>();
@@ -103,15 +115,15 @@ public sealed partial class SchemaVerificationService(
         }
 
         SchemaValidationPolicy? odcsValidationPolicy = null;
-        if (!string.IsNullOrWhiteSpace(rawSchemaJson) && odcsParser is not null && odcsParser.IsOdcsYaml(rawSchemaJson))
+        if (!string.IsNullOrWhiteSpace(rawSchemaJson) && _odcsParser.IsOdcsYaml(rawSchemaJson))
         {
-            var odcsResult = odcsParser.Parse(rawSchemaJson);
+            var odcsResult = _odcsParser.Parse(rawSchemaJson);
             if (odcsResult.IsFailure)
             {
                 var msg = odcsResult.Error.Description ?? SchemaValidationMessages.OdcsParseFailedFallback;
                 _instrumentation.CandidateVerificationCompleted(false, 1, 0);
                 return new SchemaVerificationResult(
-                    [ValidationMessage.For(ValidationSources.Odcs, msg, identifier: "odcs", engineType: odcsParser.GetType())],
+                    [ValidationMessage.For(ValidationSources.Odcs, msg, identifier: "odcs", engineType: _odcsParser.GetType())],
                     [],
                     EngineTraces: BuildEngineTraces(
                         schemaTrace,
@@ -166,10 +178,16 @@ public sealed partial class SchemaVerificationService(
             EvaluateRulesSyntax(rawRulesJson!, syntaxErrors, GetOrCreateRuleTrace, ruleTraces.Values, out candidateRules);
         }
 
+        var effectivePolicy = (validationPolicy ?? odcsValidationPolicy ?? SchemaValidationPolicy.Default).Normalise();
+
+        var alignmentInputConfig = effectiveAnalyserProfile.IdentifierAlignment == AnalyserCheckSeverity.Off && identifierConfig is null
+            ? SchemaIdentifierConfig.Disabled()
+            : identifierConfig;
+
         var idAlignStart = Stopwatch.GetTimestamp();
         var identifierAlignment = IdentifierSchemaValidator.ValidateAndAlign(
             candidateSchema is not null ? rawSchemaJson : null,
-            identifierConfig,
+            alignmentInputConfig,
             _validationOptions.DefaultIdentifierJsonPaths,
             _validationOptions.RequireIdentifierOnFinalise);
         identifierTrace.ElapsedTicks += Stopwatch.GetTimestamp() - idAlignStart;
@@ -181,9 +199,29 @@ public sealed partial class SchemaVerificationService(
 
         if (!identifierAlignment.IsValid)
         {
-            identifierTrace.ViolationCount += identifierAlignment.Errors.Count;
-            identifierTrace.FirstIssue ??= identifierAlignment.Errors.FirstOrDefault()?.Message;
-            syntaxErrors.AddRange(identifierAlignment.Errors);
+            switch (effectiveAnalyserProfile.IdentifierAlignment)
+            {
+                case AnalyserCheckSeverity.Off:
+                    identifierAlignment = new IdentifierSchemaAlignmentResult(
+                        IsValid: true,
+                        IsEnabled: false,
+                        EffectiveConfig: SchemaIdentifierConfig.Disabled(),
+                        ResolvedPaths: [],
+                        IsRequiredInSchema: false,
+                        Errors: []);
+                    break;
+                case AnalyserCheckSeverity.Warning:
+                    identifierTrace.WarningCount += identifierAlignment.Errors.Count;
+                    identifierTrace.FirstIssue ??= identifierAlignment.Errors.FirstOrDefault()?.Message;
+                    warnings.AddRange(identifierAlignment.Errors);
+                    break;
+                case AnalyserCheckSeverity.Error:
+                default:
+                    identifierTrace.ViolationCount += identifierAlignment.Errors.Count;
+                    identifierTrace.FirstIssue ??= identifierAlignment.Errors.FirstOrDefault()?.Message;
+                    syntaxErrors.AddRange(identifierAlignment.Errors);
+                    break;
+            }
         }
 
         if (candidateRules is { Count: > 0 })
@@ -191,6 +229,9 @@ public sealed partial class SchemaVerificationService(
             RunConsistencyCheck(
                 candidateSchema is not null ? rawSchemaJson : null,
                 candidateRules,
+                effectiveAnalyserProfile,
+                effectivePolicy,
+                groupProfile,
                 consistencyTrace,
                 analyserFindings,
                 syntaxErrors,
@@ -227,7 +268,26 @@ public sealed partial class SchemaVerificationService(
             OutputFormat = OutputFormat.List,
             RequireFormatValidation = _validationOptions.RequireFormatValidation
         };
-        var effectivePolicy = (validationPolicy ?? odcsValidationPolicy ?? SchemaValidationPolicy.Default).Normalise();
+
+        ResolvedSchema? candidateResolvedSchema = null;
+        if (candidateSchema is not null)
+        {
+            var effectiveIdForWorkflow = identifierAlignment.IsEnabled && identifierAlignment.IsValid
+                ? identifierAlignment.EffectiveConfig
+                : SchemaIdentifierConfig.Disabled();
+            var transientMeta = SchemaMetadata.CreateDraft(
+                name: "candidate-verification",
+                version: 1,
+                rawJsonSchema: rawSchemaJson!,
+                identifierConfig: effectiveIdForWorkflow,
+                validationPolicy: effectivePolicy,
+                group: groupProfile?.Name);
+            candidateResolvedSchema = new ResolvedSchema(
+                Metadata: transientMeta,
+                Schema: candidateSchema,
+                Rules: candidateRules,
+                RawRulesJson: rawRulesJson);
+        }
 
         for (var i = 0; i < sampleValidPayloads.Count; i++)
         {
@@ -235,6 +295,7 @@ public sealed partial class SchemaVerificationService(
                 sampleValidPayloads[i],
                 $"SampleValidFixtures:{i}",
                 candidateSchema,
+                candidateResolvedSchema,
                 candidateRules,
                 identifierAlignment,
                 effectiveIdentifierType,
@@ -258,6 +319,7 @@ public sealed partial class SchemaVerificationService(
                 i,
                 sampleInvalidPayloads[i],
                 candidateSchema,
+                candidateResolvedSchema,
                 candidateRules,
                 identifierAlignment,
                 effectiveIdentifierType,
@@ -412,13 +474,22 @@ public sealed partial class SchemaVerificationService(
     private void RunConsistencyCheck(
         string? rawSchemaJson,
         IReadOnlyList<BusinessRule> candidateRules,
+        ContractAnalyserProfile analyserProfile,
+        SchemaValidationPolicy effectivePolicy,
+        ContractGroupProfile? groupProfile,
         EngineRunState consistencyTrace,
         List<ValidationError> analyserFindings,
         List<ValidationMessage> syntaxErrors,
         List<ValidationMessage> warnings)
     {
         var consistencyStart = Stopwatch.GetTimestamp();
-        var consistencyReport = _consistencyAnalyser.Analyse(rawSchemaJson, candidateRules);
+        var consistencyReport = _consistencyAnalyser.Analyse(
+            rawSchemaJson,
+            candidateRules,
+            analyserProfile,
+            effectivePolicy,
+            _validationOptions,
+            groupProfile);
         consistencyTrace.ElapsedTicks += Stopwatch.GetTimestamp() - consistencyStart;
         consistencyTrace.ItemsEvaluated += candidateRules.Count;
 

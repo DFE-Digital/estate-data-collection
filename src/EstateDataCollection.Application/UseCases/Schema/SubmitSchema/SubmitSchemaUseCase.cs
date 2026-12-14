@@ -1,22 +1,27 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Extensions;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Schema.SubmitSchema;
 
 public class SubmitSchemaUseCase(
     ISchemaRegistry schemaRegistry,
     ISchemaVerificationService schemaVerifier,
-    SubmitSchemaUseCaseInstrumentation? instrumentation = null,
-    IOdcsContractParser? odcsParser = null
+    IOdcsContractParser odcsParser,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    SubmitSchemaUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<SubmitSchemaResult, SubmitSchemaRequest>
 {
     private readonly SubmitSchemaUseCaseInstrumentation _instrumentation =
         instrumentation ?? new SubmitSchemaUseCaseInstrumentation(NullLogger<SubmitSchemaUseCase>.Instance);
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<SubmitSchemaResult>> ExecuteAsync(SubmitSchemaRequest request, CancellationToken cancellationToken = default)
     {
@@ -43,6 +48,8 @@ public class SubmitSchemaUseCase(
 
         var validFixtures = request.SampleValidFixtures ?? [];
         var invalidFixtures = request.SampleInvalidFixtures ?? [];
+        var normalisedGroup = ContractGroupNames.Normalise(request.Group);
+        var groupProfile = _contractGroupOptions.ResolveProfile(normalisedGroup);
 
         if (request.IdentifierConfig is not null)
         {
@@ -84,7 +91,9 @@ public class SubmitSchemaUseCase(
             invalidFixtures,
             request.IdentifierConfig,
             cancellationToken,
-            effectiveValidationPolicy);
+            effectiveValidationPolicy,
+            ambientFixtures: null,
+            groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -114,7 +123,9 @@ public class SubmitSchemaUseCase(
                 effectiveIdentifierConfig,
                 effectiveValidationPolicy,
                 report,
-                cancellationToken);
+                cancellationToken,
+                group: normalisedGroup,
+                semanticVersion: request.SemanticVersion);
 
             if (invalidPersist.IsFailure)
             {
@@ -137,7 +148,9 @@ public class SubmitSchemaUseCase(
                 effectiveIdentifierConfig,
                 effectiveValidationPolicy,
                 report,
-                out warningReport);
+                out warningReport,
+                group: normalisedGroup,
+                semanticVersion: request.SemanticVersion);
         }
         catch (Exception ex)
         {

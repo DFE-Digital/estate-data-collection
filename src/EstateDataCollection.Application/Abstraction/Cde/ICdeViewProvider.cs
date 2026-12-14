@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Models.Data;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
 

@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 
 namespace EstateDataCollection.Application.UseCases.Schema.GetValidationEngines;
 

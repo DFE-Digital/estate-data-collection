@@ -1,3 +1,5 @@
+using EstateDataCollection.Application.Models.Data;
+
 namespace EstateDataCollection.Application.Abstraction.Cde;
 
 /// <summary>
@@ -21,5 +23,8 @@ public interface ICdeDataset : IAsyncDisposable
     /// Optionally opens the underlying raw data stream (e.g. CSV/NDJSON/Arrow stream) for pass-through streaming endpoints.
     /// Returns <c>null</c> when the provider does not expose a raw byte stream.
     /// </summary>
-    Task<Stream?> OpenRawStreamAsync(CancellationToken cancellationToken = default) => Task.FromResult<Stream?>(null);
+    Task<Stream?> OpenRawStreamAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<Stream?>(null);
+    }
 }

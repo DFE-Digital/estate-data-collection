@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -31,7 +31,6 @@ public sealed class JsonSchemaWorkflowStep(
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var schemaStart = Stopwatch.GetTimestamp();
         var schemaResult = await SubmissionExecutionScope.StepAsync(
             ProcessDescriptor,
             () => schemaValidator.ValidateAsync(context.RawPayloadJson, context.Schema.Schema, cancellationToken),
@@ -44,7 +43,6 @@ public sealed class JsonSchemaWorkflowStep(
                     Summary: count == 0 ? WorkflowMessages.SchemaStructureValid : WorkflowMessages.SchemaErrorCount(count),
                     Errors: MapAuditIssues(val.Errors));
             });
-        var schemaDurationMs = (long)Stopwatch.GetElapsedTime(schemaStart).TotalMilliseconds;
 
         if (schemaResult.IsFailure)
         {
@@ -52,16 +50,9 @@ public sealed class JsonSchemaWorkflowStep(
         }
 
         var schemaErrorCount = schemaResult.Value.Errors?.Count ?? 0;
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: schemaErrorCount == 0
-                ? SubmissionProcessOutcome.Succeeded
-                : SubmissionProcessOutcome.ValidationErrorsFound,
-            ItemsEvaluated: 1,
-            ViolationCount: schemaErrorCount,
-            DurationMs: schemaDurationMs,
-            Summary: schemaErrorCount == 0 ? WorkflowMessages.SchemaStructureValid : WorkflowMessages.SchemaErrorCount(schemaErrorCount),
-            RuntimeAddress: stepContext.RuntimeAddress));
+        var summary = schemaErrorCount == 0
+            ? WorkflowMessages.SchemaStructureValid
+            : WorkflowMessages.SchemaErrorCount(schemaErrorCount);
 
         if (schemaResult.Value.Errors is { Count: > 0 } schemaErrors)
         {
@@ -72,7 +63,12 @@ public sealed class JsonSchemaWorkflowStep(
 
         return new WorkflowStepOutcome(
             Succeeded: schemaErrorCount == 0,
-            Summary: schemaErrorCount == 0 ? WorkflowMessages.SchemaStructureValid : WorkflowMessages.SchemaErrorCount(schemaErrorCount));
+            Summary: summary,
+            TraceOutcome: schemaErrorCount == 0
+                ? SubmissionProcessOutcome.Succeeded
+                : SubmissionProcessOutcome.ValidationErrorsFound,
+            ItemsEvaluated: 1,
+            ViolationCount: schemaErrorCount);
     }
 
     private static IReadOnlyList<SubmissionAuditValidationIssue>? MapAuditIssues(IReadOnlyList<ValidationError>? validationErrors)

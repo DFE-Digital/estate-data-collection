@@ -11,7 +11,6 @@ using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
-using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
@@ -20,6 +19,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
@@ -53,9 +53,17 @@ public sealed class SubmissionAuditFinaliseAndDiTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService);
-        var sut = Audited(new FinaliseSubmissionUseCase(_infrastructure, evaluationService));
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: _validator);
+        var evaluationService = new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = Audited(new FinaliseSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions));
         var request = new FinaliseSubmissionRequest(session.SubmissionId);
 
         // Act
@@ -102,9 +110,17 @@ public sealed class SubmissionAuditFinaliseAndDiTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService);
-        var sut = Audited(new FinaliseSubmissionUseCase(_infrastructure, evaluationService));
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
+        var evaluationService = new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = Audited(new FinaliseSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions));
         var request = new FinaliseSubmissionRequest(session.SubmissionId);
 
         // Act

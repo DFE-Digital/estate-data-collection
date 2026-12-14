@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.GetSchemaDetail;
 using EstateDataCollection.Application.UseCases.Schema.GetValidationEngines;

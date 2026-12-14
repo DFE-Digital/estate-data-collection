@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Models.Data;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Cde;
 

@@ -13,6 +13,7 @@ using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -29,10 +30,19 @@ public class UpdateSubmissionUseCaseTests
 
     public UpdateSubmissionUseCaseTests()
     {
-        var draftOptions = Options.Create(new ValidationOptions { ValidateIdentifierOnDraftUpdate = false });
-        var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator(), draftOptions);
+        var draftValidationOptions = new ValidationOptions { ValidateIdentifierOnDraftUpdate = false };
+        var draftOptions = Options.Create(draftValidationOptions);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: _validator,
+            logicValidator: new QualityRuleCoordinator(),
+            options: draftValidationOptions);
         var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService, draftOptions);
-        _sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance);
+        _sut = new UpdateSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            NullIdentifierIndexRepository.Instance,
+            draftOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -159,9 +169,20 @@ public class UpdateSubmissionUseCaseTests
         _infrastructure.SaveDraftPayloadAsync(submissionId, invalidUnsafePayload, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, validationService);
-        var sut = new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: new JsonSchemaNetValidator(),
+            logicValidator: new QualityRuleCoordinator());
+        var evaluationService = new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = new UpdateSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            NullIdentifierIndexRepository.Instance,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var request = new UpdateSubmissionRequest(submissionId, invalidUnsafePayload);
 
         // Act

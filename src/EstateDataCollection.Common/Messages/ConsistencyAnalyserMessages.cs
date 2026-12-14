@@ -59,4 +59,7 @@ public static class ConsistencyAnalyserMessages
 
         return $"Rule '{ruleId}' references field '{exprToken}', which does not exist at {scopeDescription}.{suggestionClause}";
     }
+
+    public static string DisabledStepAmbientReference(string ruleId, string ambientToken, string requiredStepName) =>
+        $"Rule '{ruleId}' references ambient context '{ambientToken}', but workflow step '{requiredStepName}' is disabled for this contract's effective policy.";
 }

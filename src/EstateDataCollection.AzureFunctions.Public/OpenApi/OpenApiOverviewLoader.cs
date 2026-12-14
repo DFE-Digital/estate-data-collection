@@ -1,5 +1,3 @@
-using System.Reflection;
-
 namespace EstateDataCollection.AzureFunctions.Public.OpenApi;
 
 internal static class OpenApiOverviewLoader

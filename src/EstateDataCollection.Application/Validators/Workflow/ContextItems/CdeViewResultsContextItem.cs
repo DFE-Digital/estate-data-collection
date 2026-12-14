@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Models.Data;
 using EstateDataCollection.Domain.Cde;
 
 namespace EstateDataCollection.Application.Validators.Workflow.ContextItems;

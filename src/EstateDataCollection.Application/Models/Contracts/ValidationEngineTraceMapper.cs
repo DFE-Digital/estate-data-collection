@@ -1,4 +1,3 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.Models.Contracts;

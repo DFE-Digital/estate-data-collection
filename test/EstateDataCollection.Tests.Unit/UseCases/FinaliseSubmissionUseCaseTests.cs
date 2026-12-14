@@ -8,13 +8,13 @@ using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Results;
-using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -29,9 +29,17 @@ public sealed class FinaliseSubmissionUseCaseTests
 
     public FinaliseSubmissionUseCaseTests()
     {
-        var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_repository, _registry, validationService);
-        _sut = new FinaliseSubmissionUseCase(_repository, evaluationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: _validator);
+        var evaluationService = new SubmissionEvaluationService(
+            _repository,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        _sut = new FinaliseSubmissionUseCase(
+            _repository,
+            evaluationService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -119,9 +127,17 @@ public sealed class FinaliseSubmissionUseCaseTests
             .Returns(Result<ResolvedSchema>.Success(resolved));
 
         var schemaValidator = new JsonSchemaNetValidator();
-        var validationService = new PayloadValidationService(schemaValidator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_repository, _registry, validationService);
-        var sut = new FinaliseSubmissionUseCase(_repository, evaluationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: schemaValidator);
+        var evaluationService = new SubmissionEvaluationService(
+            _repository,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = new FinaliseSubmissionUseCase(
+            _repository,
+            evaluationService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var request = new FinaliseSubmissionRequest(session.SubmissionId);
 
         // Act

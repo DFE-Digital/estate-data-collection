@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common;
@@ -12,15 +13,23 @@ namespace EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
 
 public sealed class ScheduleSchemaUseCase(
     ISchemaRegistry schemaRegistry,
-    ScheduleSchemaUseCaseInstrumentation? instrumentation = null,
-    IOptions<ValidationOptions>? validationOptions = null
+    ISchemaUpdatePolicyEvaluator updatePolicyEvaluator,
+    IOptions<ValidationOptions> validationOptions,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    ScheduleSchemaUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<ScheduleSchemaResult, ScheduleSchemaRequest>
 {
     private readonly ScheduleSchemaUseCaseInstrumentation _instrumentation =
         instrumentation ?? new ScheduleSchemaUseCaseInstrumentation(NullLogger<ScheduleSchemaUseCase>.Instance);
 
     private readonly ValidationOptions _validationOptions =
-        validationOptions?.Value ?? new ValidationOptions();
+        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
+
+    private readonly ISchemaUpdatePolicyEvaluator _policyEvaluator =
+        updatePolicyEvaluator ?? throw new ArgumentNullException(nameof(updatePolicyEvaluator));
+
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<ScheduleSchemaResult>> ExecuteAsync(
         ScheduleSchemaRequest request,
@@ -68,6 +77,7 @@ public sealed class ScheduleSchemaUseCase(
             }
         }
 
+        var groupProfile = _contractGroupOptions.ResolveProfile(metadata.Group);
         var action = request.LifecycleAction;
         var isRetireOrDeprecateOnly = request.IdentifierConfig is null &&
                                       (action == SchemaLifecycleAction.Retire ||
@@ -76,37 +86,101 @@ public sealed class ScheduleSchemaUseCase(
         if (!isRetireOrDeprecateOnly)
         {
             var effectiveCandidate = request.IdentifierConfig ?? metadata.IdentifierConfig;
-            var alignment = IdentifierSchemaValidator.ValidateAndAlign(
-                metadata.RawJsonSchema,
-                effectiveCandidate,
-                _validationOptions.DefaultIdentifierJsonPaths,
-                _validationOptions.RequireIdentifierOnFinalise);
+            var requireIdentifierAlignment =
+                request.IdentifierConfig is not null ||
+                groupProfile.AnalyserProfile.IdentifierAlignment == AnalyserCheckSeverity.Error;
 
-            if (!alignment.IsValid)
+            if (requireIdentifierAlignment)
             {
-                var validationErrors = alignment.Errors
-                    .Select(e => new ValidationError(
-                        string.IsNullOrWhiteSpace(e.Identifier) ? "identifierConfig.jsonPointer" : e.Identifier,
-                        e.Message))
-                    .ToList();
-                var summary = string.Join("; ", validationErrors.Select(e => e.Message));
+                var alignment = IdentifierSchemaValidator.ValidateAndAlign(
+                    metadata.RawJsonSchema,
+                    effectiveCandidate,
+                    _validationOptions.DefaultIdentifierJsonPaths,
+                    _validationOptions.RequireIdentifierOnFinalise);
 
-                _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, summary);
-                return Error.Validation(
-                    ErrorCodes.SchemaInvalidIdentifierConfig,
-                    new { Message = summary },
-                    validationErrors);
-            }
+                if (!alignment.IsValid)
+                {
+                    var validationErrors = alignment.Errors
+                        .Select(e => new ValidationError(
+                            string.IsNullOrWhiteSpace(e.Identifier) ? "identifierConfig.jsonPointer" : e.Identifier,
+                            e.Message))
+                        .ToList();
+                    var summary = string.Join("; ", validationErrors.Select(e => e.Message));
 
-            if (effectiveCandidate is not null)
-            {
-                metadata.ConfigureIdentifier(alignment.EffectiveConfig);
+                    _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, summary);
+                    return Error.Validation(
+                        ErrorCodes.SchemaInvalidIdentifierConfig,
+                        new { Message = summary },
+                        validationErrors);
+                }
+
+                if (effectiveCandidate is not null)
+                {
+                    metadata.ConfigureIdentifier(alignment.EffectiveConfig);
+                }
             }
         }
 
         if (request.ValidationPolicy is not null)
         {
             metadata.ConfigureValidationPolicy(request.ValidationPolicy);
+        }
+
+        // Validate supported lifecycle action early
+        if (action.HasValue &&
+            action.Value is not (SchemaLifecycleAction.Schedule or SchemaLifecycleAction.Activate or SchemaLifecycleAction.Deprecate or SchemaLifecycleAction.Retire))
+        {
+            var msg = SchemaValidationMessages.UnsupportedLifecycleAction(action.Value.ToString());
+            _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
+            return Error.Validation(ErrorCodes.SchemaInvalidSchedule, msg);
+        }
+
+        if (!action.HasValue &&
+            !request.EffectiveFromUtc.HasValue &&
+            request.IdentifierConfig is null &&
+            request.ValidationPolicy is null)
+        {
+            var msg = SchemaValidationMessages.ScheduleRequiresInputField;
+            _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
+            return Error.Validation(ErrorCodes.SchemaInvalidSchedule, msg);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var requestedTargetState = MapRequestedLifecycleState(action, request.EffectiveFromUtc, now);
+        SchemaActivationPolicyDecision? activationDecision = null;
+
+        if (requestedTargetState is SchemaLifecycleState.Active or SchemaLifecycleState.Scheduled)
+        {
+            var existingVersions = await LoadExistingVersionsSafeAsync(request.SchemaName, cancellationToken);
+            activationDecision = _policyEvaluator.EvaluateActivation(
+                groupProfile,
+                metadata,
+                request.EffectiveFromUtc,
+                request.EffectiveToUtc,
+                requestedTargetState,
+                existingVersions,
+                request.ConflictResolution,
+                request.ConfirmMissingEffectiveDate,
+                now);
+
+            if (activationDecision.Outcome == SchemaActivationPolicyOutcome.Blocked)
+            {
+                var err = activationDecision.BlockingError
+                    ?? Error.Conflict(ErrorCodes.SchemaActiveVersionConflict, new { request.SchemaName, request.Version, Group = groupProfile.Name });
+                _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, err.Description);
+                return err;
+            }
+
+            if (activationDecision.Outcome == SchemaActivationPolicyOutcome.RequiresConfirmation)
+            {
+                var prompt = activationDecision.ConfirmationPrompt!;
+                var reason = string.Join(" ", prompt.Warnings);
+                _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, reason);
+                return Error.Conflict(
+                    ErrorCodes.SchemaActivationRequiresConfirmation,
+                    new { request.SchemaName, request.Version, Reason = reason },
+                    details: prompt);
+            }
         }
 
         try
@@ -129,7 +203,7 @@ public sealed class ScheduleSchemaUseCase(
 
                     case SchemaLifecycleAction.Schedule:
                     case SchemaLifecycleAction.Activate:
-                        var effectiveFrom = request.EffectiveFromUtc ?? DateTimeOffset.UtcNow;
+                        var effectiveFrom = activationDecision?.ResolvedEffectiveFromUtc ?? request.EffectiveFromUtc ?? now;
                         metadata.ScheduleActivation(effectiveFrom, request.EffectiveToUtc);
                         break;
 
@@ -141,13 +215,8 @@ public sealed class ScheduleSchemaUseCase(
             }
             else if (request.EffectiveFromUtc.HasValue)
             {
-                metadata.ScheduleActivation(request.EffectiveFromUtc.Value, request.EffectiveToUtc);
-            }
-            else if (request.IdentifierConfig is null && request.ValidationPolicy is null)
-            {
-                var msg = SchemaValidationMessages.ScheduleRequiresInputField;
-                _instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
-                return Error.Validation(ErrorCodes.SchemaInvalidSchedule, msg);
+                var effectiveFrom = activationDecision?.ResolvedEffectiveFromUtc ?? request.EffectiveFromUtc.Value;
+                metadata.ScheduleActivation(effectiveFrom, request.EffectiveToUtc);
             }
         }
         catch (Exception ex)
@@ -160,6 +229,29 @@ public sealed class ScheduleSchemaUseCase(
         if (updateResult.IsFailure)
         {
             return updateResult.Error;
+        }
+
+        if (activationDecision is not null)
+        {
+            foreach (var toRetire in activationDecision.VersionsToRetire)
+            {
+                toRetire.Retire();
+                var retireResult = await schemaRegistry.UpdateSchemaMetadataAsync(toRetire, cancellationToken);
+                if (retireResult.IsFailure)
+                {
+                    return retireResult.Error;
+                }
+            }
+
+            foreach (var toDeprecate in activationDecision.VersionsToDeprecate)
+            {
+                toDeprecate.Deprecate();
+                var deprecateResult = await schemaRegistry.UpdateSchemaMetadataAsync(toDeprecate, cancellationToken);
+                if (deprecateResult.IsFailure)
+                {
+                    return deprecateResult.Error;
+                }
+            }
         }
 
         var stateNode = metadata.State.ToNode();
@@ -179,5 +271,35 @@ public sealed class ScheduleSchemaUseCase(
             Sha256Hash: metadata.Sha256Hash,
             IdentifierConfig: metadata.IdentifierConfig,
             ValidationPolicy: metadata.ValidationPolicy);
+    }
+
+    private async Task<IReadOnlyList<SchemaMetadata>> LoadExistingVersionsSafeAsync(
+        string schemaName,
+        CancellationToken cancellationToken)
+    {
+        var listResult = await schemaRegistry.ListSchemasAsync(schemaName, cancellationToken);
+        return listResult is { IsSuccess: true, Value: not null }
+            ? listResult.Value
+            : [];
+    }
+
+    private static SchemaLifecycleState? MapRequestedLifecycleState(
+        SchemaLifecycleAction? action,
+        DateTimeOffset? effectiveFromUtc,
+        DateTimeOffset now)
+    {
+        return action switch
+        {
+            SchemaLifecycleAction.Activate => SchemaLifecycleState.Active,
+            SchemaLifecycleAction.Schedule => !effectiveFromUtc.HasValue || effectiveFromUtc.Value <= now
+                ? SchemaLifecycleState.Active
+                : SchemaLifecycleState.Scheduled,
+            SchemaLifecycleAction.Deprecate => SchemaLifecycleState.Deprecated,
+            SchemaLifecycleAction.Retire => SchemaLifecycleState.Retired,
+            null when effectiveFromUtc.HasValue => effectiveFromUtc.Value <= now
+                ? SchemaLifecycleState.Active
+                : SchemaLifecycleState.Scheduled,
+            _ => null
+        };
     }
 }

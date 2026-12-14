@@ -7,6 +7,8 @@ public sealed class SchemaMetadataBuilder
 {
     private string _name = "edc_payload";
     private int _version = 1;
+    private string? _group;
+    private string? _semanticVersion;
     private string _jsonSchema = JsonSchemaFixtures.ValidV1Schema;
     private DateTimeOffset? _effectiveFrom = DateTimeOffset.UtcNow.AddDays(-1);
     private DateTimeOffset? _effectiveTo;
@@ -30,6 +32,18 @@ public sealed class SchemaMetadataBuilder
     public SchemaMetadataBuilder WithVersion(int version)
     {
         _version = version;
+        return this;
+    }
+
+    public SchemaMetadataBuilder WithGroup(string group)
+    {
+        _group = group;
+        return this;
+    }
+
+    public SchemaMetadataBuilder WithSemanticVersion(string? semanticVersion)
+    {
+        _semanticVersion = semanticVersion;
         return this;
     }
 
@@ -109,7 +123,14 @@ public sealed class SchemaMetadataBuilder
 
     public SchemaMetadata Build()
     {
-        var meta = SchemaMetadata.CreateDraft(_name, _version, _jsonSchema, _identifierConfig, _validationPolicy);
+        var meta = SchemaMetadata.CreateDraft(
+            _name,
+            _version,
+            _jsonSchema,
+            _identifierConfig,
+            _validationPolicy,
+            _group,
+            _semanticVersion);
 
         if (_effectiveFrom.HasValue)
         {

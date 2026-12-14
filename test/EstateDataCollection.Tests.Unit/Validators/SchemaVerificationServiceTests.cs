@@ -8,10 +8,10 @@ using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -20,10 +20,7 @@ namespace EstateDataCollection.Tests.Unit.Validators;
 public sealed class SchemaVerificationServiceTests
 {
     private static SchemaVerificationService CreateService() =>
-        new(
-            new QualityRuleCoordinator(),
-            new OdcsContractParser(),
-            schemaValidator: new JsonSchemaNetValidator());
+        TestValidationFactory.CreateSchemaVerificationService();
 
     [Fact]
     public async Task VerifyCandidateSchemaAsync_Should_Verify_Schema_And_Rules_Without_Blob_Storage()
@@ -157,10 +154,14 @@ public sealed class SchemaVerificationServiceTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [])));
 
-        var useCase = new VerifySchemaUseCase(verifier);
+        var useCase = new VerifySchemaUseCase(
+            verifier,
+            new OdcsContractParser(),
+            TestValidationFactory.DefaultContractGroupOptions);
         var request = new VerifySchemaRequest(
             JsonSchemaFixtures.ValidV1Schema,
             [SurveyPayloadFixtures.ValidPayloadJson],
@@ -179,6 +180,7 @@ public sealed class SchemaVerificationServiceTests
             null,
             Arg.Any<CancellationToken>(),
             Arg.Any<SchemaValidationPolicy?>(),
-            Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>());
+            Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+            Arg.Any<ContractGroupProfile?>());
     }
 }

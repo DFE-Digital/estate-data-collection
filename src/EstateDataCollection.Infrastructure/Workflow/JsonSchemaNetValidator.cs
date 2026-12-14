@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Messages;
@@ -59,14 +60,16 @@ public class JsonSchemaNetValidator(
             var rootErrors = result.Errors?
                 .Select(e => new ValidationError(
                     PropertyPath: result.InstanceLocation.ToString(),
-                    Message: e.Value)) ?? [];
+                    Message: e.Value,
+                    RuleId: e.Key)) ?? [];
 
             var detailErrors = (result.Details ?? [])
                 .Where(d => d.Errors is { Count: > 0 })
                 .SelectMany(d => d.Errors!
                     .Select(e => new ValidationError(
-                        PropertyPath: d.InstanceLocation.ToString(), 
-                        Message: e.Value)));
+                        PropertyPath: d.InstanceLocation.ToString(),
+                        Message: e.Value,
+                        RuleId: e.Key)));
 
             var validationErrors = rootErrors
                 .Concat(detailErrors)

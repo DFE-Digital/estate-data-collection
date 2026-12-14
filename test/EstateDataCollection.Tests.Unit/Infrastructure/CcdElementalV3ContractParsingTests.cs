@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -9,7 +8,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
-using Microsoft.Extensions.Options;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -69,11 +68,7 @@ public sealed class CcdElementalV3ContractParsingTests
             JsonNode.Parse($$"""{"description":"Grade D missing photoReference","payload":{{invalidPayload2}},"expectedErrors":["CCD-ELEM-V3-002"]}""")!.ToJsonString()
         ];
 
-        var verifier = new SchemaVerificationService(
-            new QualityRuleCoordinator(),
-            new OdcsContractParser(),
-            Options.Create(new ValidationOptions()),
-            consistencyAnalyser: new ContractConsistencyAnalyser());
+        var verifier = TestValidationFactory.CreateSchemaVerificationService();
 
         // Act
         var result = (await verifier.VerifyCandidateSchemaAsync(

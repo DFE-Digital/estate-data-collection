@@ -13,6 +13,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -123,8 +124,12 @@ public sealed class GetSubmissionStatisticsAndDetailUseCaseTests
         registry.GetExplicitSchemaAsync("edc_payload", 1, Arg.Any<CancellationToken>())
             .Returns(Result<ResolvedSchema>.Success(resolved));
 
-        var validationService = new PayloadValidationService(validator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(infra, registry, validationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: validator);
+        var evaluationService = new SubmissionEvaluationService(
+            infra,
+            registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
         var sut = new GetSubmissionDetailUseCase(infra, queryRepo, auditStore, evaluationService);
 
         // Act

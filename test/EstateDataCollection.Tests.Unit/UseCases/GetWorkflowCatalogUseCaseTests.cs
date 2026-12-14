@@ -12,6 +12,7 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -88,7 +89,12 @@ public sealed class GetWorkflowCatalogUseCaseTests
             UnknownEngineBehavior = UnknownEngineBehavior.Fail
         });
 
-        var sut = new GetWorkflowCatalogUseCase(_runnerFactory, _businessLogicValidator, options, schemaRegistry: _schemaRegistry);
+        var sut = new GetWorkflowCatalogUseCase(
+            _runnerFactory,
+            _businessLogicValidator,
+            new ContractConsistencyAnalyser(),
+            _schemaRegistry,
+            options);
 
         // Act
         var catalog = (await sut.ExecuteAsync(new GetWorkflowCatalogRequest(), CancellationToken.None)).ShouldSucceed();
@@ -193,7 +199,12 @@ public sealed class GetWorkflowCatalogUseCaseTests
             }
         });
 
-        var sut = new GetWorkflowCatalogUseCase(_runnerFactory, _businessLogicValidator, options, schemaRegistry: _schemaRegistry);
+        var sut = new GetWorkflowCatalogUseCase(
+            _runnerFactory,
+            _businessLogicValidator,
+            new ContractConsistencyAnalyser(),
+            _schemaRegistry,
+            options);
 
         // Act
         var catalog = (await sut.ExecuteAsync(new GetWorkflowCatalogRequest(), CancellationToken.None)).ShouldSucceed();
@@ -280,7 +291,12 @@ public sealed class GetWorkflowCatalogUseCaseTests
             .Returns(Result<IReadOnlyList<SchemaMetadata>>.Success(
                 [activeWithOverrides, customPipelineSchema, defaultSchema, deletedSchema]));
 
-        var sut = new GetWorkflowCatalogUseCase(_runnerFactory, _businessLogicValidator, schemaRegistry: _schemaRegistry);
+        var sut = new GetWorkflowCatalogUseCase(
+            _runnerFactory,
+            _businessLogicValidator,
+            new ContractConsistencyAnalyser(),
+            _schemaRegistry,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         var catalog = (await sut.ExecuteAsync(new GetWorkflowCatalogRequest(), CancellationToken.None)).ShouldSucceed();
@@ -340,7 +356,12 @@ public sealed class GetWorkflowCatalogUseCaseTests
         _schemaRegistry.ListSchemasAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Result<IReadOnlyList<SchemaMetadata>>.Success([defaultOverride, qaOverride]));
 
-        var sut = new GetWorkflowCatalogUseCase(_runnerFactory, _businessLogicValidator, schemaRegistry: _schemaRegistry);
+        var sut = new GetWorkflowCatalogUseCase(
+            _runnerFactory,
+            _businessLogicValidator,
+            new ContractConsistencyAnalyser(),
+            _schemaRegistry,
+            TestValidationFactory.DefaultValidationOptions);
 
         // Act
         var catalog = (await sut.ExecuteAsync(new GetWorkflowCatalogRequest(PipelineKey: "QaIngest"), CancellationToken.None))

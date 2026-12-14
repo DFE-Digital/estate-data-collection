@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common.Messages;
@@ -27,7 +27,8 @@ public static class PayloadIdentifierExtractor
         SubmissionIdentifier? Identifier,
         string PointerPath,
         Error? FailureError,
-        ValidationError? ValidationError);
+        ValidationError? ValidationError,
+        IdentifierExtractionStatus? Status = null);
 
     public static ExtractionEvaluation Evaluate(
         string rawPayloadJson,
@@ -43,7 +44,8 @@ public static class PayloadIdentifierExtractor
                 Identifier: null,
                 PointerPath: string.Empty,
                 FailureError: null,
-                ValidationError: null);
+                ValidationError: null,
+                Status: IdentifierExtractionStatus.NotPresent);
         }
 
         var identifierType = !string.IsNullOrWhiteSpace(identifierConfig?.Type)
@@ -74,7 +76,8 @@ public static class PayloadIdentifierExtractor
                 Identifier: null,
                 PointerPath: fallbackPtr,
                 FailureError: inspection.Error,
-                ValidationError: new ValidationError($"#{fallbackPtr}", errMsg));
+                ValidationError: new ValidationError($"#{fallbackPtr}", errMsg),
+                Status: IdentifierExtractionStatus.Invalid);
         }
 
         var outcome = inspection.Value;
@@ -88,7 +91,8 @@ public static class PayloadIdentifierExtractor
                 Identifier: outcome.Identifier,
                 PointerPath: pointer,
                 FailureError: null,
-                ValidationError: null);
+                ValidationError: null,
+                Status: outcome.Status);
         }
 
         if (outcome.Status == IdentifierExtractionStatus.NotPresent && !isRequired)
@@ -99,7 +103,8 @@ public static class PayloadIdentifierExtractor
                 Identifier: null,
                 PointerPath: pointer,
                 FailureError: null,
-                ValidationError: null);
+                ValidationError: null,
+                Status: outcome.Status);
         }
 
         var message = outcome.ErrorMessage
@@ -113,7 +118,8 @@ public static class PayloadIdentifierExtractor
             Identifier: null,
             PointerPath: pointer,
             FailureError: error,
-            ValidationError: new ValidationError($"#{pointer}", message));
+            ValidationError: new ValidationError($"#{pointer}", message),
+            Status: outcome.Status);
     }
 
     internal static string NormalisePathForComparison(string? path)

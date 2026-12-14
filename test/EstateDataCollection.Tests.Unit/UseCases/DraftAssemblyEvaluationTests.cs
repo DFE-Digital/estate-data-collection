@@ -1,14 +1,15 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators;
-using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -22,8 +23,12 @@ public sealed class DraftAssemblyEvaluationTests
 
     private SubmissionEvaluationService CreateSut()
     {
-        var validationService = new PayloadValidationService(_schemaValidator, new QualityRuleCoordinator());
-        return new SubmissionEvaluationService(_infrastructure, _registry, validationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: _schemaValidator);
+        return new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
     }
 
     [Fact]

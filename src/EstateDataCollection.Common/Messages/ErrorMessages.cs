@@ -15,6 +15,10 @@ public static class ErrorMessages
     public const string SchemaUnvalidated = "Schema '{SchemaName}' v{Version} is Unvalidated and requires explicit sign-off before scheduling or activating.";
     public const string SchemaDeleted = "Schema '{SchemaName}' v{Version} has been deleted and its version key is reserved. Push fixes to a new version.";
     public const string SchemaSignOffInvalidState = "Schema '{SchemaName}' v{Version} cannot be signed off from state '{State}'. Only Unvalidated schemas can be signed off.";
+    public const string SchemaActivationRequiresConfirmation = "Activating schema '{SchemaName}' v{Version} requires explicit confirmation: {Reason}";
+    public const string SchemaActiveVersionConflict = "Schema '{SchemaName}' v{Version} cannot be activated while another version is active under group '{Group}' policy.";
+    public const string SchemaEffectiveDateRequired = "An explicit EffectiveFromUtc date is required to activate or schedule schema '{SchemaName}' v{Version} under group '{Group}' policy.";
+    public const string SchemaVersionRejectedByPolicy = "Schema '{SchemaName}' ({SemanticVersion}) was rejected by group '{Group}' update policy ({BumpKind}).";
 
     public const string PayloadEmpty = "Payload cannot be empty.";
     public const string PayloadNotFound = "Payload not found.";

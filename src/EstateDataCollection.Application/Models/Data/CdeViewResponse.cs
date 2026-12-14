@@ -1,6 +1,7 @@
+using EstateDataCollection.Application.Abstraction.Cde;
 using EstateDataCollection.Domain.Cde;
 
-namespace EstateDataCollection.Application.Abstraction.Cde;
+namespace EstateDataCollection.Application.Models.Data;
 
 /// <summary>
 /// Disposable response wrapper returned by <see cref="ICdeViewProvider.QueryViewAsync"/>.

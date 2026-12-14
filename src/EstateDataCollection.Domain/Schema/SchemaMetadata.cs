@@ -9,6 +9,8 @@ public class SchemaMetadata
 {
     public required string Name { get; init; }
     public required int Version { get; init; }
+    public string Group { get; init; } = ContractGroupNames.Default;
+    public string? SemanticVersion { get; init; }
     public required string RawJsonSchema { get; init; }
     public required string Sha256Hash { get; init; }
 
@@ -79,7 +81,9 @@ public class SchemaMetadata
         int version,
         string rawJsonSchema,
         SchemaIdentifierConfig? identifierConfig = null,
-        SchemaValidationPolicy? validationPolicy = null)
+        SchemaValidationPolicy? validationPolicy = null,
+        string? group = null,
+        string? semanticVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -92,6 +96,8 @@ public class SchemaMetadata
         {
             Name = name,
             Version = version,
+            Group = ContractGroupNames.Normalise(group),
+            SemanticVersion = string.IsNullOrWhiteSpace(semanticVersion) ? null : semanticVersion.Trim(),
             RawJsonSchema = rawJsonSchema,
             Sha256Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawJsonSchema))),
             State = SchemaLifecycleState.Draft,
@@ -110,7 +116,9 @@ public class SchemaMetadata
         string? rawJsonSchema,
         SchemaIdentifierConfig? identifierConfig = null,
         SchemaValidationPolicy? validationPolicy = null,
-        string? errorSummary = null)
+        string? errorSummary = null,
+        string? group = null,
+        string? semanticVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -140,6 +148,8 @@ public class SchemaMetadata
         {
             Name = name,
             Version = version,
+            Group = ContractGroupNames.Normalise(group),
+            SemanticVersion = string.IsNullOrWhiteSpace(semanticVersion) ? null : semanticVersion.Trim(),
             RawJsonSchema = schemaText,
             Sha256Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(schemaText))),
             State = SchemaLifecycleState.Invalid,

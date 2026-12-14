@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators;
@@ -13,6 +12,7 @@ using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -64,7 +64,7 @@ public sealed class CrossSubmissionEnrichmentTests
             new JsonSchemaNetValidator(),
             new QualityRuleCoordinator(),
             identifierIndexRepository: indexRepo);
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator(), workflowRunner: runner);
+        var service = TestValidationFactory.CreatePayloadValidationService(workflowRunner: runner);
 
         return (service, currentSubId, draftSiblingId);
     }

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Workflow;
@@ -15,7 +15,7 @@ using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
-using Microsoft.Extensions.Options;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -36,7 +36,10 @@ public sealed class ValidationEngineIsolationTests
             identifierIndexRepository: NullIdentifierIndexRepository.Instance,
             referenceDataProvider: NullReferenceDataProvider.Instance,
             cdeViewProvider: NullCdeViewProvider.Instance);
-        var service = new PayloadValidationService(schemaValidator, coordinator, workflowRunner: runner);
+        var service = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: schemaValidator,
+            logicValidator: coordinator,
+            workflowRunner: runner);
 
         // Act
         var descriptors = service.GetRegisteredEngines();
@@ -90,7 +93,7 @@ public sealed class ValidationEngineIsolationTests
             .WithRules(rules)
             .Build();
 
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var report = (await service.ValidatePayloadWithTraceAsync(
@@ -132,7 +135,7 @@ public sealed class ValidationEngineIsolationTests
 
         var mutated = JsonNode.Parse(CdePayloadFixtures.ValidSchoolSitePayload)!;
         mutated["survey"]!["is_complete"] = false;
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var report = (await service.ValidatePayloadWithTraceAsync(
@@ -169,15 +172,12 @@ public sealed class ValidationEngineIsolationTests
             .WithRules(rules)
             .Build();
 
-        var skipDraftOptions = Options.Create(new ValidationOptions
+        var skipDraftOptions = new ValidationOptions
         {
             RunQualityRulesOnDraftUpdate = false,
             ValidateIdentifierOnDraftUpdate = false
-        });
-        var draftService = new PayloadValidationService(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
-            skipDraftOptions);
+        };
+        var draftService = TestValidationFactory.CreatePayloadValidationService(options: skipDraftOptions);
 
         // Act
         var draftReport = (await draftService.ValidatePayloadWithTraceAsync(
@@ -213,7 +213,7 @@ public sealed class ValidationEngineIsolationTests
             .WithRules(rules)
             .Build();
 
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var report = (await service.ValidatePayloadWithTraceAsync(

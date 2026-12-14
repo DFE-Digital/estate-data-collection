@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Domain.Submission;
 
@@ -7,7 +8,19 @@ public sealed class SubmissionSession
     public required Guid SubmissionId { get; init; }
     public required string SchemaName { get; init; }
     public required int SchemaVersion { get; init; }
+    public string SchemaGroup { get; init; } = ContractGroupNames.Default;
+    public string? InitialSemanticVersion { get; init; }
+    public string? PinnedVersionPattern { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
+
+    [JsonInclude]
+    public int? ResolvedSchemaVersion { get; private set; }
+
+    [JsonInclude]
+    public string? ResolvedSemanticVersion { get; private set; }
+
+    [JsonIgnore]
+    public int EffectiveSchemaVersion => ResolvedSchemaVersion ?? SchemaVersion;
 
     [JsonInclude]
     public string? IdentifierType { get; private set; }
@@ -23,17 +36,42 @@ public sealed class SubmissionSession
 
     public bool IsFinalised => FinalisedAtUtc.HasValue;
 
-    public static SubmissionSession Create(string schemaName, int schemaVersion)
+    public static SubmissionSession Create(
+        string schemaName,
+        int schemaVersion,
+        string? schemaGroup = null,
+        string? initialSemanticVersion = null,
+        string? pinnedVersionPattern = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
+
+        var normalisedSemVer = string.IsNullOrWhiteSpace(initialSemanticVersion)
+            ? null
+            : initialSemanticVersion.Trim();
 
         return new SubmissionSession
         {
             SubmissionId = Guid.CreateVersion7(),
             SchemaName = schemaName,
-            SchemaVersion = schemaVersion
+            SchemaVersion = schemaVersion,
+            SchemaGroup = ContractGroupNames.Normalise(schemaGroup),
+            InitialSemanticVersion = normalisedSemVer,
+            PinnedVersionPattern = string.IsNullOrWhiteSpace(pinnedVersionPattern)
+                ? null
+                : pinnedVersionPattern.Trim(),
+            ResolvedSchemaVersion = schemaVersion,
+            ResolvedSemanticVersion = normalisedSemVer
         };
+    }
+
+    public void RecordResolvedSchemaVersion(int resolvedSchemaVersion, string? resolvedSemanticVersion = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(resolvedSchemaVersion);
+        ResolvedSchemaVersion = resolvedSchemaVersion;
+        ResolvedSemanticVersion = string.IsNullOrWhiteSpace(resolvedSemanticVersion)
+            ? null
+            : resolvedSemanticVersion.Trim();
     }
 
     public void AssignIdentifier(string? identifierType, string? identifierValue)

@@ -9,9 +9,9 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -71,9 +71,14 @@ public sealed class IdentifierIndexEnrichmentTests
         indexRepo.UpsertEntryAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IdentifierIndexEntry>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(infra, registry, validationService);
-        var sut = new UpdateSubmissionUseCase(infra, evaluationService, identifierIndexRepository: indexRepo);
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
+        var evaluationService = new SubmissionEvaluationService(infra, registry, validationService, TestValidationFactory.DefaultValidationOptions);
+        var sut = new UpdateSubmissionUseCase(
+            infra,
+            evaluationService,
+            identifierIndexRepository: indexRepo,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var request = new UpdateSubmissionRequest(submissionId, """{"establishment":{"code":"SCH-42"}}""");
 
         // Act
@@ -134,9 +139,14 @@ public sealed class IdentifierIndexEnrichmentTests
             .Returns(Result<ResolvedSchema>.Success(resolvedSchema));
 
         var indexRepo = Substitute.For<IIdentifierIndexRepository>();
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(infra, registry, validationService);
-        var sut = new UpdateSubmissionUseCase(infra, evaluationService, identifierIndexRepository: indexRepo);
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
+        var evaluationService = new SubmissionEvaluationService(infra, registry, validationService, TestValidationFactory.DefaultValidationOptions);
+        var sut = new UpdateSubmissionUseCase(
+            infra,
+            evaluationService,
+            identifierIndexRepository: indexRepo,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var request = new UpdateSubmissionRequest(submissionId, """{"establishment":{"code":"SCH-42"}}""");
 
         // Act

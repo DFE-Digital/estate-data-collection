@@ -8,6 +8,7 @@ using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -31,7 +32,9 @@ public sealed class PayloadValidationServiceTraceTests
         logicValidator.ValidateAsync("{}", Arg.Any<IReadOnlyList<BusinessRule>>(), Arg.Any<CancellationToken>())
             .Returns(Result<BusinessRuleValidationResult>.Failure(Error.Failure(ErrorCodes.JsonMalformed, new { Message = "CEL engine failure" })));
 
-        var sut = new PayloadValidationService(schemaValidator, logicValidator);
+        var sut = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: schemaValidator,
+            logicValidator: logicValidator);
         using var scope = SubmissionExecutionScope.Start("FinaliseSubmission", Guid.NewGuid());
 
         // Act
@@ -66,7 +69,9 @@ public sealed class PayloadValidationServiceTraceTests
             .Returns(Result<BusinessRuleValidationResult>.Success(new BusinessRuleValidationResult(
                 [new ValidationError("$.school_capacity", "Capacity must be > 0", "RULE-CAP")])));
 
-        var sut = new PayloadValidationService(schemaValidator, logicValidator);
+        var sut = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: schemaValidator,
+            logicValidator: logicValidator);
         using var scope = SubmissionExecutionScope.Start("FinaliseSubmission", Guid.NewGuid());
 
         // Act

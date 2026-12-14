@@ -1,6 +1,7 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Workflow.ContextItems;
@@ -22,13 +23,15 @@ public sealed class WorkflowContext
         ValidationOptions? options = null,
         Guid? submissionId = null,
         IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
-        string? pipelineKey = null)
+        string? pipelineKey = null,
+        ContractGroupProfile? groupProfile = null)
     {
         OperationKind = operationKind;
         Schema = schema;
         RawPayloadJson = rawPayloadJson;
         Options = options ?? new ValidationOptions();
         Policy = schema.Metadata.EffectiveValidationPolicy;
+        GroupProfile = groupProfile;
         SubmissionId = submissionId;
         AmbientFixtures = ambientFixtures;
         PipelineKey = !string.IsNullOrWhiteSpace(pipelineKey)
@@ -46,6 +49,7 @@ public sealed class WorkflowContext
     public string RawPayloadJson { get; }
     public ValidationOptions Options { get; }
     public SchemaValidationPolicy Policy { get; }
+    public ContractGroupProfile? GroupProfile { get; }
     public Guid? SubmissionId { get; }
     public IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures { get; }
     public string PipelineKey { get; }
@@ -98,6 +102,19 @@ public sealed class WorkflowContext
 
     public Dictionary<string, WorkflowStepOutcome> StepOutcomes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public Dictionary<string, TimeSpan> StepDurations { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public long StartedTimestamp { get; private set; }
+
+    public TimeSpan Elapsed => StartedTimestamp > 0
+        ? Stopwatch.GetElapsedTime(StartedTimestamp)
+        : TimeSpan.Zero;
+
+    internal void MarkStarted(long timestamp)
+    {
+        StartedTimestamp = timestamp;
+    }
+
     public void SetItem<T>(T item) where T : class, IWorkflowContextItem
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -122,13 +139,18 @@ public sealed class WorkflowContext
         return false;
     }
 
-    public T? GetItem<T>() where T : class, IWorkflowContextItem =>
-        TryGetItem<T>(out var item) ? item : null;
+    public T? GetItem<T>() where T : class, IWorkflowContextItem
+    {
+        return TryGetItem<T>(out var item) ? item : null;
+    }
 
-    public T GetRequiredItem<T>() where T : class, IWorkflowContextItem =>
-        TryGetItem<T>(out var item)
+    public T GetRequiredItem<T>() where T : class, IWorkflowContextItem
+    {
+        return TryGetItem<T>(out var item)
             ? item
-            : throw new InvalidOperationException($"Required workflow context item '{typeof(T).Name}' was not present on WorkflowContext.");
+            : throw new InvalidOperationException(
+                $"Required workflow context item '{typeof(T).Name}' was not present on WorkflowContext.");
+    }
 
     public bool HasCriticalIssues
     {

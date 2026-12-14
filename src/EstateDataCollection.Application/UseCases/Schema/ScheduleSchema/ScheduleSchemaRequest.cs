@@ -13,5 +13,7 @@ public sealed record ScheduleSchemaRequest(
     DateTimeOffset? EffectiveToUtc = null,
     SchemaLifecycleAction? LifecycleAction = null,
     SchemaIdentifierConfig? IdentifierConfig = null,
-    SchemaValidationPolicy? ValidationPolicy = null
+    SchemaValidationPolicy? ValidationPolicy = null,
+    ActiveVersionConflictResolution? ConflictResolution = null,
+    bool ConfirmMissingEffectiveDate = false
 );

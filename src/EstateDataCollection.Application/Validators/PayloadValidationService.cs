@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
@@ -10,21 +11,20 @@ using Microsoft.Extensions.Options;
 namespace EstateDataCollection.Application.Validators;
 
 public sealed class PayloadValidationService(
-    ISchemaValidator schemaValidator,
     IBusinessLogicValidator logicValidator,
-    IOptions<ValidationOptions>? options = null,
-    ProcessExecutionInstrumentation? processInstrumentation = null,
-    IWorkflowRunner? workflowRunner = null,
-    IContractConsistencyAnalyser? consistencyAnalyser = null,
-    IWorkflowRunnerFactory? workflowRunnerFactory = null
+    IWorkflowRunnerFactory workflowRunnerFactory,
+    IContractConsistencyAnalyser consistencyAnalyser,
+    IOptions<ValidationOptions> options
 ) : IPayloadValidationService
 {
-    private readonly ValidationOptions _options = options?.Value ?? new ValidationOptions();
+    private readonly IBusinessLogicValidator _logicValidator =
+        logicValidator ?? throw new ArgumentNullException(nameof(logicValidator));
     private readonly IWorkflowRunnerFactory _workflowRunnerFactory =
-        workflowRunnerFactory ?? new WorkflowRunnerFactory(
-            workflowRunner ?? WorkflowRunner.CreateDefault(schemaValidator, logicValidator, processInstrumentation));
+        workflowRunnerFactory ?? throw new ArgumentNullException(nameof(workflowRunnerFactory));
     private readonly WorkflowEngineDescriptor _consistencyDescriptor =
-        consistencyAnalyser?.Descriptor ?? ContractConsistencyAnalyser.EngineDescriptor;
+        (consistencyAnalyser ?? throw new ArgumentNullException(nameof(consistencyAnalyser))).Descriptor;
+    private readonly ValidationOptions _options =
+        (options ?? throw new ArgumentNullException(nameof(options))).Value;
 
     public IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngines()
     {
@@ -39,7 +39,7 @@ public sealed class PayloadValidationService(
             }
         }
 
-        var ruleEngines = logicValidator.GetRegisteredEngines();
+        var ruleEngines = _logicValidator.GetRegisteredEngines();
         if (ruleEngines is { Count: > 0 })
         {
             foreach (var ruleEngine in ruleEngines)

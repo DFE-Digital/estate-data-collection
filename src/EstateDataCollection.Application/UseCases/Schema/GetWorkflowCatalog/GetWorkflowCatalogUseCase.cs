@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Workflow;
@@ -11,14 +12,17 @@ namespace EstateDataCollection.Application.UseCases.Schema.GetWorkflowCatalog;
 public sealed class GetWorkflowCatalogUseCase(
     IWorkflowRunnerFactory workflowRunnerFactory,
     IBusinessLogicValidator businessLogicValidator,
-    IOptions<ValidationOptions>? options = null,
-    IContractConsistencyAnalyser? consistencyAnalyser = null,
-    ISchemaRegistry? schemaRegistry = null
+    IContractConsistencyAnalyser consistencyAnalyser,
+    ISchemaRegistry schemaRegistry,
+    IOptions<ValidationOptions> options
 ) : IUseCase<GetWorkflowCatalogResult, GetWorkflowCatalogRequest>
 {
-    private readonly ValidationOptions _options = options?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _options =
+        (options ?? throw new ArgumentNullException(nameof(options))).Value;
     private readonly WorkflowEngineDescriptor _consistencyDescriptor =
-        consistencyAnalyser?.Descriptor ?? ContractConsistencyAnalyser.EngineDescriptor;
+        (consistencyAnalyser ?? throw new ArgumentNullException(nameof(consistencyAnalyser))).Descriptor;
+    private readonly ISchemaRegistry _schemaRegistry =
+        schemaRegistry ?? throw new ArgumentNullException(nameof(schemaRegistry));
 
     public async Task<Result<GetWorkflowCatalogResult>> ExecuteAsync(
         GetWorkflowCatalogRequest request,
@@ -238,12 +242,7 @@ public sealed class GetWorkflowCatalogUseCase(
 
     private async Task<IReadOnlyList<SchemaWorkflowOverrideSummary>> LoadSchemaOverridesAsync(CancellationToken cancellationToken)
     {
-        if (schemaRegistry is null)
-        {
-            return [];
-        }
-
-        var listResult = await schemaRegistry.ListSchemasAsync(cancellationToken: cancellationToken);
+        var listResult = await _schemaRegistry.ListSchemasAsync(cancellationToken: cancellationToken);
         if (listResult.IsFailure || listResult.Value is not { Count: > 0 } schemas)
         {
             return [];

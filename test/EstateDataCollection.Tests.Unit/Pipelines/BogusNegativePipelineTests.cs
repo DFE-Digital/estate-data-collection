@@ -17,6 +17,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fuzzing;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -216,15 +217,27 @@ public sealed class BogusNegativePipelineTests
 
         var schemaValidator = new JsonSchemaNetValidator(options: validationOptions);
         var logicCoordinator = new QualityRuleCoordinator([], options: validationOptions);
-        var validationService = new PayloadValidationService(schemaValidator, logicCoordinator, validationOptions);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: schemaValidator,
+            logicValidator: logicCoordinator,
+            options: validationOptions.Value);
         var evaluationService = new SubmissionEvaluationService(infrastructure, registry, validationService, validationOptions);
 
         return new PipelineHarness(
             session.SubmissionId,
             infrastructure,
-            new UpdateSubmissionUseCase(infrastructure, evaluationService, NullIdentifierIndexRepository.Instance),
+            new UpdateSubmissionUseCase(
+                infrastructure,
+                evaluationService,
+                NullIdentifierIndexRepository.Instance,
+                validationOptions,
+                TestValidationFactory.DefaultContractGroupOptions),
             new GetSubmissionStatusUseCase(infrastructure, evaluationService),
-            new FinaliseSubmissionUseCase(infrastructure, evaluationService));
+            new FinaliseSubmissionUseCase(
+                infrastructure,
+                evaluationService,
+                validationOptions,
+                TestValidationFactory.DefaultContractGroupOptions));
     }
 
     private sealed record PipelineHarness(

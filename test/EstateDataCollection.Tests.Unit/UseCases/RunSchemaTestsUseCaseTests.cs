@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
 using EstateDataCollection.Application.Validators.Logic;
@@ -10,6 +11,7 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using NSubstitute;
 using Xunit;
@@ -24,7 +26,7 @@ public sealed class RunSchemaTestsUseCaseTests
 
     public RunSchemaTestsUseCaseTests()
     {
-        _sut = new RunSchemaTestsUseCase(_registry, _verifier);
+        _sut = new RunSchemaTestsUseCase(_registry, _verifier, TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -68,7 +70,8 @@ public sealed class RunSchemaTestsUseCaseTests
                 metadata.IdentifierConfig,
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [], EngineTraces: traces)));
 
         _registry.UpdateSchemaMetadataAsync(metadata, Arg.Any<CancellationToken>())
@@ -131,7 +134,8 @@ public sealed class RunSchemaTestsUseCaseTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult(
                 [],
                 [new ValidationMessage(typeof(RunSchemaTestsUseCaseTests), "SampleValidFixtures:0", "SampleValidFixtures:0 violated quality rules: capacity-positive")])));

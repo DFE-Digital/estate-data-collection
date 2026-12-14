@@ -1,11 +1,9 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
-using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Validators;
@@ -16,10 +14,7 @@ public sealed class ValidationMessageSerializationTests
     public async Task VerifyCandidateSchemaAsync_Should_Populate_Structured_Provenance_And_Metadata_For_Grouping()
     {
         // Arrange
-        var sut = new SchemaVerificationService(
-            new QualityRuleCoordinator(),
-            new OdcsContractParser(),
-            schemaValidator: new JsonSchemaNetValidator());
+        var sut = TestValidationFactory.CreateSchemaVerificationService();
 
         const string schemaJson = """
         {

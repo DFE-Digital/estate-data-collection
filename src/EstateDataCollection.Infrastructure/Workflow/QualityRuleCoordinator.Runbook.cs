@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Domain.Submission;

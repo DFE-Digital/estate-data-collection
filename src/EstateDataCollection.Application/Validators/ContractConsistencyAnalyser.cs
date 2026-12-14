@@ -1,18 +1,23 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Logic;
+using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.Validators;
 
 /// <summary>
 /// Cross-checks JSON Schema AST against Quality Rules (JsonLogic, CEL, Unique) for:
 /// path &amp; casing mismatches, enum/literal mismatches, runbook dependency graph errors,
-/// severity/threshold inversions, and required-vs-conditional-optional conflicts.
+/// severity/threshold inversions, required-vs-conditional-optional conflicts,
+/// and ambient references targeting disabled workflow steps (ADR 0029).
 /// </summary>
 public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAnalyser
 {
@@ -57,10 +62,24 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         string? rawSchemaJson,
         IReadOnlyList<BusinessRule>? rules)
     {
+        return Analyse(rawSchemaJson, rules, profile: null, validationPolicy: null, validationOptions: null,
+            groupProfile: null);
+    }
+
+    public ContractConsistencyReport Analyse(
+        string? rawSchemaJson,
+        IReadOnlyList<BusinessRule>? rules,
+        ContractAnalyserProfile? profile,
+        SchemaValidationPolicy? validationPolicy = null,
+        ValidationOptions? validationOptions = null,
+        ContractGroupProfile? groupProfile = null)
+    {
         if (rules is not { Count: > 0 })
         {
             return new ContractConsistencyReport([], [], []);
         }
+
+        var effectiveProfile = profile ?? groupProfile?.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault();
 
         var findings = new List<ValidationError>();
         var errors = new List<ValidationMessage>();
@@ -74,7 +93,12 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             string? ruleId,
             IReadOnlyDictionary<string, object?>? metadata = null)
         {
-            var dedupKey = $"{severity}|{ruleId}|{propertyPath}|{message}";
+            if (!TryApplyProfileSeverity(effectiveProfile, metadata, severity, out var effectiveSeverity))
+            {
+                return;
+            }
+
+            var dedupKey = $"{effectiveSeverity}|{ruleId}|{propertyPath}|{message}";
             if (!seenKeys.Add(dedupKey))
             {
                 return;
@@ -84,8 +108,8 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 PropertyPath: string.IsNullOrWhiteSpace(propertyPath) ? "/" : propertyPath,
                 Message: message,
                 RuleId: ruleId,
-                Severity: severity,
-                Action: severity.IsAtOrAbove(RuleSeverity.Error) ? "reject_schema" : "highlight_issue",
+                Severity: effectiveSeverity,
+                Action: effectiveSeverity.IsAtOrAbove(RuleSeverity.Error) ? "reject_schema" : "highlight_issue",
                 EngineId: EngineIdValue));
 
             var vm = ValidationMessage.For(
@@ -97,7 +121,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 engineType: typeof(ContractConsistencyAnalyser),
                 metadata: metadata);
 
-            if (severity.IsAtOrAbove(RuleSeverity.Error))
+            if (effectiveSeverity.IsAtOrAbove(RuleSeverity.Error))
             {
                 errors.Add(vm);
             }
@@ -221,10 +245,10 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             }
         }
 
-        // Check 3: Severity / numeric threshold inversions (Warning)
+        // Check 3: Severity / numeric threshold inversions
         AnalyzeNumericBoundInversions(numericBounds, rootAst, AddFinding);
 
-        // Check 4: Required vs conditional-optional conflicts (Warning)
+        // Check 4: Required vs conditional-optional conflicts
         if (rootAst is not null || unconditionalRequiredRules.Count > 0)
         {
             AnalyseRequiredVsOptionalConflicts(
@@ -234,7 +258,198 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
                 AddFinding);
         }
 
+        // Check 5: Ambient references targeting workflow steps that are disabled by effective policy (ADR 0029)
+        if (effectiveProfile.DisabledStepAmbientReferences != AnalyserCheckSeverity.Off &&
+            (validationPolicy is not null || validationOptions is not null || groupProfile is not null))
+        {
+            AnalyseDisabledStepAmbientReferences(
+                rules,
+                validationPolicy,
+                validationOptions,
+                groupProfile,
+                AddFinding);
+        }
+
         return new ContractConsistencyReport(findings, errors, warnings);
+    }
+
+    private static bool TryApplyProfileSeverity(
+        ContractAnalyserProfile profile,
+        IReadOnlyDictionary<string, object?>? metadata,
+        RuleSeverity defaultSeverity,
+        out RuleSeverity effectiveSeverity)
+    {
+        effectiveSeverity = defaultSeverity;
+
+        if (metadata is null ||
+            !metadata.TryGetValue("check", out var rawCheck) ||
+            rawCheck is not string checkKey ||
+            string.IsNullOrWhiteSpace(checkKey))
+        {
+            return true;
+        }
+
+        AnalyserCheckSeverity? configured = checkKey.Trim().ToLowerInvariant() switch
+        {
+            "path_casing" or "missing_path" => profile.RuleTargetPaths,
+            "missing_dependency" or "later_stage_dependency" or "dependency_cycle" => profile.RuleDependencies,
+            "enum_literal_mismatch" => profile.EnumLiterals,
+            "threshold_severity_inversion" or "schema_bound_conflict" => profile.ThresholdInversions,
+            "required_vs_conditional_optional" => profile.RequiredVsOptionalConflicts,
+            "field_casing" => profile.RuleFieldCasing,
+            "missing_field" => profile.RuleFieldExistence,
+            "disabled_step_ambient_reference" => profile.DisabledStepAmbientReferences,
+            _ => null
+        };
+
+        if (configured is null)
+        {
+            return true;
+        }
+
+        switch (configured.Value)
+        {
+            case AnalyserCheckSeverity.Off:
+                return false;
+            case AnalyserCheckSeverity.Warning:
+                effectiveSeverity = RuleSeverity.Warning;
+                return true;
+            case AnalyserCheckSeverity.Error:
+                effectiveSeverity = RuleSeverity.Error;
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private static void AnalyseDisabledStepAmbientReferences(
+        IReadOnlyList<BusinessRule> rules,
+        SchemaValidationPolicy? validationPolicy,
+        ValidationOptions? validationOptions,
+        ContractGroupProfile? groupProfile,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
+    {
+        foreach (var rule in rules)
+        {
+            var ruleId = string.IsNullOrWhiteSpace(rule.Id) ? "rule" : rule.Id.Trim();
+            var normalizedTargetPath = NormaliseRulePath(rule.Path);
+            var engine = rule.ResolveEngine();
+
+            var ambientRefs = new List<string>();
+            if (string.Equals(engine, "jsonlogic", StringComparison.OrdinalIgnoreCase) && rule.EffectiveAssertion is not null)
+            {
+                CollectJsonLogicAmbientVars(rule.EffectiveAssertion, ambientRefs);
+            }
+            else if (string.Equals(engine, "cel", StringComparison.OrdinalIgnoreCase))
+            {
+                var expr = ExtractCelExpression(rule.EffectiveAssertion);
+                if (!string.IsNullOrWhiteSpace(expr))
+                {
+                    var masked = MaskStringLiterals(expr, out _);
+                    foreach (Match match in CelIdentifierChainRegex().Matches(masked))
+                    {
+                        var token = match.Value;
+                        if (token.StartsWith("ambient.", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ambientRefs.Add(token);
+                        }
+                    }
+                }
+            }
+
+            if (ambientRefs.Count == 0)
+            {
+                continue;
+            }
+
+            var reportedStepsForRule = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ambientRef in ambientRefs)
+            {
+                var requiredStepId = ResolveRequiredStepForAmbientReference(ambientRef);
+                if (requiredStepId is null || !reportedStepsForRule.Add(requiredStepId))
+                {
+                    continue;
+                }
+
+                var isStepEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                    requiredStepId,
+                    defaultEnabled: false,
+                    validationPolicy,
+                    validationOptions,
+                    groupProfile);
+
+                if (!isStepEnabled)
+                {
+                    addFinding(
+                        RuleSeverity.Warning,
+                        ToJsonPointer(normalizedTargetPath),
+                        ConsistencyAnalyserMessages.DisabledStepAmbientReference(ruleId, ambientRef, requiredStepId),
+                        ruleId,
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = "disabled_step_ambient_reference",
+                            ["ambientReference"] = ambientRef,
+                            ["requiredStepId"] = requiredStepId
+                        });
+                }
+            }
+        }
+    }
+
+    private static void CollectJsonLogicAmbientVars(JsonNode? node, List<string> sink)
+    {
+        if (node is JsonObject obj)
+        {
+            if (obj.TryGetPropertyValue("var", out var varNode))
+            {
+                var varPath = ExtractJsonLogicVarPath(varNode);
+                if (!string.IsNullOrWhiteSpace(varPath) &&
+                    varPath.StartsWith("ambient.", StringComparison.OrdinalIgnoreCase))
+                {
+                    sink.Add(varPath);
+                }
+
+                return;
+            }
+
+            foreach (var (_, value) in obj)
+            {
+                CollectJsonLogicAmbientVars(value, sink);
+            }
+        }
+        else if (node is JsonArray arr)
+        {
+            foreach (var item in arr)
+            {
+                CollectJsonLogicAmbientVars(item, sink);
+            }
+        }
+    }
+
+    private static string? ResolveRequiredStepForAmbientReference(string ambientRef)
+    {
+        var trimmed = ambientRef.Trim();
+        if (trimmed.Equals("ambient.cde", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.cde.", StringComparison.OrdinalIgnoreCase))
+        {
+            return WorkflowStepIds.CdeViewEnrichment;
+        }
+
+        if (trimmed.Equals("ambient.reference", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.reference.", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("ambient.ref", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.ref.", StringComparison.OrdinalIgnoreCase))
+        {
+            return WorkflowStepIds.ReferenceDataEnrichment;
+        }
+
+        if (trimmed.Equals("ambient.cross_submission", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.cross_submission.", StringComparison.OrdinalIgnoreCase))
+        {
+            return WorkflowStepIds.CrossSubmissionEnrichment;
+        }
+
+        return null;
     }
 
     private static string NormaliseRulePath(string? rawPath)
@@ -257,12 +472,17 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         return trimmed;
     }
 
-    private static bool IsRootPath(string normalized) => string.IsNullOrWhiteSpace(normalized);
+    private static bool IsRootPath(string normalized)
+    {
+        return string.IsNullOrWhiteSpace(normalized);
+    }
 
-    private static string[] SplitSegments(string normalizedPath) =>
-        string.IsNullOrWhiteSpace(normalizedPath)
+    private static string[] SplitSegments(string normalizedPath)
+    {
+        return string.IsNullOrWhiteSpace(normalizedPath)
             ? []
             : normalizedPath.Split('.', StringSplitOptions.RemoveEmptyEntries);
+    }
 
     private static string StripBracketIndex(string seg)
     {
@@ -276,7 +496,10 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         return string.IsNullOrEmpty(norm) ? "/" : "/" + norm.Replace('.', '/');
     }
 
-    private static bool IsNumericIndex(string s) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+    private static bool IsNumericIndex(string s)
+    {
+        return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+    }
 
     private static bool IsSpecialReference(string pathOrSegment)
     {

@@ -184,4 +184,12 @@ public static class AdminUiMessages
         "Per-engine execution outcomes across schema syntax, quality rules, identifier extraction, and golden fixtures.";
     public const string VerifySummaryTabLabel = "Summary & fixtures";
     public const string VerifyEngineDiagnosticsTabLabel = "Engine diagnostics";
+
+    public const string ActivationConfirmationHeading = "Confirmation required before activating schema";
+    public const string ActivationConfirmationSubmitButton = "Confirm and apply schedule";
+    public const string ResolutionRetirePreviousLabel = "Retire previous active version(s) immediately";
+    public const string ResolutionDeprecatePreviousLabel = "Deprecate previous active version(s) (grace period)";
+    public const string ResolutionRunInParallelLabel = "Run in parallel alongside active version(s)";
+    public const string ResolutionScheduleInsteadLabel = "Schedule for a future date instead";
+    public const string ConfirmMissingEffectiveDateLabel = "Confirm immediate activation (use current UTC time as EffectiveFromUtc)";
 }

@@ -1,12 +1,15 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.VerifySchema;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -19,7 +22,10 @@ public class VerifySchemaUseCaseTests
 
     public VerifySchemaUseCaseTests()
     {
-        _sut = new VerifySchemaUseCase(_verifier);
+        _sut = new VerifySchemaUseCase(
+            _verifier,
+            new OdcsContractParser(),
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -45,7 +51,8 @@ public class VerifySchemaUseCaseTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [], EngineTraces: traces)));
 
         var request = new VerifySchemaRequest(
@@ -74,7 +81,8 @@ public class VerifySchemaUseCaseTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult(
                 ["Meta-schema violation: type must be string"],
                 ["SampleValidFixtures[0] rejected by schema"])));

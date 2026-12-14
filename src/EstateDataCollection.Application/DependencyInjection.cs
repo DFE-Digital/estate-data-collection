@@ -12,6 +12,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        services.AddOptions();
         services.TryAddScoped<ActorContext>();
         services.TryAddScoped<IActorContext>(sp => sp.GetRequiredService<ActorContext>());
         services.TryAddScoped<UserContext>();

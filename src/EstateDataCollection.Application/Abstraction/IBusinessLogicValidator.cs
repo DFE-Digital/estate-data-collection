@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
@@ -7,7 +8,10 @@ namespace EstateDataCollection.Application.Abstraction;
 
 public interface IBusinessLogicValidator : IInfrastructure
 {
-    IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngines() => [];
+    IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngines()
+    {
+        return [];
+    }
 
     Result<IReadOnlyList<ValidationMessage>> ValidateRulesSyntax(
         string rawRulesJson,
@@ -24,5 +28,7 @@ public interface IBusinessLogicValidator : IInfrastructure
         IReadOnlyDictionary<string, JsonNode?>? additionalAmbientContext,
         double? numericToleranceOverride = null,
         CancellationToken cancellationToken = default)
-        => ValidateAsync(payloadJson, rules, cancellationToken);
+    {
+        return ValidateAsync(payloadJson, rules, cancellationToken);
+    }
 }

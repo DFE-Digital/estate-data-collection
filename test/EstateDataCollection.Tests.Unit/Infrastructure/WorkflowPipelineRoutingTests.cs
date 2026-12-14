@@ -1,5 +1,5 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Workflow;
@@ -10,6 +10,7 @@ using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -38,10 +39,7 @@ public sealed class WorkflowPipelineRoutingTests
             ],
             [customDef]);
 
-        var service = new PayloadValidationService(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
-            workflowRunner: runner);
+        var service = TestValidationFactory.CreatePayloadValidationService(workflowRunner: runner);
 
         return (service, customStep);
     }
@@ -104,9 +102,104 @@ public sealed class WorkflowPipelineRoutingTests
         result.Error.Description.Should().Contain("DoesNotExist");
     }
 
+    [Fact]
+    public async Task Runner_Should_Manage_Step_Timing_On_Context_And_Emit_Standard_Engine_Trace()
+    {
+        // Arrange
+        var spyStep = new SpyWorkflowStep("spy-step");
+        var customDef = new WorkflowDefinition(
+            WorkflowOperationKind.SubmissionFinalise,
+            "TimingPipeline",
+            [new WorkflowStepBinding("spy-step")]);
+        var runner = new WorkflowRunner([spyStep], [customDef]);
+        var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            """{"urn":104521}""",
+            pipelineKey: "TimingPipeline");
+
+        // Act
+        var report = (await runner.RunAsync(context)).ShouldSucceed();
+
+        // Assert
+        context.StartedTimestamp.Should().BeGreaterThan(0);
+        spyStep.ObservedStartedTimestamp.Should().BeGreaterThan(0);
+        context.StepDurations.Should().ContainKey("spy-step");
+        context.StepDurations["spy-step"].Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
+
+        var trace = report.EngineTraces.Should().ContainSingle(t => t.Descriptor.EngineId == "spy").Subject;
+        trace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Succeeded);
+        trace.Summary.Should().Be("Spy ok");
+        trace.RuntimeAddress.Should().Be("TimingPipeline.spy-step");
+    }
+
+    [Fact]
+    public async Task Runner_When_Step_Returns_Failure_Should_Record_Duration_And_Failed_Engine_Trace()
+    {
+        // Arrange
+        var failingStep = new FailingWorkflowStep("failing-step", throwException: false);
+        var customDef = new WorkflowDefinition(
+            WorkflowOperationKind.SubmissionFinalise,
+            "FailurePipeline",
+            [new WorkflowStepBinding("failing-step")]);
+        var runner = new WorkflowRunner([failingStep], [customDef]);
+        var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            """{"urn":104521}""",
+            pipelineKey: "FailurePipeline");
+
+        // Act
+        var result = await runner.RunAsync(context);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        context.StepDurations.Should().ContainKey("failing-step");
+
+        var trace = context.EngineTraces.Should().ContainSingle(t => t.Descriptor.EngineId == "failing").Subject;
+        trace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Failed);
+        trace.ViolationCount.Should().Be(1);
+        trace.Summary.Should().Be("Simulated step failure");
+        trace.RuntimeAddress.Should().Be("FailurePipeline.failing-step");
+    }
+
+    [Fact]
+    public async Task Runner_When_Step_Throws_Exception_Should_Record_Duration_And_Failed_Engine_Trace_Before_Rethrowing()
+    {
+        // Arrange
+        var throwingStep = new FailingWorkflowStep("throwing-step", throwException: true);
+        var customDef = new WorkflowDefinition(
+            WorkflowOperationKind.SubmissionFinalise,
+            "ExceptionPipeline",
+            [new WorkflowStepBinding("throwing-step")]);
+        var runner = new WorkflowRunner([throwingStep], [customDef]);
+        var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            """{"urn":104521}""",
+            pipelineKey: "ExceptionPipeline");
+
+        // Act
+        var act = async () => await runner.RunAsync(context);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Simulated unhandled failure");
+        context.StepDurations.Should().ContainKey("throwing-step");
+
+        var trace = context.EngineTraces.Should().ContainSingle(t => t.Descriptor.EngineId == "failing").Subject;
+        trace.Outcome.Key.Should().Be(SubmissionProcessOutcome.Failed);
+        trace.ViolationCount.Should().Be(1);
+        trace.Summary.Should().Be("Simulated unhandled failure");
+        trace.RuntimeAddress.Should().Be("ExceptionPipeline.throwing-step");
+    }
+
     private sealed class SpyWorkflowStep(string stepId) : WorkflowStepBase
     {
         public int Invocations { get; private set; }
+        public long ObservedStartedTimestamp { get; private set; }
         public override string StepName => stepId;
         public override bool DefaultEnabled => true;
         public override SubmissionProcessDescriptor ProcessDescriptor => new("SpyStep", "spy");
@@ -118,10 +211,33 @@ public sealed class WorkflowPipelineRoutingTests
             CancellationToken cancellationToken = default)
         {
             Invocations++;
+            ObservedStartedTimestamp = stepContext.StartedTimestamp;
             return Task.FromResult(SubmissionExecutionScope.StepSync(
                 ProcessDescriptor,
                 () => Result<WorkflowStepOutcome>.Success(new WorkflowStepOutcome(true, Summary: "Spy ok")),
                 _ => new ProcessStepDetails(SubmissionProcessOutcome.Succeeded, Summary: "Spy ok")));
+        }
+    }
+
+    private sealed class FailingWorkflowStep(string stepId, bool throwException) : WorkflowStepBase
+    {
+        public override string StepName => stepId;
+        public override bool DefaultEnabled => true;
+        public override SubmissionProcessDescriptor ProcessDescriptor => new("FailingStep", "failing");
+        public override WorkflowEngineDescriptor EngineDescriptor => new("failing", "Failing", ValidationEngineKinds.ContextEnrichment, "Failing step");
+
+        public override Task<Result<WorkflowStepOutcome>> ExecuteAsync(
+            WorkflowContext context,
+            WorkflowStepExecutionContext stepContext,
+            CancellationToken cancellationToken = default)
+        {
+            if (throwException)
+            {
+                throw new InvalidOperationException("Simulated unhandled failure");
+            }
+
+            return Task.FromResult(Result<WorkflowStepOutcome>.Failure(
+                Error.Failure("Step.Failed", "Simulated step failure")));
         }
     }
 }

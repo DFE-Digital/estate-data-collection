@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Infrastructure.Workflow;
@@ -10,6 +9,7 @@ using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -29,7 +29,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(schemaJson)
             .WithRules(rules)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidSchoolSitePayload, resolvedSchema)).ShouldSucceed();
@@ -49,7 +49,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(schemaJson)
             .WithRules(rules)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.InvalidTimestampSchoolSitePayload, resolvedSchema)).ShouldSucceed();
@@ -69,7 +69,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(EdcSurveyElementsContractBuilder.DefaultSchemaJson)
             .WithRules(JsonSerializer.Deserialize<List<BusinessRule>>(EdcSurveyElementsContractBuilder.DefaultRulesJson, JsonOptions)!)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidSurveyElementsPayload, elementsResolved)).ShouldSucceed();
@@ -87,7 +87,7 @@ public class QualityRulesEngineTests
             .WithSchemaJson(EdcEvidenceAnswersContractBuilder.DefaultSchemaJson)
             .WithRules(JsonSerializer.Deserialize<List<BusinessRule>>(EdcEvidenceAnswersContractBuilder.DefaultRulesJson, JsonOptions)!)
             .Build();
-        var service = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var service = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var errors = (await service.ValidatePayloadAsync(CdePayloadFixtures.ValidEvidenceAndAnswersPayload, answersResolved)).ShouldSucceed();

@@ -11,6 +11,7 @@ using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -25,9 +26,17 @@ public sealed class FinaliseSubmissionIdentifierTests
 
     public FinaliseSubmissionIdentifierTests()
     {
-        var validationService = new PayloadValidationService(_validator, new QualityRuleCoordinator());
-        var evaluationService = new SubmissionEvaluationService(_repository, _registry, validationService);
-        _sut = new FinaliseSubmissionUseCase(_repository, evaluationService);
+        var validationService = TestValidationFactory.CreatePayloadValidationService(schemaValidator: _validator);
+        var evaluationService = new SubmissionEvaluationService(
+            _repository,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        _sut = new FinaliseSubmissionUseCase(
+            _repository,
+            evaluationService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]

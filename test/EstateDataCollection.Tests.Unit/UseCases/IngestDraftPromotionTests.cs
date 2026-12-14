@@ -3,12 +3,14 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.IngestDraftSchema;
+using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -22,7 +24,12 @@ public sealed class IngestDraftPromotionTests
 
     public IngestDraftPromotionTests()
     {
-        _sut = new IngestDraftSchemaUseCase(_registry, _verifier, new OdcsContractParser());
+        _sut = new IngestDraftSchemaUseCase(
+            _registry,
+            _verifier,
+            new OdcsContractParser(),
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]
@@ -54,7 +61,8 @@ public sealed class IngestDraftPromotionTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [])));
         _registry.SaveSchemaAsync(
                 Arg.Any<SchemaMetadata>(),
@@ -147,7 +155,8 @@ public sealed class IngestDraftPromotionTests
                 Arg.Any<SchemaIdentifierConfig?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(new SchemaVerificationResult([], [])));
         _registry.SaveSchemaAsync(
                 Arg.Any<SchemaMetadata>(),
@@ -173,7 +182,8 @@ public sealed class IngestDraftPromotionTests
             Arg.Any<SchemaIdentifierConfig?>(),
             Arg.Any<CancellationToken>(),
             Arg.Any<SchemaValidationPolicy?>(),
-            Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>());
+            Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+            Arg.Any<ContractGroupProfile?>());
         await _registry.Received(1).SaveSchemaAsync(
             Arg.Is<SchemaMetadata>(m => m.RawJsonSchema == overrideSchemaJson),
             overrideRulesJson,
@@ -227,7 +237,8 @@ public sealed class IngestDraftPromotionTests
                 metaIdentifier,
                 Arg.Any<CancellationToken>(),
                 Arg.Any<SchemaValidationPolicy?>(),
-                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>())
+                Arg.Any<IReadOnlyDictionary<string, JsonNode?>?>(),
+                Arg.Any<ContractGroupProfile?>())
             .Returns(Result<SchemaVerificationResult>.Success(
                 new SchemaVerificationResult([], [], ResolvedIdentifierConfig: resolvedIdentifier)));
         _registry.SaveSchemaAsync(Arg.Any<SchemaMetadata>(), Arg.Any<CancellationToken>())

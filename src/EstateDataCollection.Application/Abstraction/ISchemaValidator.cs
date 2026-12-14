@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Validators.Schema;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;

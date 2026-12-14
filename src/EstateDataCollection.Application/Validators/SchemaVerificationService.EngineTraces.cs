@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -341,8 +341,11 @@ public sealed partial class SchemaVerificationService
         string prefix,
         int validFixtureCount,
         int invalidFixtureCount,
-        int invalidTriggers) =>
-        SchemaValidationMessages.FixtureCheckSummary(prefix, validFixtureCount, invalidFixtureCount, invalidTriggers);
+        int invalidTriggers)
+    {
+        return SchemaValidationMessages.FixtureCheckSummary(prefix, validFixtureCount, invalidFixtureCount,
+            invalidTriggers);
+    }
 
     private sealed class EngineRunState(WorkflowEngineDescriptor descriptor)
     {

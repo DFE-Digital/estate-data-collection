@@ -7,7 +7,8 @@ namespace EstateDataCollection.Application.Validators.Workflow;
 /// Resolves effective workflow step activation across configuration layers:
 /// 1. Step code default (<see cref="IWorkflowStep.DefaultEnabled"/>)
 /// 2. Instance configuration default (<see cref="ValidationOptions.WorkflowStepDefaults"/>)
-/// 3. Per-schema/proforma override (<see cref="SchemaValidationPolicy.Steps"/>)
+/// 3. Contract group default (<see cref="ContractGroupProfile.StepDefaults"/>)
+/// 4. Per-schema/proforma override (<see cref="SchemaValidationPolicy.Steps"/>)
 /// </summary>
 public static class WorkflowStepActivationResolver
 {
@@ -15,7 +16,8 @@ public static class WorkflowStepActivationResolver
         string stepName,
         bool defaultEnabled,
         SchemaValidationPolicy? policy,
-        ValidationOptions? options)
+        ValidationOptions? options,
+        ContractGroupProfile? groupProfile = null)
     {
         var enabled = defaultEnabled;
 
@@ -24,6 +26,12 @@ public static class WorkflowStepActivationResolver
             if (TryGetInstanceDefault(options, stepName, out var instanceDefault))
             {
                 enabled = instanceDefault;
+            }
+
+            if (groupProfile is not null &&
+                groupProfile.TryGetStepDefault(stepName, out var groupDefault))
+            {
+                enabled = groupDefault;
             }
 
             if (policy is not null &&

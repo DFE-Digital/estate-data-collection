@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.Validators.Workflow;
@@ -12,9 +13,16 @@ public sealed record WorkflowStepExecutionContext(
     WorkflowStepBinding Binding,
     WorkflowStepPolicy? SchemaStepPolicy,
     bool EffectiveEnabled,
-    bool PreviousStepSucceeded)
+    bool PreviousStepSucceeded,
+    long StartedTimestamp = 0)
 {
     public string RuntimeAddress => Address.ToString();
+
+    public TimeSpan Elapsed => StartedTimestamp > 0
+        ? Stopwatch.GetElapsedTime(StartedTimestamp)
+        : TimeSpan.Zero;
+
+    public long ElapsedMilliseconds => (long)Elapsed.TotalMilliseconds;
 
     public bool IsOperationAllowed(
         WorkflowOperationKind operationKind,

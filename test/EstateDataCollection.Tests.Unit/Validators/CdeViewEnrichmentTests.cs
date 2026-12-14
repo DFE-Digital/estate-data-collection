@@ -4,6 +4,7 @@ using Azure.Storage.Blobs;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Cde;
 using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Data;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Application.Validators.Workflow.ContextItems;
@@ -261,12 +262,13 @@ public sealed class CdeViewEnrichmentTests
             .Build();
 
         var runner = new WorkflowRunner(
-        [
-            new JsonSchemaWorkflowStep(new JsonSchemaNetValidator()),
-            new IdentifierExtractionWorkflowStep(),
-            step,
-            new QualityRulesWorkflowStep(new QualityRuleCoordinator([new CelQualityEngine()]))
-        ]);
+            [
+                new JsonSchemaWorkflowStep(new JsonSchemaNetValidator()),
+                new IdentifierExtractionWorkflowStep(),
+                step,
+                new QualityRulesWorkflowStep(new QualityRuleCoordinator([new CelQualityEngine()]))
+            ],
+            definitions: []);
 
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,

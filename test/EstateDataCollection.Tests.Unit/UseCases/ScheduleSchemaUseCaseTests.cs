@@ -2,11 +2,13 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Schema.ScheduleSchema;
+using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -47,7 +49,11 @@ public class ScheduleSchemaUseCaseTests
         registry.UpdateSchemaMetadataAsync(Arg.Any<SchemaMetadata>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sut = new ScheduleSchemaUseCase(registry);
+        var sut = new ScheduleSchemaUseCase(
+            registry,
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var from = DateTimeOffset.UtcNow.AddMinutes(-5);
         var to = DateTimeOffset.UtcNow.AddDays(30);
         var idConfig = new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/school/urn", Required = null };
@@ -86,7 +92,11 @@ public class ScheduleSchemaUseCaseTests
         registry.GetExplicitSchemaAsync("school-workforce", 1, Arg.Any<CancellationToken>())
             .Returns(Result<ResolvedSchema>.Success(existingContract));
 
-        var sut = new ScheduleSchemaUseCase(registry);
+        var sut = new ScheduleSchemaUseCase(
+            registry,
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var invalidConfig = new SchemaIdentifierConfig { Type = "URN", JsonPointer = "/school/urn" };
         var request = new ScheduleSchemaRequest("school-workforce", 1, IdentifierConfig: invalidConfig);
 
@@ -113,7 +123,11 @@ public class ScheduleSchemaUseCaseTests
         registry.UpdateSchemaMetadataAsync(Arg.Any<SchemaMetadata>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sut = new ScheduleSchemaUseCase(registry);
+        var sut = new ScheduleSchemaUseCase(
+            registry,
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var idConfig = new SchemaIdentifierConfig
         {
             Type = "UKPRN",
@@ -145,7 +159,11 @@ public class ScheduleSchemaUseCaseTests
         registry.UpdateSchemaMetadataAsync(Arg.Any<SchemaMetadata>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
-        var sut = new ScheduleSchemaUseCase(registry);
+        var sut = new ScheduleSchemaUseCase(
+            registry,
+            new SchemaUpdatePolicyEvaluator(),
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
         var idConfig = new SchemaIdentifierConfig { Type = "None", JsonPointer = null, Required = false };
         var request = new ScheduleSchemaRequest("edc-survey-elements", 1, IdentifierConfig: idConfig);
 

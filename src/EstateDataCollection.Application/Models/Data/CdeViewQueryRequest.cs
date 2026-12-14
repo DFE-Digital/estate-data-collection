@@ -1,4 +1,6 @@
-namespace EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Abstraction.Cde;
+
+namespace EstateDataCollection.Application.Models.Data;
 
 /// <summary>
 /// Resolved runtime query request passed to <see cref="ICdeViewProvider.QueryViewAsync"/>.

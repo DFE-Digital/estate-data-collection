@@ -6,5 +6,7 @@ public enum DraftIngestionStatus
     StagedAwaitingSchema = 1,
     Invalid = 2,
     PromotedUnvalidated = 3,
-    Promoted = 4
+    Promoted = 4,
+    AutoActivated = 5,
+    RejectedByPolicy = 6
 }

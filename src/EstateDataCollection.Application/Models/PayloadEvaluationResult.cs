@@ -4,7 +4,7 @@ using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 
-namespace EstateDataCollection.Application.Abstraction;
+namespace EstateDataCollection.Application.Models;
 
 public sealed record PayloadEvaluationResult(
     ResolvedSchema Schema,

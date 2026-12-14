@@ -1,22 +1,28 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.CreateSubmission;
 
 public class CreateSubmissionUseCase(
     ISchemaRegistry registry,
     ISubmissionInfrastructure infrastructure,
+    IOptions<ContractGroupOptions> contractGroupOptions,
     CreateSubmissionUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<CreateSubmissionResult, CreateSubmissionRequest>
 {
     private readonly CreateSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new CreateSubmissionUseCaseInstrumentation(NullLogger<CreateSubmissionUseCase>.Instance);
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<CreateSubmissionResult>> ExecuteAsync(CreateSubmissionRequest request,
         CancellationToken cancellationToken = default)
@@ -70,9 +76,16 @@ public class CreateSubmissionUseCase(
         }
 
         var resolvedSchema = schemaResult.Value;
+        var groupProfile = _contractGroupOptions.ResolveProfile(resolvedSchema.Metadata.Group);
+        var pinningStrategy = groupProfile.UpdatePolicy?.InFlightPinning ?? InFlightPinningStrategy.ExactVersion;
+        var pinnedPattern = ComputePinPattern(resolvedSchema.Metadata.SemanticVersion, pinningStrategy);
+
         var submission = SubmissionSession.Create(
             resolvedSchema.Metadata.Name,
-            resolvedSchema.Metadata.Version);
+            resolvedSchema.Metadata.Version,
+            resolvedSchema.Metadata.Group,
+            resolvedSchema.Metadata.SemanticVersion,
+            pinnedPattern);
         SubmissionExecutionScope.Current?.SetSubmissionContext(submission);
 
         var outcome = await SubmissionExecutionScope.StepAsync(
@@ -101,5 +114,15 @@ public class CreateSubmissionUseCase(
             submission.SchemaName,
             submission.SchemaVersion,
             submission.CreatedAtUtc);
+    }
+
+    private static string? ComputePinPattern(string? semanticVersion, InFlightPinningStrategy strategy)
+    {
+        if (SemanticVersionValue.TryParse(semanticVersion, out var parsed))
+        {
+            return parsed.BuildPinPattern(strategy);
+        }
+
+        return strategy == InFlightPinningStrategy.FloatLatestActive ? "*" : null;
     }
 }

@@ -48,6 +48,10 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
         var effectiveToRaw = form["effectiveToUtc"].ToString().Trim();
         var requestedProp = form["identifierProperty"].ToString().Trim();
         var requestedLabel = form["identifierLabel"].ToString().Trim();
+        var conflictResolutionRaw = form["conflictResolution"].ToString().Trim();
+        var confirmMissingEffectiveDateRaw = form["confirmMissingEffectiveDate"].ToString().Trim();
+        var confirmMissingEffectiveDate = string.Equals(confirmMissingEffectiveDateRaw, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(confirmMissingEffectiveDateRaw, "on", StringComparison.OrdinalIgnoreCase);
 
         var validationErrors = new List<ValidationError>();
         if (!string.IsNullOrWhiteSpace(lifecycleActionRaw))
@@ -62,6 +66,22 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 validationErrors.Add(new ValidationError(
                     "lifecycleAction",
                     SchemaValidationMessages.UnsupportedLifecycleAction(lifecycleActionRaw)));
+            }
+        }
+
+        ActiveVersionConflictResolution? conflictResolution = null;
+        if (!string.IsNullOrWhiteSpace(conflictResolutionRaw))
+        {
+            if (Enum.TryParse<ActiveVersionConflictResolution>(conflictResolutionRaw, ignoreCase: true, out var parsedResolution)
+                && Enum.IsDefined(parsedResolution))
+            {
+                conflictResolution = parsedResolution;
+            }
+            else
+            {
+                validationErrors.Add(new ValidationError(
+                    "conflictResolution",
+                    $"Unsupported conflict resolution '{conflictResolutionRaw}'."));
             }
         }
 
@@ -120,7 +140,9 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 EffectiveFromUtc: effectiveFromUtc,
                 EffectiveToUtc: effectiveToUtc,
                 LifecycleAction: lifecycleAction,
-                IdentifierConfig: identifierConfig),
+                IdentifierConfig: identifierConfig,
+                ConflictResolution: conflictResolution,
+                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate),
             cancellationToken);
 
         if (result.IsFailure)
@@ -169,7 +191,9 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 IdentifierLabel: label,
                 IdentifierRequired: detailResult.IsSuccess ? detailResult.Value.IdentifierConfig?.Required : null,
                 AvailableIdentifierProperties: availableProperties,
-                PageError: error);
+                PageError: error,
+                SelectedConflictResolution: conflictResolution,
+                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate);
 
             return await RenderPageAsync<ScheduleSchemaPage, ScheduleSchemaViewModel>(
                 EndpointName,

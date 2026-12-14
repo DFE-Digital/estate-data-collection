@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.Validators.Workflow;
 using EstateDataCollection.Common.Markers;
@@ -8,7 +9,10 @@ namespace EstateDataCollection.Application.Abstraction;
 
 public interface IPayloadValidationService : IApplication
 {
-    IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngines() => [];
+    IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngines()
+    {
+        return [];
+    }
 
     Task<Result<IReadOnlyList<ValidationError>>> ValidatePayloadAsync(
         string rawPayloadJson,

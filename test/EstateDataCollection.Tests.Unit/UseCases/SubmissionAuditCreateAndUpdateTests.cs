@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases;
 using EstateDataCollection.Application.UseCases.Submissions;
@@ -13,6 +14,7 @@ using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using NSubstitute;
 using Xunit;
@@ -52,7 +54,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure));
+        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure, TestValidationFactory.DefaultContractGroupOptions));
         var request = new CreateSubmissionRequest(metadata.Name, null);
 
         // Act
@@ -93,7 +95,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure), actorContext);
+        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure, TestValidationFactory.DefaultContractGroupOptions), actorContext);
 
         // Act
         await sut.ExecuteAsync(new CreateSubmissionRequest(metadata.Name, null));
@@ -121,7 +123,7 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         _auditStore.AppendAsync(Arg.Any<SubmissionAuditEntry>(), Arg.Any<CancellationToken>())
             .Returns<Task<Result<string>>>(_ => throw new InvalidOperationException("Transient audit store outage"));
 
-        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure));
+        var sut = Audited(new CreateSubmissionUseCase(_registry, _infrastructure, TestValidationFactory.DefaultContractGroupOptions));
         var request = new CreateSubmissionRequest(metadata.Name, null);
 
         // Act
@@ -166,8 +168,17 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, _validationService);
-        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance));
+        var evaluationService = new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            _validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = Audited(new UpdateSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            NullIdentifierIndexRepository.Instance,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions));
         var request = new UpdateSubmissionRequest(session.SubmissionId, SurveyPayloadFixtures.MissingUrnJson);
 
         // Act
@@ -197,8 +208,17 @@ public sealed class SubmissionAuditCreateAndUpdateTests
         SubmissionAuditEntry? recorded = null;
         await _auditStore.AppendAsync(Arg.Do<SubmissionAuditEntry>(e => recorded = e), Arg.Any<CancellationToken>());
 
-        var evaluationService = new SubmissionEvaluationService(_infrastructure, _registry, _validationService);
-        var sut = Audited(new UpdateSubmissionUseCase(_infrastructure, evaluationService, NullIdentifierIndexRepository.Instance));
+        var evaluationService = new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            _validationService,
+            TestValidationFactory.DefaultValidationOptions);
+        var sut = Audited(new UpdateSubmissionUseCase(
+            _infrastructure,
+            evaluationService,
+            NullIdentifierIndexRepository.Instance,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions));
         var request = new UpdateSubmissionRequest(session.SubmissionId, "{}");
 
         // Act

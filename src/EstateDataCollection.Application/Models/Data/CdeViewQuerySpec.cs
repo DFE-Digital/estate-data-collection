@@ -1,6 +1,6 @@
 using EstateDataCollection.Domain.Cde;
 
-namespace EstateDataCollection.Application.Abstraction.Cde;
+namespace EstateDataCollection.Application.Models.Data;
 
 /// <summary>
 /// Declarative specification of a CDE view query configured under

@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Models;
+using EstateDataCollection.Application.Models.Data;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators.Workflow.ContextItems;
@@ -10,7 +10,6 @@ using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Cde;
-using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -25,7 +24,7 @@ namespace EstateDataCollection.Application.Validators.Workflow.Steps;
 /// </summary>
 public sealed class CdeViewEnrichmentWorkflowStep(
     ICdeViewProvider cdeViewProvider,
-    IOptions<CdeViewOptions>? cdeViewOptions = null,
+    IOptions<CdeViewOptions> cdeViewOptions,
     CdeViewEnrichmentInstrumentation? instrumentation = null
 ) : WorkflowStepBase
 {
@@ -34,7 +33,8 @@ public sealed class CdeViewEnrichmentWorkflowStep(
 
     private readonly ICdeViewProvider _cdeViewProvider =
         cdeViewProvider ?? throw new ArgumentNullException(nameof(cdeViewProvider));
-    private readonly CdeViewOptions _options = cdeViewOptions?.Value ?? new CdeViewOptions();
+    private readonly CdeViewOptions _options =
+        (cdeViewOptions ?? throw new ArgumentNullException(nameof(cdeViewOptions))).Value;
     private readonly CdeViewEnrichmentInstrumentation _instrumentation =
         instrumentation ?? new CdeViewEnrichmentInstrumentation(NullLogger<CdeViewEnrichmentWorkflowStep>.Instance);
 
@@ -77,12 +77,9 @@ public sealed class CdeViewEnrichmentWorkflowStep(
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var swStart = Stopwatch.GetTimestamp();
-
         var parsedSpecsResult = ParseQuerySpecs(stepContext.SchemaStepPolicy?.Settings);
         if (parsedSpecsResult.IsFailure)
         {
-            RecordFailureTrace(context, stepContext, swStart, parsedSpecsResult.Error.Description ?? parsedSpecsResult.Error.Code);
             return parsedSpecsResult.Error;
         }
 
@@ -226,11 +223,8 @@ public sealed class CdeViewEnrichmentWorkflowStep(
                 Summary: err.Description ?? err.Code,
                 ErrorCode: err.Code));
 
-        var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
-
         if (stepResult.IsFailure)
         {
-            RecordFailureTrace(context, stepContext, swStart, stepResult.Error.Description ?? stepResult.Error.Code);
             return stepResult.Error;
         }
 
@@ -240,18 +234,14 @@ public sealed class CdeViewEnrichmentWorkflowStep(
             string.Equals(i.EngineId, StepId, StringComparison.OrdinalIgnoreCase) &&
             i.Severity.IsAtOrAbove(context.Policy.FailOnMinimumSeverity));
 
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: summary.IssueCount > 0 && hasBlocking
+        return new WorkflowStepOutcome(
+            Succeeded: !hasBlocking,
+            Summary: summaryText,
+            TraceOutcome: summary.IssueCount > 0 && hasBlocking
                 ? SubmissionProcessOutcome.ValidationErrorsFound
                 : SubmissionProcessOutcome.Succeeded,
             ItemsEvaluated: summary.ViewCount,
-            ViolationCount: summary.IssueCount,
-            DurationMs: elapsedMs,
-            Summary: summaryText,
-            RuntimeAddress: stepContext.RuntimeAddress));
-
-        return new WorkflowStepOutcome(Succeeded: !hasBlocking, Summary: summaryText);
+            ViolationCount: summary.IssueCount);
     }
 
     private void HandleUnavailable(
@@ -636,23 +626,6 @@ public sealed class CdeViewEnrichmentWorkflowStep(
 
         value = null;
         return false;
-    }
-
-    private void RecordFailureTrace(
-        WorkflowContext context,
-        WorkflowStepExecutionContext stepContext,
-        long swStart,
-        string summary)
-    {
-        var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: SubmissionProcessOutcome.Failed,
-            ItemsEvaluated: 0,
-            ViolationCount: 1,
-            DurationMs: elapsedMs,
-            Summary: summary,
-            RuntimeAddress: stepContext.RuntimeAddress));
     }
 
     private sealed record CdeEnrichmentSummary(int ViewCount, int TotalRows, int SkippedCount, int IssueCount);

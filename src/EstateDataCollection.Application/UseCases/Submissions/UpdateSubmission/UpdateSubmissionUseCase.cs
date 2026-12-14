@@ -16,15 +16,19 @@ public class UpdateSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
     IIdentifierIndexRepository identifierIndexRepository,
-    UpdateSubmissionUseCaseInstrumentation? instrumentation = null,
-    IOptions<ValidationOptions>? validationOptions = null
+    IOptions<ValidationOptions> validationOptions,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    UpdateSubmissionUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
     private readonly UpdateSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new UpdateSubmissionUseCaseInstrumentation(NullLogger<UpdateSubmissionUseCase>.Instance);
     private readonly IIdentifierIndexRepository _identifierIndexRepository =
         identifierIndexRepository ?? throw new ArgumentNullException(nameof(identifierIndexRepository));
-    private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _validationOptions =
+        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
@@ -52,9 +56,8 @@ public class UpdateSubmissionUseCase(
             return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
         }
 
-        var schema = await evaluationService.ResolveSchemaAsync(
-            session.Value.SchemaName,
-            session.Value.SchemaVersion,
+        var schema = await evaluationService.ResolveSchemaForSessionAsync(
+            session.Value,
             cancellationToken);
 
         if (schema.IsFailure)
@@ -114,11 +117,13 @@ public class UpdateSubmissionUseCase(
             return save.Error;
         }
 
+        var groupProfile = _contractGroupOptions.ResolveProfile(schema.Value.Metadata.Group);
         var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
             CrossSubmissionEnrichmentWorkflowStep.Address,
             defaultEnabled: false,
             schema.Value.Metadata.EffectiveValidationPolicy,
-            _validationOptions);
+            _validationOptions,
+            groupProfile);
 
         if (isCrossSubmissionEnabled &&
             evaluation.Value.IdentifierEvaluation.Identifier is { } extractedId &&
@@ -127,7 +132,7 @@ public class UpdateSubmissionUseCase(
             var indexEntry = new IdentifierIndexEntry(
                 SubmissionId: request.SubmissionId,
                 SchemaName: session.Value.SchemaName,
-                SchemaVersion: session.Value.SchemaVersion,
+                SchemaVersion: schema.Value.Metadata.Version,
                 Status: SubmissionLifecycleState.Draft,
                 UpdatedAtUtc: DateTimeOffset.UtcNow,
                 PayloadPath: $"{request.SubmissionId}/draft.json");

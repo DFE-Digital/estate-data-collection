@@ -1,7 +1,7 @@
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Submission;
 
-namespace EstateDataCollection.Application.Abstraction;
+namespace EstateDataCollection.Application.Models;
 
 /// <summary>
 /// Typed execution summary produced per validation engine for a single payload evaluation.

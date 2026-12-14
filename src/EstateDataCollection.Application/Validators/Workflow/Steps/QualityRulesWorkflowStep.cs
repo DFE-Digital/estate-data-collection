@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
@@ -121,7 +122,7 @@ public sealed class QualityRulesWorkflowStep(
             logicResult.Value.Errors ?? [],
             context.Policy.FailOnMinimumSeverity);
 
-        return new WorkflowStepOutcome(Succeeded: !hasBlocking);
+        return new WorkflowStepOutcome(Succeeded: !hasBlocking, SuppressRunnerTrace: true);
     }
 
     public override void RecordSkipped(

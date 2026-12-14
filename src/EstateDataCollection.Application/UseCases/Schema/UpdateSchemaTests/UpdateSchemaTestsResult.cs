@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.UseCases.Schema.UpdateSchemaTests;

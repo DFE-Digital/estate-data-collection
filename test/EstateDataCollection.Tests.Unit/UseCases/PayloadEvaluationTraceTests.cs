@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Application.UseCases.Submissions;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
@@ -11,6 +12,7 @@ using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -24,8 +26,14 @@ public sealed class PayloadEvaluationTraceTests
 
     private SubmissionEvaluationService CreateSut(IPayloadValidationService? validationService = null)
     {
-        validationService ??= new PayloadValidationService(_schemaValidator, new QualityRuleCoordinator());
-        return new SubmissionEvaluationService(_infrastructure, _registry, validationService);
+        validationService ??= TestValidationFactory.CreatePayloadValidationService(
+            schemaValidator: _schemaValidator,
+            logicValidator: new QualityRuleCoordinator());
+        return new SubmissionEvaluationService(
+            _infrastructure,
+            _registry,
+            validationService,
+            TestValidationFactory.DefaultValidationOptions);
     }
 
     [Fact]

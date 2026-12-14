@@ -1,4 +1,4 @@
-namespace EstateDataCollection.Application.Abstraction;
+namespace EstateDataCollection.Application.Models;
 
 /// <summary>
 /// Declarative self-description emitted by an isolated validation engine so callers,

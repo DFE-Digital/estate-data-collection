@@ -1,0 +1,223 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace EstateDataCollection.Domain.Schema;
+
+/// <summary>
+/// Immutable Semantic Version 2.0 value object (Major.Minor.Patch with optional pre-release identifier).
+/// </summary>
+public readonly partial record struct SemanticVersionValue(
+    int Major,
+    int Minor,
+    int Patch,
+    string? PreRelease = null) : IComparable<SemanticVersionValue>
+{
+    [GeneratedRegex(
+        @"^[vV]?(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)(?:-(?<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex SemVerRegex();
+
+    public static bool TryParse(string? raw, out SemanticVersionValue result)
+    {
+        result = default;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var match = SemVerRegex().Match(raw.Trim());
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(match.Groups["major"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var major) ||
+            !int.TryParse(match.Groups["minor"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var minor) ||
+            !int.TryParse(match.Groups["patch"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var patch))
+        {
+            return false;
+        }
+
+        var preReleaseGroup = match.Groups["prerelease"];
+        var preRelease = preReleaseGroup.Success && !string.IsNullOrWhiteSpace(preReleaseGroup.Value)
+            ? preReleaseGroup.Value
+            : null;
+
+        result = new SemanticVersionValue(major, minor, patch, preRelease);
+        return true;
+    }
+
+    public static SemanticVersionValue Parse(string raw)
+    {
+        if (!TryParse(raw, out var value))
+        {
+            throw new FormatException($"'{raw}' is not a valid Semantic Version (expected Major.Minor.Patch).");
+        }
+
+        return value;
+    }
+
+    public int CompareTo(SemanticVersionValue other)
+    {
+        var cmp = Major.CompareTo(other.Major);
+        if (cmp != 0)
+        {
+            return cmp;
+        }
+
+        cmp = Minor.CompareTo(other.Minor);
+        if (cmp != 0)
+        {
+            return cmp;
+        }
+
+        cmp = Patch.CompareTo(other.Patch);
+        if (cmp != 0)
+        {
+            return cmp;
+        }
+
+        // Per SemVer 2.0 §11: a normal version has higher precedence than a pre-release version.
+        if (PreRelease is null && other.PreRelease is null)
+        {
+            return 0;
+        }
+
+        if (PreRelease is null)
+        {
+            return 1;
+        }
+
+        if (other.PreRelease is null)
+        {
+            return -1;
+        }
+
+        return ComparePreRelease(PreRelease, other.PreRelease);
+    }
+
+    /// <summary>
+    /// Classifies this version's SemVer bump relative to an existing baseline version.
+    /// </summary>
+    public SemVerBumpKind ClassifyBumpFrom(SemanticVersionValue? baseline)
+    {
+        if (baseline is null)
+        {
+            return SemVerBumpKind.Initial;
+        }
+
+        if (CompareTo(baseline.Value) <= 0)
+        {
+            return SemVerBumpKind.SameOrLower;
+        }
+
+        if (Major > baseline.Value.Major)
+        {
+            return SemVerBumpKind.Major;
+        }
+
+        if (Minor > baseline.Value.Minor)
+        {
+            return SemVerBumpKind.Minor;
+        }
+
+        return SemVerBumpKind.Patch;
+    }
+
+    /// <summary>
+    /// Returns a new version with the patch component incremented by 1 (clearing any pre-release suffix).
+    /// </summary>
+    public SemanticVersionValue IncrementPatch() => new(Major, Minor, Patch + 1);
+
+    /// <summary>
+    /// Builds the version-pinning pattern recorded on a submission session for the configured strategy.
+    /// </summary>
+    public string BuildPinPattern(InFlightPinningStrategy strategy) => strategy switch
+    {
+        InFlightPinningStrategy.FloatPatch => $"{Major}.{Minor}.*",
+        InFlightPinningStrategy.FloatMinor => $"{Major}.*",
+        InFlightPinningStrategy.FloatLatestActive => "*",
+        _ => ToString()
+    };
+
+    /// <summary>
+    /// Evaluates whether this semantic version satisfies a session pin pattern (exact, Major.Minor.*, Major.*, or *).
+    /// </summary>
+    public bool MatchesPinPattern(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern))
+        {
+            return false;
+        }
+
+        var trimmed = pattern.Trim();
+        if (trimmed == "*")
+        {
+            return true;
+        }
+
+        if (trimmed.EndsWith(".*", StringComparison.Ordinal))
+        {
+            var prefix = trimmed[..^2];
+            var parts = prefix.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 1 &&
+                int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pinnedMajor))
+            {
+                return Major == pinnedMajor;
+            }
+
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pinnedMaj) &&
+                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var pinnedMin))
+            {
+                return Major == pinnedMaj && Minor == pinnedMin;
+            }
+
+            return false;
+        }
+
+        return TryParse(trimmed, out var exact) && CompareTo(exact) == 0;
+    }
+
+    public override string ToString()
+    {
+        return PreRelease is null
+            ? $"{Major}.{Minor}.{Patch}"
+            : $"{Major}.{Minor}.{Patch}-{PreRelease}";
+    }
+
+    private static int ComparePreRelease(string left, string right)
+    {
+        var leftParts = left.Split('.');
+        var rightParts = right.Split('.');
+        var count = Math.Min(leftParts.Length, rightParts.Length);
+
+        for (var i = 0; i < count; i++)
+        {
+            var l = leftParts[i];
+            var r = rightParts[i];
+            if (string.Equals(l, r, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var lIsNum = int.TryParse(l, NumberStyles.None, CultureInfo.InvariantCulture, out var lNum);
+            var rIsNum = int.TryParse(r, NumberStyles.None, CultureInfo.InvariantCulture, out var rNum);
+
+            if (lIsNum && rIsNum)
+            {
+                return lNum.CompareTo(rNum);
+            }
+
+            if (lIsNum != rIsNum)
+            {
+                // Numeric identifiers always have lower precedence than non-numeric identifiers.
+                return lIsNum ? -1 : 1;
+            }
+
+            return string.CompareOrdinal(l, r);
+        }
+
+        return leftParts.Length.CompareTo(rightParts.Length);
+    }
+}

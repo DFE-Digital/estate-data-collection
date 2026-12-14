@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
@@ -29,6 +30,13 @@ public interface ISubmissionEvaluationService : IApplication
         string schemaName,
         int schemaVersion,
         CancellationToken cancellationToken = default);
+
+    Task<Result<ResolvedSchema>> ResolveSchemaForSessionAsync(
+        SubmissionSession session,
+        CancellationToken cancellationToken = default)
+    {
+        return ResolveSchemaAsync(session.SchemaName, session.SchemaVersion, cancellationToken);
+    }
 
     Task<Result<PayloadEvaluationResult>> EvaluateResolvedPayloadAsync(
         string rawPayloadJson,

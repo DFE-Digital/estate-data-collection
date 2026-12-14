@@ -10,14 +10,23 @@ public readonly record struct StepRunDecision(
     bool RecordTrace = true,
     bool CountsAsFailure = false)
 {
-    public static StepRunDecision Allow() => new(true);
+    public static StepRunDecision Allow()
+    {
+        return new StepRunDecision(true);
+    }
 
-    public static StepRunDecision Skip(string reason, bool recordTrace = true, bool countsAsFailure = false) =>
-        new(false, reason, recordTrace, countsAsFailure);
+    public static StepRunDecision Skip(string reason, bool recordTrace = true, bool countsAsFailure = false)
+    {
+        return new StepRunDecision(false, reason, recordTrace, countsAsFailure);
+    }
 
-    public static StepRunDecision Disabled(string reason) =>
-        new(false, reason, RecordTrace: false, CountsAsFailure: false);
+    public static StepRunDecision Disabled(string reason)
+    {
+        return new StepRunDecision(false, reason, RecordTrace: false, CountsAsFailure: false);
+    }
 
-    public static implicit operator StepRunDecision(bool allowed) =>
-        allowed ? Allow() : new StepRunDecision(false);
+    public static implicit operator StepRunDecision(bool allowed)
+    {
+        return allowed ? Allow() : new StepRunDecision(false);
+    }
 }

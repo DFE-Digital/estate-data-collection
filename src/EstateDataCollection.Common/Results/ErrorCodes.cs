@@ -48,6 +48,18 @@ public enum ErrorCodes
     [Display(Name = "Schema.SignOffInvalidState", Description = ErrorMessages.SchemaSignOffInvalidState)]
     SchemaSignOffInvalidState = 1012,
 
+    [Display(Name = "Schema.ActivationRequiresConfirmation", Description = ErrorMessages.SchemaActivationRequiresConfirmation)]
+    SchemaActivationRequiresConfirmation = 1013,
+
+    [Display(Name = "Schema.ActiveVersionConflict", Description = ErrorMessages.SchemaActiveVersionConflict)]
+    SchemaActiveVersionConflict = 1014,
+
+    [Display(Name = "Schema.EffectiveDateRequired", Description = ErrorMessages.SchemaEffectiveDateRequired)]
+    SchemaEffectiveDateRequired = 1015,
+
+    [Display(Name = "Schema.VersionRejectedByPolicy", Description = ErrorMessages.SchemaVersionRejectedByPolicy)]
+    SchemaVersionRejectedByPolicy = 1016,
+
     #endregion
     
     #region Payload Validation

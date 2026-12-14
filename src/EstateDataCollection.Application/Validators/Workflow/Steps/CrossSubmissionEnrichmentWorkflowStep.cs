@@ -1,7 +1,6 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators.Workflow.ContextItems;
 using EstateDataCollection.Common.Extensions;
@@ -60,8 +59,6 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var swStart = Stopwatch.GetTimestamp();
-
         // 1. Offline / Verify dry-run fixture injection
         if (TryExtractFixtureCrossSubmission(context.AmbientFixtures, out var fixtureCrossObj))
         {
@@ -87,7 +84,7 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 return outcome.Error;
             }
 
-            return ApplyDraftPolicyAndTrace(context, stepContext, outcome.Value, swStart);
+            return ApplyDraftPolicy(context, outcome.Value);
         }
 
         // 2. Live identifier-index lookup across sibling submissions
@@ -209,28 +206,16 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
 
         if (stepResult.IsFailure)
         {
-            var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: SubmissionProcessOutcome.Failed,
-                ItemsEvaluated: 0,
-                ViolationCount: 1,
-                DurationMs: elapsedMs,
-                Summary: stepResult.Error.Description ?? stepResult.Error.Code,
-                RuntimeAddress: stepContext.RuntimeAddress));
             return stepResult.Error;
         }
 
-        return ApplyDraftPolicyAndTrace(context, stepContext, stepResult.Value, swStart);
+        return ApplyDraftPolicy(context, stepResult.Value);
     }
 
-    private WorkflowStepOutcome ApplyDraftPolicyAndTrace(
+    private WorkflowStepOutcome ApplyDraftPolicy(
         WorkflowContext context,
-        WorkflowStepExecutionContext stepContext,
-        EnrichmentEvalSummary eval,
-        long swStart)
+        EnrichmentEvalSummary eval)
     {
-        var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
         var issueCount = 0;
         var succeeded = true;
 
@@ -281,18 +266,14 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
             }
         }
 
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: issueCount > 0 && !succeeded
+        return new WorkflowStepOutcome(
+            Succeeded: succeeded,
+            Summary: eval.Summary,
+            TraceOutcome: issueCount > 0 && !succeeded
                 ? SubmissionProcessOutcome.ValidationErrorsFound
                 : SubmissionProcessOutcome.Succeeded,
             ItemsEvaluated: eval.SiblingCount,
-            ViolationCount: issueCount,
-            DurationMs: elapsedMs,
-            Summary: eval.Summary,
-            RuntimeAddress: stepContext.RuntimeAddress));
-
-        return new WorkflowStepOutcome(Succeeded: succeeded, Summary: eval.Summary);
+            ViolationCount: issueCount);
     }
 
     private static bool TryExtractFixtureCrossSubmission(

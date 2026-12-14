@@ -270,6 +270,26 @@ public class BlobSubmissionInfrastructure(
             cancellationToken);
     }
 
+    public Task<Result<string>> PromoteToProcessedAsync(
+        Guid submissionId,
+        string? identifierType,
+        string? identifierValue,
+        string schemaName,
+        int schemaVersion,
+        bool updateIdentifierIndex,
+        CancellationToken cancellationToken = default)
+    {
+        return PromoteToProcessedAsync(
+            submissionId,
+            identifierType,
+            identifierValue,
+            schemaName,
+            schemaVersion,
+            updateIdentifierIndex,
+            resolvedSemanticVersion: null,
+            cancellationToken);
+    }
+
     public async Task<Result<string>> PromoteToProcessedAsync(
         Guid submissionId,
         string? identifierType,
@@ -277,6 +297,7 @@ public class BlobSubmissionInfrastructure(
         string schemaName,
         int schemaVersion,
         bool updateIdentifierIndex,
+        string? resolvedSemanticVersion,
         CancellationToken cancellationToken = default)
     {
         var payloadContainer = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
@@ -343,6 +364,11 @@ public class BlobSubmissionInfrastructure(
                 ["finalized_at_utc"] = DateTimeOffset.UtcNow.ToString("O")
             };
 
+            if (!string.IsNullOrWhiteSpace(resolvedSemanticVersion))
+            {
+                metadata["resolved_semantic_version"] = resolvedSemanticVersion.Trim();
+            }
+
             if (chunks.Count > 0)
             {
                 metadata["draft_chunk_count"] = chunks.Count.ToString(CultureInfo.InvariantCulture);
@@ -385,6 +411,7 @@ public class BlobSubmissionInfrastructure(
                 // Keep a pre-finalised snapshot so if any subsequent step fails, session.json is restored to Draft
                 originalSessionSnapshot = JsonSerializer.Deserialize<SubmissionSession>(JsonSerializer.Serialize(session));
 
+                session.RecordResolvedSchemaVersion(schemaVersion, resolvedSemanticVersion ?? session.ResolvedSemanticVersion);
                 session.Finalise(bundlePrefix);
                 if (!string.IsNullOrWhiteSpace(identifierValue))
                 {

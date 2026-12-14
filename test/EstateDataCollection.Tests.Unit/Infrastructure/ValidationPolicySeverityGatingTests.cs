@@ -11,9 +11,9 @@ using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -63,7 +63,7 @@ public sealed class ValidationPolicySeverityGatingTests
     {
         // Arrange
         var schema = BuildSchema("warn_lenient", RuleSeverity.Error);
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
 
         // Act
         var report = (await validationService.ValidatePayloadWithTraceAsync(WarningTriggeringPayload, schema)).ShouldSucceed();
@@ -79,7 +79,7 @@ public sealed class ValidationPolicySeverityGatingTests
     {
         // Arrange
         var strictSchema = BuildSchema("warn_strict", RuleSeverity.Warning);
-        var validationService = new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
+        var validationService = TestValidationFactory.CreatePayloadValidationService();
 
         var session = new SubmissionSessionBuilder().WithSchema("warn_strict", 1).Build();
         var infra = Substitute.For<ISubmissionInfrastructure>();
@@ -96,9 +96,18 @@ public sealed class ValidationPolicySeverityGatingTests
         registry.GetExplicitSchemaAsync("warn_strict", 1, Arg.Any<CancellationToken>())
             .Returns(Result<ResolvedSchema>.Success(strictSchema));
 
-        var evalService = new SubmissionEvaluationService(infra, registry, validationService);
-        var updateUseCase = new UpdateSubmissionUseCase(infra, evalService, NullIdentifierIndexRepository.Instance);
-        var finaliseUseCase = new FinaliseSubmissionUseCase(infra, evalService);
+        var evalService = new SubmissionEvaluationService(infra, registry, validationService, TestValidationFactory.DefaultValidationOptions);
+        var updateUseCase = new UpdateSubmissionUseCase(
+            infra,
+            evalService,
+            NullIdentifierIndexRepository.Instance,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
+        var finaliseUseCase = new FinaliseSubmissionUseCase(
+            infra,
+            evalService,
+            TestValidationFactory.DefaultValidationOptions,
+            TestValidationFactory.DefaultContractGroupOptions);
 
         // Act
         var updateResult = (await updateUseCase.ExecuteAsync(new UpdateSubmissionRequest(session.SubmissionId, WarningTriggeringPayload))).ShouldSucceed();

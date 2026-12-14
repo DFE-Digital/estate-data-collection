@@ -1,21 +1,26 @@
 using System.Text.Json;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Schema.RunSchemaTests;
 
 public sealed class RunSchemaTestsUseCase(
     ISchemaRegistry schemaRegistry,
     ISchemaVerificationService schemaVerifier,
+    IOptions<ContractGroupOptions> contractGroupOptions,
     RunSchemaTestsUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<RunSchemaTestsResult, RunSchemaTestsRequest>
 {
     private readonly RunSchemaTestsUseCaseInstrumentation _instrumentation =
         instrumentation ?? new RunSchemaTestsUseCaseInstrumentation(NullLogger<RunSchemaTestsUseCase>.Instance);
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<RunSchemaTestsResult>> ExecuteAsync(
         RunSchemaTestsRequest request,
@@ -96,6 +101,7 @@ public sealed class RunSchemaTestsUseCase(
                 rulesJson = JsonSerializer.Serialize(resolved.Rules);
             }
 
+            var groupProfile = _contractGroupOptions.ResolveProfile(meta.Group);
             var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
                 meta.RawJsonSchema,
                 rulesJson,
@@ -103,7 +109,8 @@ public sealed class RunSchemaTestsUseCase(
                 invalidFixtures,
                 meta.IdentifierConfig,
                 cancellationToken,
-                meta.ValidationPolicy);
+                meta.ValidationPolicy,
+                groupProfile: groupProfile);
 
             bool passed;
             IReadOnlyList<string> errors;

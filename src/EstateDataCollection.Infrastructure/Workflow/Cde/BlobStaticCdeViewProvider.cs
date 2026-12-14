@@ -1,5 +1,6 @@
 using Azure.Storage.Blobs;
 using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Models.Data;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;

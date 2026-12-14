@@ -1,7 +1,6 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common;
-using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -93,6 +92,8 @@ public sealed class GetSchemaDetailUseCase(
             ErrorReport: resolvedResult.Value.ErrorReport,
             SignedOffBy: metadata.SignedOffBy,
             SignedOffAtUtc: metadata.SignedOffAtUtc,
-            DeletedAtUtc: metadata.DeletedAtUtc);
+            DeletedAtUtc: metadata.DeletedAtUtc,
+            Group: metadata.Group,
+            SemanticVersion: metadata.SemanticVersion);
     }
 }

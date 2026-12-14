@@ -1,9 +1,8 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using EstateDataCollection.Application.Abstraction;
-using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Application.Validators.Workflow;
@@ -16,7 +15,7 @@ using EstateDataCollection.Infrastructure.Registry;
 using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
-using Microsoft.Extensions.Options;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -47,11 +46,8 @@ public sealed class WorkflowStepActivationAndFactoryTests
             new QualityRuleCoordinator(),
             identifierIndexRepository: indexRepo,
             referenceDataProvider: refProvider);
-        var factory = new WorkflowRunnerFactory(runner);
-        var service = new PayloadValidationService(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
-            workflowRunnerFactory: factory);
+        var factory = TestValidationFactory.CreateRunnerFactory(runner);
+        var service = TestValidationFactory.CreatePayloadValidationService(workflowRunnerFactory: factory);
 
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(SimpleSchemaJson)
@@ -137,23 +133,21 @@ public sealed class WorkflowStepActivationAndFactoryTests
             .Returns(Result<IReadOnlyDictionary<string, JsonNode?>>.Success(
                 new Dictionary<string, JsonNode?> { ["codes"] = JsonNode.Parse("""["A","B"]""") }));
 
-        var options = Options.Create(new ValidationOptions
+        var options = new ValidationOptions
         {
             WorkflowStepDefaults = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
             {
                 [ReferenceDataEnrichmentWorkflowStep.Address] = true
             }
-        });
+        };
 
         var runner = WorkflowRunner.CreateDefault(
             new JsonSchemaNetValidator(),
             new QualityRuleCoordinator(),
             referenceDataProvider: refProvider);
-        var service = new PayloadValidationService(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
+        var service = TestValidationFactory.CreatePayloadValidationService(
             options: options,
-            workflowRunnerFactory: new WorkflowRunnerFactory(runner));
+            workflowRunnerFactory: TestValidationFactory.CreateRunnerFactory(runner));
 
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(SimpleSchemaJson)
@@ -186,10 +180,8 @@ public sealed class WorkflowStepActivationAndFactoryTests
             new JsonSchemaNetValidator(),
             new QualityRuleCoordinator(),
             referenceDataProvider: refProvider);
-        var service = new PayloadValidationService(
-            new JsonSchemaNetValidator(),
-            new QualityRuleCoordinator(),
-            workflowRunnerFactory: new WorkflowRunnerFactory(runner));
+        var service = TestValidationFactory.CreatePayloadValidationService(
+            workflowRunnerFactory: TestValidationFactory.CreateRunnerFactory(runner));
 
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(SimpleSchemaJson)
@@ -248,7 +240,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
             ],
             [customDef]);
 
-        var factory = new WorkflowRunnerFactory(runner);
+        var factory = TestValidationFactory.CreateRunnerFactory(runner);
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(SimpleSchemaJson)
             .ConfigureMetadata(m => m.WithValidationPolicy(new SchemaValidationPolicy { WorkflowPipelineKey = "VetoPipeline" }))
@@ -279,7 +271,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
         var runner = WorkflowRunner.CreateDefault(
             new JsonSchemaNetValidator(),
             new QualityRuleCoordinator());
-        var factory = new WorkflowRunnerFactory(runner);
+        var factory = TestValidationFactory.CreateRunnerFactory(runner);
 
         IReadOnlyList<BusinessRule> rules =
         [
@@ -320,7 +312,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
     {
         // Arrange
         var runner = WorkflowRunner.CreateDefault(new JsonSchemaNetValidator(), new QualityRuleCoordinator());
-        var factory = new WorkflowRunnerFactory(runner);
+        var factory = TestValidationFactory.CreateRunnerFactory(runner);
         var submissionId = Guid.NewGuid();
         var customItem = new SampleCustomContextItem("qa-batch-42");
 

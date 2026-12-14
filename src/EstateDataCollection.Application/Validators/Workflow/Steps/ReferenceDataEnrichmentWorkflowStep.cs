@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -34,7 +34,6 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
         CancellationToken cancellationToken = default)
     {
         TryExtractFixtureReferenceData(context.AmbientFixtures, out var fixtureDatasets);
-        var swStart = Stopwatch.GetTimestamp();
 
         var stepResult = await SubmissionExecutionScope.StepAsync(
             ProcessDescriptor,
@@ -80,34 +79,22 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
                 Summary: err.Description ?? err.Code,
                 ErrorCode: err.Code));
 
-        var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
-
         if (stepResult.IsFailure)
         {
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: SubmissionProcessOutcome.Failed,
-                ItemsEvaluated: 0,
-                ViolationCount: 1,
-                DurationMs: elapsedMs,
-                Summary: stepResult.Error.Description ?? stepResult.Error.Code,
-                RuntimeAddress: stepContext.RuntimeAddress));
             return stepResult.Error;
         }
 
         var count = stepResult.Value;
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: SubmissionProcessOutcome.Succeeded,
+        var traceSummary = count == 0
+            ? WorkflowMessages.NoReferenceDatasetsRegistered
+            : WorkflowMessages.LoadedReferenceDatasetsIntoAmbient(count);
+
+        return new WorkflowStepOutcome(
+            Succeeded: true,
+            Summary: WorkflowMessages.LoadedReferenceDatasetsShort(count),
             ItemsEvaluated: count,
             ViolationCount: 0,
-            DurationMs: elapsedMs,
-            Summary: count == 0
-                ? WorkflowMessages.NoReferenceDatasetsRegistered
-                : WorkflowMessages.LoadedReferenceDatasetsIntoAmbient(count),
-            RuntimeAddress: stepContext.RuntimeAddress));
-
-        return new WorkflowStepOutcome(Succeeded: true, Summary: WorkflowMessages.LoadedReferenceDatasetsShort(count));
+            TraceSummary: traceSummary);
     }
 
     private static bool TryExtractFixtureReferenceData(

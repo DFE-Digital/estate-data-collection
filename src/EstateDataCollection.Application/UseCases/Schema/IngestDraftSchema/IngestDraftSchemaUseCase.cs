@@ -3,23 +3,32 @@ using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Contracts;
+using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Schema.IngestDraftSchema;
 
 public sealed partial class IngestDraftSchemaUseCase(
     ISchemaRegistry schemaRegistry,
     ISchemaVerificationService schemaVerifier,
-    IOdcsContractParser? odcsParser = null,
+    IOdcsContractParser odcsParser,
+    ISchemaUpdatePolicyEvaluator updatePolicyEvaluator,
+    IOptions<ContractGroupOptions> contractGroupOptions,
     IngestDraftSchemaUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<IngestDraftSchemaResult, IngestDraftSchemaRequest>
 {
     private readonly IngestDraftSchemaUseCaseInstrumentation _instrumentation =
         instrumentation ?? new IngestDraftSchemaUseCaseInstrumentation(NullLogger<IngestDraftSchemaUseCase>.Instance);
+    private readonly ISchemaUpdatePolicyEvaluator _policyEvaluator =
+        updatePolicyEvaluator ?? throw new ArgumentNullException(nameof(updatePolicyEvaluator));
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<IngestDraftSchemaResult>> ExecuteAsync(
         IngestDraftSchemaRequest request,
@@ -39,6 +48,9 @@ public sealed partial class IngestDraftSchemaUseCase(
         }
 
         var artifact = artifactResult.Value;
+        var contractGroup = ContractGroupNames.Normalise(artifact.Group);
+        var groupProfile = _contractGroupOptions.ResolveProfile(contractGroup);
+
         if (artifact.IsIgnoredCompanionBlob)
         {
             _instrumentation.SkippingCompanionBlob(request.BlobPath);
@@ -47,14 +59,16 @@ public sealed partial class IngestDraftSchemaUseCase(
                 SchemaName: artifact.SchemaName ?? string.Empty,
                 Version: artifact.Version ?? 0,
                 Promoted: false,
-                Status: DraftIngestionStatus.IgnoredCompanionBlob);
+                Status: DraftIngestionStatus.IgnoredCompanionBlob,
+                Group: contractGroup);
         }
 
         string? prelimSchemaId = null;
         int? prelimVersion = null;
+        string? prelimRawVersionText = null;
         if (!string.IsNullOrWhiteSpace(artifact.RawSchemaJson))
         {
-            ExtractJsonSchemaMetadata(artifact.RawSchemaJson, out prelimSchemaId, out prelimVersion);
+            ExtractJsonSchemaMetadata(artifact.RawSchemaJson, out prelimSchemaId, out prelimVersion, out prelimRawVersionText);
         }
 
         var fallbackSchemaName = ResolveSchemaName(artifact.SchemaName, prelimSchemaId, request.BlobPath);
@@ -67,7 +81,7 @@ public sealed partial class IngestDraftSchemaUseCase(
             {
                 return await PersistInvalidDraftWithConflictCheckAsync(
                     request.BlobPath, artifact, fallbackSchemaName, fallbackVersion,
-                    idDefValidation.Error, "identifierConfig", cancellationToken);
+                    idDefValidation.Error, "identifierConfig", contractGroup, prelimRawVersionText, cancellationToken);
             }
         }
 
@@ -81,26 +95,66 @@ public sealed partial class IngestDraftSchemaUseCase(
         {
             return await PersistInvalidDraftWithConflictCheckAsync(
                 request.BlobPath, artifact, fallbackSchemaName, fallbackVersion,
-                resolvedInputs.Error, "odcs", cancellationToken);
+                resolvedInputs.Error, "odcs", contractGroup, prelimRawVersionText, cancellationToken);
         }
 
         var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, metadataContractId, rawVersionText, parsedValidationPolicy) = resolvedInputs.Value;
         var metadataVersion = TryParseMajorVersion(rawVersionText);
+        string? embeddedVersionText = rawVersionText;
 
         // JSON schema metadata takes precedence over ODCS YAML metadata when both are present
         if (!string.IsNullOrWhiteSpace(effectiveSchemaJson) && !string.IsNullOrWhiteSpace(artifact.RawSchemaJson))
         {
-            ExtractJsonSchemaMetadata(effectiveSchemaJson, out var jsonSchemaId, out var jsonVersion);
+            ExtractJsonSchemaMetadata(effectiveSchemaJson, out var jsonSchemaId, out var jsonVersion, out var jsonRawVersion);
             metadataContractId = !string.IsNullOrWhiteSpace(jsonSchemaId) ? jsonSchemaId : metadataContractId;
             metadataVersion = jsonVersion ?? metadataVersion;
+            if (!string.IsNullOrWhiteSpace(jsonRawVersion))
+            {
+                embeddedVersionText = jsonRawVersion;
+            }
         }
         else if (rawOdcsYaml is null && !string.IsNullOrWhiteSpace(effectiveSchemaJson))
         {
-            ExtractJsonSchemaMetadata(effectiveSchemaJson, out metadataContractId, out metadataVersion);
+            ExtractJsonSchemaMetadata(effectiveSchemaJson, out metadataContractId, out metadataVersion, out embeddedVersionText);
         }
 
+        var incomingSemanticVersion = ResolveSemanticVersionCandidate(embeddedVersionText, artifact.PathSemanticVersion);
         var schemaName = ResolveSchemaName(artifact.SchemaName, metadataContractId, request.BlobPath);
-        var version = artifact.Version ?? metadataVersion ?? 1;
+
+        var existingVersions = await LoadExistingVersionsSafeAsync(schemaName, cancellationToken);
+        var requestedInternalVersion = artifact.Version ?? (incomingSemanticVersion is null ? metadataVersion : null);
+
+        var ingestionDecision = _policyEvaluator.EvaluateIngestion(
+            groupProfile,
+            schemaName,
+            incomingSemanticVersion,
+            existingVersions,
+            requestedInternalVersion);
+
+        if (ingestionDecision.Action == SchemaIngestionAction.Reject)
+        {
+            var rejectReason = ingestionDecision.RejectionReason
+                ?? $"Schema '{schemaName}' ({incomingSemanticVersion}) was rejected by group '{contractGroup}' policy.";
+            await schemaRegistry.RecordDraftIngestionFailureAsync(
+                request.BlobPath,
+                schemaName,
+                ingestionDecision.AssignedInternalVersion,
+                [rejectReason],
+                cancellationToken);
+
+            return Error.Conflict(
+                ErrorCodes.SchemaVersionRejectedByPolicy,
+                new
+                {
+                    SchemaName = schemaName,
+                    SemanticVersion = incomingSemanticVersion ?? string.Empty,
+                    Group = contractGroup,
+                    BumpKind = ingestionDecision.BumpKind.ToString()
+                });
+        }
+
+        var version = ingestionDecision.AssignedInternalVersion;
+        var effectiveSemanticVersion = ingestionDecision.EffectiveSemanticVersion;
 
         // If a standalone .rules.json file arrived and no companion .schema.json was in draft-schemas,
         // check whether the active schemas container already has {schemaName}/v{version}.schema.json.
@@ -122,7 +176,7 @@ public sealed partial class IngestDraftSchemaUseCase(
             else
             {
                 var rulesOnlyResult = await HandleStandaloneRulesDraftAsync(
-                    request.BlobPath, schemaName, version, effectiveRulesJson, artifact, cancellationToken);
+                    request.BlobPath, schemaName, version, effectiveRulesJson, artifact, groupProfile, cancellationToken);
                 return rulesOnlyResult;
             }
         }
@@ -147,7 +201,9 @@ public sealed partial class IngestDraftSchemaUseCase(
             artifact.SampleInvalidFixtures,
             artifact.IdentifierConfig,
             cancellationToken,
-            parsedValidationPolicy);
+            parsedValidationPolicy,
+            ambientFixtures: null,
+            groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -178,7 +234,9 @@ public sealed partial class IngestDraftSchemaUseCase(
                 effectiveIdentifierConfig,
                 parsedValidationPolicy,
                 report,
-                cancellationToken);
+                cancellationToken,
+                contractGroup,
+                effectiveSemanticVersion);
 
             if (persistFailed.IsFailure)
             {
@@ -197,7 +255,9 @@ public sealed partial class IngestDraftSchemaUseCase(
                 Sha256Hash: invalidMeta.Sha256Hash,
                 HasErrorReport: true,
                 ErrorSummary: invalidMeta.ErrorSummary,
-                Issues: errorReport.Issues);
+                Issues: errorReport.Issues,
+                Group: contractGroup,
+                SemanticVersion: effectiveSemanticVersion);
         }
 
         SchemaMetadata metadata;
@@ -211,13 +271,26 @@ public sealed partial class IngestDraftSchemaUseCase(
                 effectiveIdentifierConfig,
                 parsedValidationPolicy,
                 report,
-                out warningReport);
+                out warningReport,
+                contractGroup,
+                effectiveSemanticVersion);
         }
         catch (Exception ex)
         {
             await schemaRegistry.RecordDraftIngestionFailureAsync(
                 request.BlobPath, schemaName, version, [ex.Message], cancellationToken);
             return Error.Validation(ErrorCodes.SchemaInvalidSchedule, ex.Message);
+        }
+
+        var autoActivated = false;
+        if (metadata.State == SchemaLifecycleState.Validated &&
+            ingestionDecision.Action == SchemaIngestionAction.AutoActivate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            metadata.ScheduleActivation(now);
+            autoActivated = true;
+
+            await ApplyAutoActivationConflictTransitionsAsync(groupProfile, metadata, existingVersions, now, cancellationToken);
         }
 
         var saveResult = await SchemaCandidatePersistence.SaveWithArtifactsAsync(
@@ -246,19 +319,25 @@ public sealed partial class IngestDraftSchemaUseCase(
         _ = await schemaRegistry.CompleteDraftIngestionAsync(artifact, cancellationToken);
         _instrumentation.DraftSchemaPromoted(request.BlobPath, schemaName, version, metadata.Sha256Hash);
 
+        var finalStatus = autoActivated
+            ? DraftIngestionStatus.AutoActivated
+            : metadata.State == SchemaLifecycleState.Unvalidated
+                ? DraftIngestionStatus.PromotedUnvalidated
+                : DraftIngestionStatus.Promoted;
+
         return new IngestDraftSchemaResult(
             BlobPath: request.BlobPath,
             SchemaName: schemaName,
             Version: version,
             Promoted: true,
-            Status: metadata.State == SchemaLifecycleState.Unvalidated
-                ? DraftIngestionStatus.PromotedUnvalidated
-                : DraftIngestionStatus.Promoted,
+            Status: finalStatus,
             State: metadata.State.ToNode(),
             Sha256Hash: metadata.Sha256Hash,
             HasErrorReport: metadata.HasErrorReport,
             ErrorSummary: metadata.ErrorSummary,
-            Issues: warningReport?.Issues ?? report.Issues);
+            Issues: warningReport?.Issues ?? report.Issues,
+            Group: contractGroup,
+            SemanticVersion: effectiveSemanticVersion);
     }
 
     private async Task<Result<IngestDraftSchemaResult>> HandleStandaloneRulesDraftAsync(
@@ -267,6 +346,7 @@ public sealed partial class IngestDraftSchemaUseCase(
         int version,
         string effectiveRulesJson,
         DraftSchemaArtifact artifact,
+        ContractGroupProfile groupProfile,
         CancellationToken cancellationToken)
     {
         var rulesOnlyVerification = await schemaVerifier.VerifyCandidateSchemaAsync(
@@ -275,7 +355,8 @@ public sealed partial class IngestDraftSchemaUseCase(
             artifact.SampleValidFixtures,
             artifact.SampleInvalidFixtures,
             identifierConfig: null,
-            cancellationToken);
+            cancellationToken,
+            groupProfile: groupProfile);
 
         if (rulesOnlyVerification.IsFailure)
         {
@@ -308,7 +389,69 @@ public sealed partial class IngestDraftSchemaUseCase(
             SchemaName: schemaName,
             Version: version,
             Promoted: false,
-            Status: DraftIngestionStatus.StagedAwaitingSchema);
+            Status: DraftIngestionStatus.StagedAwaitingSchema,
+            Group: ContractGroupNames.Normalise(artifact.Group));
+    }
+
+    private async Task<IReadOnlyList<SchemaMetadata>> LoadExistingVersionsSafeAsync(
+        string schemaName,
+        CancellationToken cancellationToken)
+    {
+        var listResult = await schemaRegistry.ListSchemasAsync(schemaName, cancellationToken);
+        return listResult is { IsSuccess: true, Value: not null }
+            ? listResult.Value
+            : [];
+    }
+
+    private async Task ApplyAutoActivationConflictTransitionsAsync(
+        ContractGroupProfile groupProfile,
+        SchemaMetadata newMetadata,
+        IReadOnlyList<SchemaMetadata> existingVersions,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var conflictPolicy = groupProfile.UpdatePolicy?.ExistingActiveVersion ?? ActiveVersionConflictPolicy.WarnAndPrompt;
+        if (conflictPolicy is not (ActiveVersionConflictPolicy.AutoRetirePrevious or ActiveVersionConflictPolicy.AutoDeprecatePrevious))
+        {
+            return;
+        }
+
+        var normalisedGroup = ContractGroupNames.Normalise(groupProfile.Name);
+        foreach (var existing in existingVersions)
+        {
+            if (existing.Version == newMetadata.Version ||
+                !string.Equals(ContractGroupNames.Normalise(existing.Group), normalisedGroup, StringComparison.OrdinalIgnoreCase) ||
+                existing.GetEffectiveStateAt(now) != SchemaLifecycleState.Active)
+            {
+                continue;
+            }
+
+            if (conflictPolicy == ActiveVersionConflictPolicy.AutoRetirePrevious)
+            {
+                existing.Retire();
+            }
+            else
+            {
+                existing.Deprecate();
+            }
+
+            _ = await schemaRegistry.UpdateSchemaMetadataAsync(existing, cancellationToken);
+        }
+    }
+
+    private static string? ResolveSemanticVersionCandidate(string? embeddedVersionText, string? pathSemanticVersion)
+    {
+        if (SemanticVersionValue.TryParse(embeddedVersionText, out var embeddedSemVer))
+        {
+            return embeddedSemVer.ToString();
+        }
+
+        if (SemanticVersionValue.TryParse(pathSemanticVersion, out var pathSemVer))
+        {
+            return pathSemVer.ToString();
+        }
+
+        return null;
     }
 
     private async Task<Error?> CheckConsumedConflictAsync(
@@ -334,6 +477,8 @@ public sealed partial class IngestDraftSchemaUseCase(
         int version,
         Error error,
         string defaultPath,
+        string contractGroup,
+        string? rawSemanticVersion,
         CancellationToken cancellationToken)
     {
         var conflict = await CheckConsumedConflictAsync(schemaName, version, cancellationToken);
@@ -342,6 +487,7 @@ public sealed partial class IngestDraftSchemaUseCase(
             return conflict;
         }
 
+        var semanticVersion = ResolveSemanticVersionCandidate(rawSemanticVersion, artifact.PathSemanticVersion);
         var normalised = SchemaCandidatePersistence.NormaliseError(error, defaultPath);
         _instrumentation.DraftVerificationFailed(blobPath, schemaName, version, normalised.Messages.Count, normalised.Summary);
 
@@ -358,7 +504,9 @@ public sealed partial class IngestDraftSchemaUseCase(
             validationPolicy: null,
             error,
             defaultPath,
-            cancellationToken);
+            cancellationToken,
+            contractGroup,
+            semanticVersion);
 
         if (persist.IsFailure)
         {
@@ -377,7 +525,9 @@ public sealed partial class IngestDraftSchemaUseCase(
             Sha256Hash: metadata.Sha256Hash,
             HasErrorReport: true,
             ErrorSummary: metadata.ErrorSummary,
-            Issues: report.Issues);
+            Issues: report.Issues,
+            Group: contractGroup,
+            SemanticVersion: semanticVersion);
     }
 
     private static string ResolveSchemaName(string? pathSchemaName, string? metadataContractId, string blobPath)
@@ -405,10 +555,15 @@ public sealed partial class IngestDraftSchemaUseCase(
         return string.IsNullOrWhiteSpace(fileName) ? "unknown-schema" : fileName;
     }
 
-    private static void ExtractJsonSchemaMetadata(string rawSchemaJson, out string? schemaId, out int? version)
+    private static void ExtractJsonSchemaMetadata(
+        string rawSchemaJson,
+        out string? schemaId,
+        out int? version,
+        out string? rawVersionText)
     {
         schemaId = null;
         version = null;
+        rawVersionText = null;
 
         try
         {
@@ -430,14 +585,22 @@ public sealed partial class IngestDraftSchemaUseCase(
                 schemaId = Slugify(title);
             }
 
-            if (obj.TryGetPropertyValue("version", out var verNode) && verNode is JsonValue verVal)
+            JsonNode? verNode = null;
+            if (!obj.TryGetPropertyValue("version", out verNode))
+            {
+                obj.TryGetPropertyValue("x-version", out verNode);
+            }
+
+            if (verNode is JsonValue verVal)
             {
                 if (verVal.TryGetValue<int>(out var intVer) && intVer > 0)
                 {
                     version = intVer;
+                    rawVersionText = intVer.ToString();
                 }
-                else if (verVal.TryGetValue<string>(out var strVer))
+                else if (verVal.TryGetValue<string>(out var strVer) && !string.IsNullOrWhiteSpace(strVer))
                 {
+                    rawVersionText = strVer.Trim();
                     version = TryParseMajorVersion(strVer);
                 }
             }

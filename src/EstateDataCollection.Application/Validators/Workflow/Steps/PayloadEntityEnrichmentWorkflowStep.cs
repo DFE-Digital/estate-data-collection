@@ -1,6 +1,5 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
 using EstateDataCollection.Application.Validators.Workflow.ContextItems;
 using EstateDataCollection.Common.Messages;
@@ -34,8 +33,6 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var swStart = Stopwatch.GetTimestamp();
-
         var stepResult = await SubmissionExecutionScope.StepAsync(
             ProcessDescriptor,
             () =>
@@ -56,18 +53,8 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
                     extracted.ValidBlockIds.Count,
                     extracted.ValidEvidenceIds.Count)));
 
-        var elapsedMs = (long)Stopwatch.GetElapsedTime(swStart).TotalMilliseconds;
-
         if (stepResult.IsFailure)
         {
-            context.EngineTraces.Add(new ValidationEngineTrace(
-                Descriptor: EngineDescriptor,
-                Outcome: SubmissionProcessOutcome.Failed,
-                ItemsEvaluated: 0,
-                ViolationCount: 1,
-                DurationMs: elapsedMs,
-                Summary: stepResult.Error.Description ?? stepResult.Error.Code,
-                RuntimeAddress: stepContext.RuntimeAddress));
             return stepResult.Error;
         }
 
@@ -77,16 +64,11 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
             entities.ValidBlockIds.Count,
             entities.ValidEvidenceIds.Count);
 
-        context.EngineTraces.Add(new ValidationEngineTrace(
-            Descriptor: EngineDescriptor,
-            Outcome: SubmissionProcessOutcome.Succeeded,
-            ItemsEvaluated: entities.ValidSiteIds.Count + entities.ValidBlockIds.Count + entities.ValidEvidenceIds.Count,
-            ViolationCount: 0,
-            DurationMs: elapsedMs,
+        return new WorkflowStepOutcome(
+            Succeeded: true,
             Summary: summary,
-            RuntimeAddress: stepContext.RuntimeAddress));
-
-        return new WorkflowStepOutcome(Succeeded: true, Summary: summary);
+            ItemsEvaluated: entities.ValidSiteIds.Count + entities.ValidBlockIds.Count + entities.ValidEvidenceIds.Count,
+            ViolationCount: 0);
     }
 
     private static JsonNode? ResolvePayloadRoot(WorkflowContext context)

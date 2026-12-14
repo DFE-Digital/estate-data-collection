@@ -1,4 +1,4 @@
-namespace EstateDataCollection.Application.Abstraction;
+namespace EstateDataCollection.Application.Models;
 
 public sealed record SubmissionCandidateDraft(
     string MergedPayloadJson,

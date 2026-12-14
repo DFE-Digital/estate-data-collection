@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Contracts;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -20,9 +21,57 @@ public sealed record ScheduleSchemaViewModel(
     string IdentifierLabel = "",
     bool? IdentifierRequired = null,
     IReadOnlyList<SchemaIdentifierPropertyOption>? AvailableIdentifierProperties = null,
-    Error? PageError = null)
+    Error? PageError = null,
+    ActiveVersionConflictResolution? SelectedConflictResolution = null,
+    bool ConfirmMissingEffectiveDate = false)
 {
     public ErrorSummaryViewModel? ErrorSummary => ErrorSummaryViewModel.From(PageError);
+
+    public SchemaActivationConfirmationPrompt? ActivationConfirmation =>
+        PageError?.Details as SchemaActivationConfirmationPrompt;
+
+    public bool HasActivationConfirmation => ActivationConfirmation is not null;
+
+    public string ActivationConfirmationHeading => AdminUiMessages.ActivationConfirmationHeading;
+
+    public IReadOnlyList<string> ConfirmationWarnings => ActivationConfirmation?.Warnings ?? [];
+
+    public bool ShowMissingEffectiveDateConfirm => ActivationConfirmation?.MissingEffectiveDateWarning == true;
+
+    public string ConfirmMissingEffectiveDateLabel => AdminUiMessages.ConfirmMissingEffectiveDateLabel;
+
+    public bool ShowConflictResolutionOptions =>
+        ActivationConfirmation is { HasActiveVersionConflict: true, AllowedResolutions.Count: > 0 };
+
+    public bool HasActiveConflictVersions =>
+        ActivationConfirmation is { ActiveVersions.Count: > 0 };
+
+    public IReadOnlyList<ActiveVersionConflictRowViewModel> ActiveConflictVersions =>
+        ActivationConfirmation?.ActiveVersions
+            .Select(v => new ActiveVersionConflictRowViewModel(
+                VersionLabel: string.IsNullOrWhiteSpace(v.SemanticVersion)
+                    ? $"v{v.Version}"
+                    : $"v{v.Version} ({v.SemanticVersion})",
+                EffectiveFromDisplay: v.EffectiveFromUtc.HasValue
+                    ? $"{v.EffectiveFromUtc.Value:yyyy-MM-dd HH:mm} UTC"
+                    : AdminUiMessages.UnscheduledLabel,
+                StateTag: LifecycleTagViewModel.From(v.State)))
+            .ToArray()
+        ?? [];
+
+    public IReadOnlyList<ConflictResolutionOptionViewModel> ConflictResolutionOptions =>
+        ActivationConfirmation?.AllowedResolutions
+            .Select(r => new ConflictResolutionOptionViewModel(
+                InputId: $"conflict-resolution-{r.Name.ToLowerInvariant()}",
+                Value: r.Name,
+                Label: GetResolutionLabel(r.Key),
+                IsChecked: SelectedConflictResolution == r.Key))
+            .ToArray()
+        ?? [];
+
+    public string SubmitButtonText => HasActivationConfirmation
+        ? AdminUiMessages.ActivationConfirmationSubmitButton
+        : "Save Lifecycle & Schedule";
 
     public string BackToDetailsUrl => AppRoutes.AdminUi.SchemaDetail(SchemaName, Version);
 
@@ -64,4 +113,13 @@ public sealed record ScheduleSchemaViewModel(
     }
 
     private IdentifierConfigFieldsetViewModel? _identifierConfig;
+
+    private static string GetResolutionLabel(ActiveVersionConflictResolution resolution) => resolution switch
+    {
+        ActiveVersionConflictResolution.RetirePreviousImmediately => AdminUiMessages.ResolutionRetirePreviousLabel,
+        ActiveVersionConflictResolution.DeprecatePrevious => AdminUiMessages.ResolutionDeprecatePreviousLabel,
+        ActiveVersionConflictResolution.RunInParallel => AdminUiMessages.ResolutionRunInParallelLabel,
+        ActiveVersionConflictResolution.ScheduleInstead => AdminUiMessages.ResolutionScheduleInsteadLabel,
+        _ => resolution.ToString()
+    };
 }

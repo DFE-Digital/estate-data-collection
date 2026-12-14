@@ -1,19 +1,24 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Extensions;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Schema.VerifySchema;
 
 public class VerifySchemaUseCase(
     ISchemaVerificationService schemaVerifier,
-    VerifySchemaUseCaseInstrumentation? instrumentation = null,
-    IOdcsContractParser? odcsParser = null
+    IOdcsContractParser odcsParser,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    VerifySchemaUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<VerifySchemaResult, VerifySchemaRequest>
 {
     private readonly VerifySchemaUseCaseInstrumentation _instrumentation =
         instrumentation ?? new VerifySchemaUseCaseInstrumentation(NullLogger<VerifySchemaUseCase>.Instance);
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<VerifySchemaResult>> ExecuteAsync(VerifySchemaRequest request, CancellationToken cancellationToken = default)
     {
@@ -55,6 +60,7 @@ public class VerifySchemaUseCase(
         var effectiveRulesInput = string.IsNullOrWhiteSpace(rulesInput) && !string.IsNullOrWhiteSpace(schemaInput)
             ? null
             : rulesInput;
+        var groupProfile = _contractGroupOptions.ResolveProfile(request.Group);
 
         var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
             schemaInput,
@@ -64,7 +70,8 @@ public class VerifySchemaUseCase(
             request.IdentifierConfig,
             cancellationToken,
             effectivePolicy,
-            request.AmbientFixtures);
+            request.AmbientFixtures,
+            groupProfile);
 
         if (verification.IsFailure)
         {

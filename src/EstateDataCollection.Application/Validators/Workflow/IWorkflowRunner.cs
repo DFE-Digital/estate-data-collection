@@ -1,4 +1,4 @@
-using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
 
@@ -8,9 +8,15 @@ public interface IWorkflowRunner : IApplication
 {
     IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngineDescriptors();
 
-    IReadOnlyList<IWorkflowStep> GetRegisteredSteps() => [];
+    IReadOnlyList<IWorkflowStep> GetRegisteredSteps()
+    {
+        return [];
+    }
 
-    IReadOnlyList<WorkflowDefinition> GetRegisteredDefinitions() => [];
+    IReadOnlyList<WorkflowDefinition> GetRegisteredDefinitions()
+    {
+        return [];
+    }
 
     Task<Result<PayloadValidationReport>> RunAsync(
         WorkflowContext context,

@@ -12,6 +12,7 @@ using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Builders.Payloads;
 using EstateDataCollection.Tests.Common.Extensions;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using NSubstitute;
 using Xunit;
 
@@ -43,7 +44,7 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
             identifierIndexRepository: indexRepo,
             referenceDataProvider: refProvider);
 
-        return new PayloadValidationService(new JsonSchemaNetValidator(), new QualityRuleCoordinator(), workflowRunner: runner);
+        return TestValidationFactory.CreatePayloadValidationService(workflowRunner: runner);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using AwesomeAssertions;
 using Json.Schema;
 using NSubstitute;
@@ -20,7 +21,7 @@ public class CreateSubmissionSessionUseCaseTests
 
     public CreateSubmissionSessionUseCaseTests()
     {
-        _sut = new CreateSubmissionUseCase(_registry, _infrastructure);
+        _sut = new CreateSubmissionUseCase(_registry, _infrastructure, TestValidationFactory.DefaultContractGroupOptions);
     }
 
     [Fact]

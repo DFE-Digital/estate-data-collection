@@ -1,11 +1,10 @@
 using AwesomeAssertions;
 using EstateDataCollection.Application.Validators;
 using EstateDataCollection.Domain.Schema;
-using EstateDataCollection.Infrastructure.Registry;
-using EstateDataCollection.Infrastructure.Workflow;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Infrastructure;
@@ -42,7 +41,7 @@ public sealed class SchemaVerificationFixtureTests
     """;
 
     private static SchemaVerificationService CreateVerifier() =>
-        new(new QualityRuleCoordinator(), new OdcsContractParser());
+        TestValidationFactory.CreateSchemaVerificationService();
 
     [Fact]
     public async Task VerifyCandidateSchema_Should_Validate_InFlight_Fixtures_For_OdcsYaml()

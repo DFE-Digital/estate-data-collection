@@ -1,4 +1,4 @@
-namespace EstateDataCollection.Application.Abstraction;
+namespace EstateDataCollection.Application.Models;
 
 public static class ValidationEngineKinds
 {

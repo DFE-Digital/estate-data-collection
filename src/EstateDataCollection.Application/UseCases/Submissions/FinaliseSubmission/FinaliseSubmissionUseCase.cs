@@ -14,13 +14,17 @@ namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmissi
 public class FinaliseSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
-    FinaliseSubmissionUseCaseInstrumentation? instrumentation = null,
-    IOptions<ValidationOptions>? validationOptions = null
+    IOptions<ValidationOptions> validationOptions,
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    FinaliseSubmissionUseCaseInstrumentation? instrumentation = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
     private readonly FinaliseSubmissionUseCaseInstrumentation _instrumentation =
         instrumentation ?? new FinaliseSubmissionUseCaseInstrumentation(NullLogger<FinaliseSubmissionUseCase>.Instance);
-    private readonly ValidationOptions _validationOptions = validationOptions?.Value ?? new ValidationOptions();
+    private readonly ValidationOptions _validationOptions =
+        (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
+    private readonly ContractGroupOptions _contractGroupOptions =
+        (contractGroupOptions ?? throw new ArgumentNullException(nameof(contractGroupOptions))).Value;
 
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
@@ -69,15 +73,16 @@ public class FinaliseSubmissionUseCase(
             return evaluation.Error;
         }
 
-        if (evaluation.Value.Schema.Metadata.IsRetired)
+        var resolvedSchemaMeta = evaluation.Value.Schema.Metadata;
+        if (resolvedSchemaMeta.IsRetired)
         {
             return Error.Validation(
                 ErrorCodes.SchemaRetired,
                 new
                 {
-                    evaluation.Value.Schema.Metadata.Name,
-                    evaluation.Value.Schema.Metadata.Version,
-                    Message = SubmissionMessages.SchemaRetiredNoFinalisation(evaluation.Value.Schema.Metadata.Name, evaluation.Value.Schema.Metadata.Version)
+                    resolvedSchemaMeta.Name,
+                    resolvedSchemaMeta.Version,
+                    Message = SubmissionMessages.SchemaRetiredNoFinalisation(resolvedSchemaMeta.Name, resolvedSchemaMeta.Version)
                 });
         }
 
@@ -108,35 +113,51 @@ public class FinaliseSubmissionUseCase(
             return identifierEval.FailureError ?? Error.Validation(ErrorCodes.PayloadInvalidIdentifier);
         }
 
+        var effectiveVersion = resolvedSchemaMeta.Version;
+        var effectiveSemVer = resolvedSchemaMeta.SemanticVersion;
+        session.Value.RecordResolvedSchemaVersion(effectiveVersion, effectiveSemVer);
+
         var extractedIdentifier = identifierEval.Identifier;
         var auditIdentifier = evaluation.Value.AuditIdentifier;
 
         SubmissionExecutionScope.Current?.SetAuditContext(identifier: auditIdentifier);
 
+        var groupProfile = _contractGroupOptions.ResolveProfile(resolvedSchemaMeta.Group);
         var isCrossSubmissionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
             CrossSubmissionEnrichmentWorkflowStep.Address,
             defaultEnabled: false,
-            evaluation.Value.Schema.Metadata.EffectiveValidationPolicy,
-            _validationOptions);
+            resolvedSchemaMeta.EffectiveValidationPolicy,
+            _validationOptions,
+            groupProfile);
 
         var promotion = await SubmissionExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => isCrossSubmissionEnabled
+            () => !string.IsNullOrWhiteSpace(effectiveSemVer)
                 ? infrastructure.PromoteToProcessedAsync(
                     session.Value.SubmissionId,
                     extractedIdentifier?.Type,
                     extractedIdentifier?.Value,
                     session.Value.SchemaName,
-                    session.Value.SchemaVersion,
-                    updateIdentifierIndex: true,
+                    effectiveVersion,
+                    isCrossSubmissionEnabled,
+                    effectiveSemVer,
                     cancellationToken)
-                : infrastructure.PromoteToProcessedAsync(
-                    session.Value.SubmissionId,
-                    extractedIdentifier?.Type,
-                    extractedIdentifier?.Value,
-                    session.Value.SchemaName,
-                    session.Value.SchemaVersion,
-                    cancellationToken),
+                : isCrossSubmissionEnabled
+                    ? infrastructure.PromoteToProcessedAsync(
+                        session.Value.SubmissionId,
+                        extractedIdentifier?.Type,
+                        extractedIdentifier?.Value,
+                        session.Value.SchemaName,
+                        effectiveVersion,
+                        updateIdentifierIndex: true,
+                        cancellationToken)
+                    : infrastructure.PromoteToProcessedAsync(
+                        session.Value.SubmissionId,
+                        extractedIdentifier?.Type,
+                        extractedIdentifier?.Value,
+                        session.Value.SchemaName,
+                        effectiveVersion,
+                        cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.PromotedMergedDraftSummary));
 
         if (promotion.IsFailure)
@@ -145,28 +166,35 @@ public class FinaliseSubmissionUseCase(
             return promotion.Error;
         }
 
+        var auditDetails = new Dictionary<string, string>
+        {
+            ["processedBlobUri"] = promotion.Value,
+            ["resolvedSchemaVersion"] = effectiveVersion.ToString()
+        };
+        if (!string.IsNullOrWhiteSpace(effectiveSemVer))
+        {
+            auditDetails["resolvedSemanticVersion"] = effectiveSemVer;
+        }
+
         SubmissionExecutionScope.Current?.SetAuditOutcome(
             outcomeStatus: SubmissionAuditOutcomeStatus.Succeeded,
             httpStatus: 200,
             message: SubmissionMessages.SubmissionFinalisedAuditMessage,
             identifier: auditIdentifier,
-            details: new Dictionary<string, string>
-            {
-                ["processedBlobUri"] = promotion.Value
-            });
+            details: auditDetails);
 
         _instrumentation.SubmissionFinalisedAndPromoted(
             session.Value.SubmissionId,
             extractedIdentifier?.Type ?? "none",
             extractedIdentifier?.Value ?? "unassigned",
             session.Value.SchemaName,
-            session.Value.SchemaVersion,
+            effectiveVersion,
             promotion.Value);
 
         return new FinaliseSubmissionResult(
             session.Value.SubmissionId,
             session.Value.SchemaName,
-            session.Value.SchemaVersion,
+            effectiveVersion,
             SubmissionLifecycleState.Finalised,
             promotion.Value,
             DateTimeOffset.UtcNow,

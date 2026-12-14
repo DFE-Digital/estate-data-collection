@@ -64,6 +64,11 @@ public static class ResultExtensions
                 );
         }
 
+        if (error.Details is not null)
+        {
+            problemDetails.Extensions["details"] = error.Details;
+        }
+
         var body = ApiResponse<T>.Failure(problemDetails);
         return new ObjectResult(body) { StatusCode = statusCode };
     }

@@ -1,4 +1,3 @@
-using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 

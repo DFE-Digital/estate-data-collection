@@ -9,6 +9,7 @@ using Celly.Providers;
 using Celly.Stdlib;
 using Celly.Values;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Models;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validators.Logic;
 using EstateDataCollection.Common.Extensions;

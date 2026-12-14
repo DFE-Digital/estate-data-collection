@@ -17,4 +17,6 @@ public sealed record DraftSchemaArtifact(
     IReadOnlyList<string> SampleInvalidFixtures,
     IReadOnlyList<string> ConsumedDraftBlobPaths,
     bool IsIgnoredCompanionBlob = false,
-    SchemaIdentifierConfig? IdentifierConfig = null);
+    SchemaIdentifierConfig? IdentifierConfig = null,
+    string Group = ContractGroupNames.Default,
+    string? PathSemanticVersion = null);
