@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "c1f79f22-9650-48e2-9ef4-7cb45d625d19",
     "name": "Estate Data Collection (EDC) API",
-    "description": "Comprehensive Postman test kit for the Estate Data Collection (EDC) Azure Functions platform (Public & Admin Function Apps).\n\nCovers:\n0. Health & Version Observability (GET /api/about)\n1. Admin Schema & Multi-Engine Verification (POST /api/schemas/verify — always 200 OK report with issues by severity, analyzerFindings, engineTraces, validationPolicy, ambientFixtures; GET /api/schemas/engines; CCD Elemental Dataset v3 ODCS v3.2.0)\n2. Admin Schema Ingestion, Lifecycle Tombstone & Sign-Off (Invalid .error.json, DELETE tombstone + 409 Conflict guard -> v+1, Unvalidated + PATCH .../signoff -> Validated, Schedule & Catalogue)\n3. Public Schema Discovery & Catalogue (GET /api/schemas, GET /api/schemas/{schemaName}, GET /api/schemas/{schemaName}/versions/{version})\n4. CDC Survey Submission Lifecycle (Drafts with severity-grouped issues -> Ready -> Finalised /{submissionId}/payload.json bundle)\n5. ODCS v3.2.0 Survey Sites Workflow (edc-survey-sites)\n6. CDC Survey Multi-Step Validation Pipeline (cdc_survey with 10 Quality Rules)\n7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3 with reference data, cross-submission site/block integrity, CEL/JsonLogic/unique rules, and processed bundle layout)\n8. Authentication Mechanics & Verification (Entra OAuth 2.0 client_credentials, FaUAPI Subscription Keys, Dual-Mode OAuth-First Priority, Spoofed Header Rejection, Admin /api/* Bearer JWT, Admin /manage/* Easy Auth + CSRF & Security Headers)",
+    "description": "Comprehensive Postman test kit for the Estate Data Collection (EDC) Azure Functions platform (Public & Admin Function Apps).\n\nCovers:\n0. Health & Version Observability (GET /api/about)\n1. Admin Schema & Multi-Engine Verification (POST /api/schemas/verify — always 200 OK report with issues by severity, analyserFindings, engineTraces, validationPolicy, ambientFixtures including CDE views; GET /api/schemas/engines; GET /api/workflows & pipelineName filtering; CCD Elemental Dataset v3 ODCS v3.2.0)\n2. Admin Schema Ingestion, Lifecycle Tombstone, Sign-Off & Governance Guardrails (Invalid .error.json, DELETE tombstone + 409 Conflict guard -> v+1, Unvalidated + PATCH .../signoff -> Validated, 409 ActivationRequiresConfirmation two-step flow, SemVer SameOrLower & GroupConflict rejections, Schedule & Catalogue)\n3. Public Schema Discovery & Catalogue (GET /api/schemas, GET /api/schemas/{schemaName}, GET /api/schemas/{schemaName}/versions/{version})\n4. CDC Survey Submission Lifecycle (Drafts with severity-grouped issues -> Ready -> Finalised /{submissionId}/payload.json bundle)\n5. ODCS v3.2.0 Survey Sites Workflow (edc-survey-sites)\n6. CDC Survey Multi-Step Validation Pipeline (cdc_survey with 10 Quality Rules)\n7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3 with reference data, cross-submission site/block integrity, CEL/JsonLogic/unique rules, and processed bundle layout)\n8. Authentication Mechanics & Verification (Entra OAuth 2.0 client_credentials, FaUAPI Subscription Keys, Dual-Mode OAuth-First Priority, Spoofed Header Rejection, Admin /api/* Bearer JWT, Admin /manage/* Easy Auth + CSRF & Security Headers)\n9. Local Schema Upload & Activation (Verify, submit via ODCS YAML file or JSON envelope, inspect, sign off, and activate any local schema)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -157,13 +157,43 @@
       "type": "string"
     },
     {
-      "key": "qaIngestSchemaName",
-      "value": "qa-ingest-demo",
+      "key": "localSchemaName",
+      "value": "my-local-schema",
       "type": "string"
     },
     {
-      "key": "qaResultsSchemaName",
-      "value": "qa-results-demo",
+      "key": "localSchemaVersion",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaFileName",
+      "value": "local-contract.odcs.yaml",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaGroup",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaSemanticVersion",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaIdentifierType",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaIdentifierPointer",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "localSchemaConflictResolution",
+      "value": "RetirePreviousImmediately",
       "type": "string"
     }
   ],
@@ -658,7 +688,7 @@
           ]
         },
         {
-          "name": "1.8 Verify Schema with Multi-Severity Analyzer Findings (Always 200 OK)",
+          "name": "1.8 Verify Schema with Multi-Severity Analyser Findings (Always 200 OK)",
           "request": {
             "method": "POST",
             "header": [
@@ -682,7 +712,7 @@
                 "verify"
               ]
             },
-            "description": "Demonstrates that POST /api/schemas/verify always returns 200 OK with structured diagnostics (isSuccessful=false, issues grouped by severity, analyzerFindings, syntaxErrors, engineTraces) and identifier-agnostic identifier configuration.",
+            "description": "Demonstrates that POST /api/schemas/verify always returns 200 OK with structured diagnostics (isSuccessful=false, issues grouped by severity, analyserFindings, syntaxErrors, engineTraces) and identifier-agnostic identifier configuration.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"identifier\\\", \\\"quantity\\\"], \\\"properties\\\": {\\\"identifier\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"quantity\\\": {\\\"type\\\": \\\"number\\\", \\\"maximum\\\": 50}}}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"R-BAD-CASING\\\", \\\"description\\\": \\\"Wrong casing field triggers analyzer error\\\", \\\"engine\\\": \\\"cel\\\", \\\"path\\\": \\\"/\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"implementation\\\": \\\"this.Quantity >= 0\\\"}, {\\\"id\\\": \\\"R-WARN-BOUND\\\", \\\"description\\\": \\\"Bound exceeds schema maximum triggers analyzer warning\\\", \\\"engine\\\": \\\"cel\\\", \\\"path\\\": \\\"/\\\", \\\"severity\\\": \\\"WARNING\\\", \\\"implementation\\\": \\\"this.quantity >= 100\\\"}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"identifier\\\": \\\"EST-104521\\\", \\\"quantity\\\": 10}\"\n  ],\n  \"identifierConfig\": {\n    \"type\": \"EstablishmentId\",\n    \"jsonPointer\": \"/identifier\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"crossSubmissionDraftPolicy\": \"WarnOnDraftReferences\"\n  }\n}"
@@ -698,11 +728,11 @@
                   "    pm.response.to.have.status(200);",
                   "});",
                   "",
-                  "pm.test(\"Report returns isSuccessful=false with Error + Warning analyzerFindings and grouped issues\", function () {",
+                  "pm.test(\"Report returns isSuccessful=false with Error + Warning analyserFindings and grouped issues\", function () {",
                   "    const jsonData = pm.response.json();",
                   "    const data = jsonData.data ?? jsonData;",
                   "    pm.expect(data.isSuccessful).to.be.false;",
-                  "    pm.expect(data.analyzerFindings).to.be.an(\"array\").that.is.not.empty;",
+                  "    pm.expect(data.analyserFindings).to.be.an(\"array\").that.is.not.empty;",
                   "    pm.expect(data.issues).to.be.an(\"object\");",
                   "    pm.expect(data.issues.error).to.be.an(\"array\").that.is.not.empty;",
                   "    pm.expect(data.issues.warning).to.be.an(\"array\").that.is.not.empty;",
@@ -762,7 +792,7 @@
                   "    pm.expect(data.resolvedIdentifierConfig.jsonPointer).to.eql(\"/school/urn\");",
                   "    pm.expect(data.invalidFixtureOutcomes).to.be.an(\"array\").with.lengthOf(2);",
                   "    data.invalidFixtureOutcomes.forEach(o => pm.expect(o.failedAsExpected).to.be.true);",
-                  "    const traceIds = (data.engineTraces ?? []).map(t => t.engineId);",
+                  "    const traceIds = (data.engineTraces ?? []).map(t => t.descriptor?.engineId ?? t.engineId);",
                   "    [\"json-schema\", \"cel\", \"jsonlogic\", \"unique\", \"reference-data-enrichment\", \"cross-submission-enrichment\", \"contract-consistency-analyser\"]",
                   "        .forEach(id => pm.expect(traceIds).to.include(id));",
                   "});"
@@ -816,7 +846,7 @@
                   "    pm.response.to.have.status(200);",
                   "});",
                   "",
-                  "pm.test(\"Returns all 7 canonical workflow steps, pipelines, and engines\", function () {",
+                  "pm.test(\"Returns all 7 canonical workflow steps, built-in pipelines, and engines\", function () {",
                   "    const jsonData = pm.response.json();",
                   "    const data = jsonData.data ?? jsonData;",
                   "    pm.expect(data.steps).to.be.an(\"array\").that.is.not.empty;",
@@ -832,7 +862,9 @@
                   "    ].forEach(expected => pm.expect(stepNames).to.include(expected));",
                   "    pm.expect(data.pipelines).to.be.an(\"array\").that.is.not.empty;",
                   "    pm.expect(data.engines).to.be.an(\"array\").that.is.not.empty;",
-                  "    pm.expect(data.availablePipelineKeys).to.include(\"Default\");",
+                  "    pm.expect(data.availablePipelineNames).to.be.an(\"array\");",
+                  "    [\"submission-draft\", \"submission-status\", \"submission-finalise\", \"schema-verify\"]",
+                  "        .forEach(expected => pm.expect(data.availablePipelineNames).to.include(expected));",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -841,7 +873,70 @@
           ]
         },
         {
-          "name": "1.11 Verify QA-Ingest Contract Group Schema (No URN Required)",
+          "name": "1.11 Get Workflow Catalog Filtered by Pipeline Name",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{adminBaseUrl}}/workflows?pipelineName=submission-finalise",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "workflows"
+              ],
+              "query": [
+                {
+                  "key": "pipelineName",
+                  "value": "submission-finalise"
+                }
+              ]
+            },
+            "description": "Queries GET /api/workflows filtered to a single built-in pipeline ('submission-finalise'; also supports 'submission-draft', 'submission-status', and 'schema-verify') and verifies <pipeline>.<step> runtime addresses."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Returns only the requested pipeline with canonical runtime addresses\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const data = jsonData.data ?? jsonData;",
+                  "    pm.expect(data.filteredPipelineName).to.eql(\"submission-finalise\");",
+                  "    pm.expect(data.pipelines).to.be.an(\"array\").with.lengthOf(1);",
+                  "    const pipeline = data.pipelines[0];",
+                  "    pm.expect(pipeline.name).to.eql(\"submission-finalise\");",
+                  "    pm.expect(pipeline.triggers).to.be.an(\"array\").that.is.not.empty;",
+                  "    pm.expect(pipeline.triggers.map(t => t.eventName)).to.include(\"SubmissionFinaliseValidatingEvent\");",
+                  "    pm.expect(pipeline.steps).to.be.an(\"array\").that.is.not.empty;",
+                  "    pipeline.steps.forEach(s => {",
+                  "        pm.expect(s.runtimeAddress).to.be.a(\"string\");",
+                  "        pm.expect(s.runtimeAddress.startsWith(\"submission-finalise.\")).to.be.true;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.12 Verify Schema with CDE View Enrichment & Offline Ambient Fixtures (ADR 0030)",
           "request": {
             "method": "POST",
             "header": [
@@ -857,12 +952,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"group\": \"qa-ingest\",\n  \"fileName\": \"qa-ingest/qa-ingest-demo.odcs.yaml\",\n  \"odcsYaml\": \"apiVersion: v3.2.0\\nkind: DataContract\\nid: qa-ingest-demo\\nname: qa-ingest-demo\\nversion: \\\"1.0.0\\\"\\nstatus: draft\\ndomain: qa-platform\\ntenant: DfE\\nschema:\\n  - name: qa_ingest_batch\\n    logicalType: object\\n    description: Group-namespaced qa-ingest contract without establishment URN\\n    properties:\\n      - name: batch_id\\n        physicalType: string\\n        logicalType: string\\n        required: true\\n      - name: source_system\\n        physicalType: string\\n        logicalType: string\\n        required: true\\n      - name: record_count\\n        physicalType: integer\\n        logicalType: integer\\n        required: true\\n    quality:\\n      - id: QA-INGEST-001\\n        type: custom\\n        engine: cel\\n        severity: ERROR\\n        path: \\\"/\\\"\\n        description: record_count must be zero or greater.\\n        message: record_count cannot be negative.\\n        implementation: \\\"this.record_count >= 0\\\"\\n\",\n  \"sampleValidFixtures\": [\n    \"{\\\"batch_id\\\": \\\"BATCH-2026-001\\\", \\\"source_system\\\": \\\"cde-qa\\\", \\\"record_count\\\": 42}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"payload\\\": {\\\"batch_id\\\": \\\"BATCH-2026-002\\\", \\\"source_system\\\": \\\"cde-qa\\\", \\\"record_count\\\": -5}, \\\"expectedErrors\\\": [{\\\"ruleId\\\": \\\"QA-INGEST-001\\\"}]}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"siteCode\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"siteCode\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"CDE-SITE-CHECK\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"cel\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"/\\\", \\\"description\\\": \\\"siteCode must exist in the CDE estate_sites view.\\\", \\\"message\\\": \\\"siteCode was not found in CDE estate_sites.\\\", \\\"implementation\\\": \\\"this.siteCode in ambient.cde.estate_sites.map(r, r.site_code)\\\"}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": \\\"104521\\\", \\\"siteCode\\\": \\\"SITE-MAIN\\\"}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"payload\\\": {\\\"urn\\\": \\\"104521\\\", \\\"siteCode\\\": \\\"SITE-UNKNOWN\\\"}, \\\"expectedErrors\\\": [{\\\"ruleId\\\": \\\"CDE-SITE-CHECK\\\"}]}\"\n  ],\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"cde-view-enrichment\": {\n        \"enabled\": true,\n        \"settings\": {\n          \"views\": [\n            {\n              \"alias\": \"estate_sites\",\n              \"viewAddress\": \"cde.gold.estate_sites\",\n              \"filters\": {\n                \"urn\": \"$identifier.value\"\n              },\n              \"onUnavailable\": \"Fail\"\n            }\n          ]\n        }\n      }\n    }\n  },\n  \"ambientFixtures\": {\n    \"cde\": {\n      \"estate_sites\": [\n        {\n          \"urn\": \"104521\",\n          \"site_code\": \"SITE-MAIN\"\n        },\n        {\n          \"urn\": \"104521\",\n          \"site_code\": \"SITE-ANNEX\"\n        }\n      ]\n    }\n  }\n}"
             },
             "url": {
               "raw": "{{adminBaseUrl}}/schemas/verify",
@@ -874,27 +964,30 @@
                 "verify"
               ]
             },
-            "description": "Demonstrates group-namespaced dry-run verification for the 'qa-ingest' ContractGroupProfile (ADR 0029), where IdentifierAlignment is Off and identifier-extraction, cross-submission-enrichment, and cde-view-enrichment default to false."
+            "description": "Dry-run verifies a contract that opts in to 'cde-view-enrichment' via validationPolicy.steps with a CdeViewQuerySpec and offline ambientFixtures.cde datasets (ADR 0030). Works deterministically even when CdeView:Provider is Null."
           },
           "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status code is 200 OK\", function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
                   "",
-                  "pm.test(\"QA-Ingest contract verifies without requiring an establishment URN\", function () {",
+                  "pm.test(\"CDE view enrichment verifies valid and invalid fixtures offline\", function () {",
                   "    const jsonData = pm.response.json();",
                   "    const data = jsonData.data ?? jsonData;",
                   "    pm.expect(data.isSuccessful).to.be.true;",
                   "    pm.expect(data.invalidFixtureOutcomes).to.be.an(\"array\").with.lengthOf(1);",
                   "    pm.expect(data.invalidFixtureOutcomes[0].failedAsExpected).to.be.true;",
+                  "    const traceIds = (data.engineTraces ?? []).map(t => t.descriptor?.engineId ?? t.engineId);",
+                  "    [\"json-schema\", \"cel\", \"cde-view-enrichment\", \"contract-consistency-analyser\"]",
+                  "        .forEach(id => pm.expect(traceIds).to.include(id));",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -1357,7 +1450,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"effectiveFromUtc\": \"2027-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2028-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\"\n}"
+              "raw": "{\n  \"effectiveFromUtc\": \"2028-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2029-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\"\n}"
             },
             "url": {
               "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule",
@@ -1999,7 +2092,7 @@
           ]
         },
         {
-          "name": "2.20 Submit QA-Results Contract Group Schema v1 (SemVer 1.0.0, No URN)",
+          "name": "2.20 Reject SameOrLower SemVer Bump (409 Schema.VersionRejectedByPolicy)",
           "request": {
             "method": "POST",
             "header": [
@@ -2015,47 +2108,93 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"group\": \"qa-results\",\n  \"semanticVersion\": \"1.0.0\",\n  \"fileName\": \"qa-results/qa-results-demo.odcs.yaml\",\n  \"odcsYaml\": \"apiVersion: v3.2.0\\nkind: DataContract\\nid: qa-results-demo\\nname: qa-results-demo\\nversion: \\\"1.0.0\\\"\\nstatus: active\\ndomain: qa-platform\\ntenant: DfE\\nschema:\\n  - name: qa_result\\n    logicalType: object\\n    description: Group-namespaced qa-results output contract (no URN required)\\n    properties:\\n      - name: check_code\\n        physicalType: string\\n        logicalType: string\\n        required: true\\n      - name: score\\n        physicalType: integer\\n        logicalType: integer\\n        required: true\\n      - name: status\\n        physicalType: string\\n        logicalType: string\\n        required: true\\n        enum:\\n          - value: Pass\\n          - value: Warn\\n          - value: Fail\\n    quality:\\n      - id: QA-RES-001\\n        type: custom\\n        engine: cel\\n        severity: ERROR\\n        path: \\\"/\\\"\\n        description: QA score must be between 0 and 100 inclusive.\\n        message: score must be between 0 and 100.\\n        implementation: \\\"this.score >= 0 && this.score <= 100\\\"\\n\",\n  \"sampleValidFixtures\": [\n    \"{\\\"check_code\\\": \\\"CHK-001\\\", \\\"score\\\": 96, \\\"status\\\": \\\"Pass\\\"}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"edc-lifecycle-demo\\\", \\\"version\\\": \\\"1.0.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"title\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"title\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"semanticVersion\": \"1.0.0\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{qaResultsSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
                 "schemas",
-                "{{qaResultsSchemaName}}",
+                "{{lifecycleSchemaName}}",
                 "versions",
-                "1"
+                "4"
               ]
             },
-            "description": "Submits a group-namespaced 'qa-results' ODCS v3.2.0 contract (SemVer 1.0.0) without an establishment URN. Under ContractGroupOptions (ADR 0029), qa-results uses IdentifierAlignment=Off, disables identifier-extraction/cross-submission-enrichment/cde-view-enrichment by default, and supports automatic activation & FloatLatestActive pinning."
+            "description": "Attempts to submit v4 of {{lifecycleSchemaName}} with semanticVersion '1.0.0' after v3 was registered at '1.1.0'. Under the default 'submission' group update policy (SameOrLower = Reject, ADR 0029), returns 409 Conflict (Schema.VersionRejectedByPolicy) without persisting v4."
           },
           "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201 Created or 409 Conflict if already registered\", function () {",
-                  "    pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
+                  "pm.test(\"Status code is 409 Conflict (SemVer downgrade rejected)\", function () {",
+                  "    pm.response.to.have.status(409);",
                   "});",
                   "",
-                  "if (pm.response.code === 201) {",
-                  "    pm.test(\"QA-Results schema persisted cleanly\", function () {",
-                  "        const jsonData = pm.response.json();",
-                  "        const data = jsonData.data ?? jsonData;",
-                  "        pm.expect(data.schemaName).to.eql(pm.variables.get(\"qaResultsSchemaName\"));",
-                  "        pm.expect(data.version).to.eql(1);",
-                  "    });",
-                  "}"
-                ],
-                "type": "text/javascript"
+                  "pm.test(\"Problem title is Schema.VersionRejectedByPolicy\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.problem).to.be.an(\"object\");",
+                  "    pm.expect(jsonData.problem.title).to.eql(\"Schema.VersionRejectedByPolicy\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.21 Reject Conflicting Contract Group Ownership (409 Schema.GroupConflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group\": \"other-group\",\n  \"semanticVersion\": \"1.2.0\",\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"edc-lifecycle-demo\\\", \\\"version\\\": \\\"1.2.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"title\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"title\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{lifecycleSchemaName}}",
+                "versions",
+                "4"
+              ]
+            },
+            "description": "Attempts to submit v4 of {{lifecycleSchemaName}} under group 'other-group' when existing versions belong to 'submission'. Under ADR 0029 group-ownership enforcement, returns 409 Conflict (Schema.GroupConflict) without persisting v4."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 409 Conflict (group ownership mismatch)\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "",
+                  "pm.test(\"Problem title is Schema.GroupConflict\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.problem).to.be.an(\"object\");",
+                  "    pm.expect(jsonData.problem.title).to.eql(\"Schema.GroupConflict\");",
+                  "});"
+                ]
               }
             }
           ]
@@ -2449,7 +2588,7 @@
                   "pm.test(\"Returns Draft status awaiting initial payload\", function () {",
                   "    pm.expect(data.submissionId).to.eql(pm.variables.get(\"submissionId\"));",
                   "    pm.expect(data.schemaName).to.eql(pm.variables.get(\"cdcSchemaName\"));",
-                  "    pm.expect(data.status).to.eql(\"Draft\");",
+                  "    pm.expect(data.status?.name ?? data.status).to.eql(\"Draft\");",
                   "    pm.expect(data.hasDraftPayload).to.be.false;",
                   "    pm.expect(data.isReadyToFinalise).to.be.false;",
                   "});"
@@ -2912,7 +3051,7 @@
                   "const data = jsonData.data ?? jsonData;",
                   "pm.test(\"Submission status is Finalised\", function () {",
                   "    pm.expect(data.submissionId).to.eql(pm.variables.get(\"submissionId\"));",
-                  "    pm.expect(data.status).to.eql(\"Finalised\");",
+                  "    pm.expect(data.status?.name ?? data.status).to.eql(\"Finalised\");",
                   "    pm.expect(data.finalisedAtUtc).to.be.a(\"string\");",
                   "});"
                 ],
@@ -3141,9 +3280,9 @@
                   "",
                   "const jsonData = pm.response.json();",
                   "const data = jsonData.data ?? jsonData;",
-                  "pm.test(\"ODCS submission finalised and promoted to ReadyForCde\", function () {",
+                  "pm.test(\"ODCS submission finalised and promoted to processed storage\", function () {",
                   "    pm.expect(data.submissionId).to.eql(pm.variables.get(\"odcsSubmissionId\"));",
-                  "    pm.expect(data.status).to.eql(\"ReadyForCde\");",
+                  "    pm.expect(data.status?.name ?? data.status).to.eql(\"Finalised\");",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -4104,7 +4243,7 @@
                   "    pm.response.to.have.status(200);",
                   "    const data = pm.response.json().data ?? pm.response.json();",
                   "    const subId = pm.variables.get(\"ccdV3SubmissionId\");",
-                  "    pm.expect(data.status).to.eql(\"Finalised\");",
+                  "    pm.expect(data.status?.name ?? data.status).to.eql(\"Finalised\");",
                   "    pm.expect(data.processedBlobUri).to.include(subId + \"/payload.json\");",
                   "});"
                 ],
@@ -5007,6 +5146,398 @@
             }
           },
           "response": []
+        }
+      ]
+    },
+    {
+      "name": "9. Local Schema Upload & Activation (Admin API)",
+      "description": "Interactive helper folder for verifying, uploading, inspecting, signing off, and activating any local ODCS v3.2.0 YAML file or JSON Schema contract.\n\nSet `localSchemaName`, `localSchemaVersion`, and optional `localSchemaFileName`, `localSchemaGroup`, `localSchemaSemanticVersion`, `localSchemaIdentifierType`, `localSchemaIdentifierPointer`, and `localSchemaConflictResolution` in your Postman environment before running.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Inject optional local schema metadata headers only when their variables are populated.",
+              "const setOrRemoveHeader = (headerKey, varName) => {",
+              "    const val = (pm.variables.get(varName) || '').trim();",
+              "    if (val) {",
+              "        pm.request.headers.upsert({ key: headerKey, value: val });",
+              "    } else {",
+              "        pm.request.headers.remove(headerKey);",
+              "    }",
+              "};",
+              "",
+              "if (pm.request.method === 'POST') {",
+              "    setOrRemoveHeader('X-File-Name', 'localSchemaFileName');",
+              "    setOrRemoveHeader('X-Contract-Group', 'localSchemaGroup');",
+              "    setOrRemoveHeader('X-Semantic-Version', 'localSchemaSemanticVersion');",
+              "",
+              "    const idType = (pm.variables.get('localSchemaIdentifierType') || '').trim();",
+              "    const idPointer = (pm.variables.get('localSchemaIdentifierPointer') || '').trim();",
+              "",
+              "    if (idPointer) {",
+              "        // Default X-Identifier-Type to URN when only a pointer is set so AdminRequestHelpers does not disable extraction.",
+              "        pm.request.headers.upsert({ key: 'X-Identifier-Type', value: idType || 'URN' });",
+              "        pm.request.headers.upsert({ key: 'X-Identifier-Pointer', value: idPointer });",
+              "    } else if (idType) {",
+              "        pm.request.headers.upsert({ key: 'X-Identifier-Type', value: idType });",
+              "        pm.request.headers.remove('X-Identifier-Pointer');",
+              "    } else {",
+              "        pm.request.headers.remove('X-Identifier-Type');",
+              "        pm.request.headers.remove('X-Identifier-Pointer');",
+              "    }",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "9.1 Verify Local ODCS YAML File (Dry-Run)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/yaml"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "verify"
+              ]
+            },
+            "description": "Dry-run verifies a local ODCS v3.2.0 YAML file without writing to Blob Storage. In Postman, open Body -> binary -> Select File to pick your local .odcs.yaml (or switch Body to raw and paste YAML). Optional headers (X-File-Name, X-Contract-Group, X-Identifier-Type, X-Identifier-Pointer) are injected automatically from your localSchema* variables when set."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Local ODCS YAML verified successfully\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const data = jsonData.data ?? jsonData;",
+                  "    pm.expect(data.isSuccessful).to.be.true;",
+                  "    pm.expect(data.engineTraces).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9.2 Submit Local ODCS YAML File (Upload as Validated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/yaml"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{localSchemaName}}",
+                "versions",
+                "{{localSchemaVersion}}"
+              ]
+            },
+            "description": "Uploads and persists a local ODCS v3.2.0 YAML file as {{localSchemaName}} v{{localSchemaVersion}}. In Postman, open Body -> binary -> Select File to choose your local .odcs.yaml (or switch Body to raw and paste YAML). Compiles and stores .schema.json, .rules.json, .odcs.yaml, and .meta.json in the schemas container. Set localSchemaGroup, localSchemaSemanticVersion, localSchemaIdentifierType, or localSchemaIdentifierPointer in your environment if needed."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created or 409 Conflict if version already exists\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Local ODCS schema persisted\", function () {",
+                  "        const jsonData = pm.response.json();",
+                  "        const data = jsonData.data ?? jsonData;",
+                  "        pm.expect(data.schemaName).to.eql(pm.variables.get(\"localSchemaName\"));",
+                  "        pm.expect(data.version).to.eql(Number(pm.variables.get(\"localSchemaVersion\")));",
+                  "        console.log(\"Persisted state:\", data.state?.name ?? data.state);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9.3 Submit Local JSON Schema Envelope (JSON Schema + Rules + Policy)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"my-local-schema\\\", \\\"version\\\": \\\"1.0.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": true}\",\n  \"rulesJson\": \"[]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": \\\"104521\\\"}\"\n  ],\n  \"sampleInvalidFixtures\": [],\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      }\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{localSchemaName}}",
+                "versions",
+                "{{localSchemaVersion}}"
+              ]
+            },
+            "description": "Template for submitting a local JSON Schema (Draft 2020-12 or Draft-07) together with optional companion rulesJson, sampleValidFixtures, sampleInvalidFixtures, identifierConfig, and validationPolicy.steps. Replace schemaJson/rulesJson with your local contract content and set localSchemaName / localSchemaVersion."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created or 409 Conflict if version already exists\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Local JSON schema persisted\", function () {",
+                  "        const jsonData = pm.response.json();",
+                  "        const data = jsonData.data ?? jsonData;",
+                  "        pm.expect(data.schemaName).to.eql(pm.variables.get(\"localSchemaName\"));",
+                  "        pm.expect(data.version).to.eql(Number(pm.variables.get(\"localSchemaVersion\")));",
+                  "        console.log(\"Persisted state:\", data.state?.name ?? data.state);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9.4 Inspect Local Schema Version Detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}?includeUnscheduled=true&includeRawJsonSchema=true",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{localSchemaName}}",
+                "versions",
+                "{{localSchemaVersion}}"
+              ],
+              "query": [
+                {
+                  "key": "includeUnscheduled",
+                  "value": "true"
+                },
+                {
+                  "key": "includeRawJsonSchema",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Inspects the uploaded local schema version, including lifecycle state, contract group, semanticVersion, extracted fields, quality rules, validationPolicy, identifierConfig, and any persisted .error.json diagnostics."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Returns local schema metadata and compiled JSON Schema\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const data = jsonData.data ?? jsonData;",
+                  "    pm.expect(data.schemaName).to.eql(pm.variables.get(\"localSchemaName\"));",
+                  "    pm.expect(data.version).to.eql(Number(pm.variables.get(\"localSchemaVersion\")));",
+                  "    pm.expect(data.rawJsonSchema).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9.5 Sign Off Local Schema (Unvalidated -> Validated)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signedOffBy\": \"local.developer@education.gov.uk\"\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/signoff",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{localSchemaName}}",
+                "versions",
+                "{{localSchemaVersion}}",
+                "signoff"
+              ]
+            },
+            "description": "Optional step: run this only if 9.2 or 9.3 persisted your local schema in 'Unvalidated' state due to non-blocking warning findings, promoting it to 'Validated' before activation."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Promoted to Validated\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const data = jsonData.data ?? jsonData;",
+                  "    pm.expect(data.state?.name ?? data.state).to.eql(\"Validated\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9.6 Activate / Schedule Local Schema Version",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lifecycleAction\": \"Activate\",\n  \"conflictResolution\": \"{{localSchemaConflictResolution}}\",\n  \"confirmMissingEffectiveDate\": true\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{localSchemaName}}",
+                "versions",
+                "{{localSchemaVersion}}",
+                "schedule"
+              ]
+            },
+            "description": "Activates {{localSchemaName}} v{{localSchemaVersion}} immediately so it can accept submissions. Includes confirmMissingEffectiveDate=true and conflictResolution={{localSchemaConflictResolution}} (default: RetirePreviousImmediately) so both initial v1 activation and subsequent v2+ upgrades succeed cleanly. To schedule a future window instead, add effectiveFromUtc and set lifecycleAction to 'Schedule'."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Local schema version is Active or Scheduled\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const data = jsonData.data ?? jsonData;",
+                  "    pm.expect(data.state?.name ?? data.state).to.be.oneOf([\"Active\", \"Scheduled\"]);",
+                  "    pm.expect(data.effectiveFromUtc).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     }
