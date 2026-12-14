@@ -13,6 +13,7 @@ using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.AzureFunctions.Admin.Events;
 using EstateDataCollection.AzureFunctions.Admin.PageBase;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
@@ -211,7 +212,15 @@ public class FunctionEndpointAndEventArchitectureTests
         // Workflow runtime wiring must be resolvable from real host DI (ADR 0028 / ADR 0029 / ADR 0030).
         scope.ServiceProvider.GetRequiredService<IPipelineRegistry>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IPipelineDispatcher>().Should().NotBeNull();
-        scope.ServiceProvider.GetServices<IBuiltInPipeline>().Should().HaveCount(3);
+        var builtInPipelines = scope.ServiceProvider.GetServices<IBuiltInPipeline>().ToList();
+        builtInPipelines.Should().HaveCount(4);
+        builtInPipelines.Select(pipeline => pipeline.Name).Should().BeEquivalentTo(
+        [
+            PipelineNames.SubmissionDraft,
+            PipelineNames.SubmissionStatus,
+            PipelineNames.SubmissionFinalise,
+            PipelineNames.SchemaVerify
+        ]);
         scope.ServiceProvider.GetRequiredService<IPipelineQueue>().Should().BeOfType<NullPipelineQueue>();
 
         var workflowSteps = scope.ServiceProvider.GetServices<IWorkflowStep>().ToList();

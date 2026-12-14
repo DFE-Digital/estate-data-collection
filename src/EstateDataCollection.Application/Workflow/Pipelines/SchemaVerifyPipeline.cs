@@ -30,6 +30,10 @@ public sealed class SchemaVerifyPipeline : IBuiltInPipeline
     [
         new(WorkflowStepIds.JsonSchema),
         new(WorkflowStepIds.IdentifierExtraction),
+        new(WorkflowStepIds.PayloadEntityEnrichment, Required: false),
+        new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false),
+        new(WorkflowStepIds.ReferenceDataEnrichment, Required: false),
+        new(WorkflowStepIds.CdeViewEnrichment, Required: false),
         new(WorkflowStepIds.QualityRules,
             RunCondition: WorkflowStepCondition.Always)
     ];
