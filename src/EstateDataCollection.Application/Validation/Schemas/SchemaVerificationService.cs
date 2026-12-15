@@ -237,11 +237,11 @@ public sealed partial class SchemaVerificationService(
             }
         }
 
-        if (candidateRules is { Count: > 0 })
+        if (candidateRules is { Count: > 0 } || effectivePolicy.Steps is { Count: > 0 })
         {
             RunConsistencyCheck(
                 candidateSchema is not null ? rawSchemaJson : null,
-                candidateRules,
+                candidateRules ?? [],
                 effectiveAnalyserProfile,
                 effectivePolicy,
                 groupProfile,

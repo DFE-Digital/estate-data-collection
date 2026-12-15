@@ -8,6 +8,7 @@ using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Engine;
 
@@ -31,6 +32,12 @@ public abstract class WorkflowStepBase : IWorkflowStep
     /// Defaults to <c>false</c> (opt-in); core structural/quality steps override to <c>true</c>.
     /// </summary>
     public virtual bool DefaultEnabled => false;
+
+    /// <summary>
+    /// Code-enforced governance restriction tier governing which layers may disable this step or narrow its
+    /// allowed operations (ADR 0032). Defaults to <see cref="WorkflowStepGovernanceTier.SchemaConfigurable"/>.
+    /// </summary>
+    public virtual WorkflowStepGovernanceTier GovernanceTier => WorkflowStepGovernanceTier.SchemaConfigurable;
 
     /// <summary>
     /// Optional set of operations supported by this step. Null permits all operations.

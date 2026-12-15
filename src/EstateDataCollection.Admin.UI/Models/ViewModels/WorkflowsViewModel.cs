@@ -178,6 +178,31 @@ public sealed record WorkflowsViewModel(
         };
     }
 
+    public static (string Text, string CssClass) MapGovernanceTier(WorkflowStepGovernanceTier tier)
+    {
+        return tier switch
+        {
+            WorkflowStepGovernanceTier.SecurityInvariant => ("Security invariant", "govuk-tag govuk-tag--red"),
+            WorkflowStepGovernanceTier.PlatformGoverned => ("Platform governed", "govuk-tag govuk-tag--orange"),
+            WorkflowStepGovernanceTier.GroupGoverned => ("Group governed", "govuk-tag govuk-tag--blue"),
+            WorkflowStepGovernanceTier.SchemaConfigurable => ("Schema configurable", "govuk-tag govuk-tag--grey"),
+            _ => (tier.ToString(), "govuk-tag govuk-tag--grey")
+        };
+    }
+
+    public static string FormatDomainLabel(WorkflowPipelineDomain domain)
+    {
+        return domain switch
+        {
+            WorkflowPipelineDomain.SubmissionPayload => "Submission payload",
+            WorkflowPipelineDomain.FileIngestion => "File ingestion",
+            WorkflowPipelineDomain.FileTriage => "File triage",
+            WorkflowPipelineDomain.SchemaGovernance => "Schema governance",
+            WorkflowPipelineDomain.General => "General",
+            _ => domain.ToString()
+        };
+    }
+
     public static string FormatCategoryLabel(WorkflowEngineCategory category)
     {
         return category switch
@@ -228,6 +253,14 @@ public sealed record WorkflowsViewModel(
                 .Select(WorkflowPipelineStepRowViewModel.From)
                 .ToList();
 
+            var domainLabel = pipeline.Domain is { } domainNode
+                ? FormatDomainLabel(domainNode.Key)
+                : FormatDomainLabel(WorkflowPipelineDomain.SubmissionPayload);
+
+            var continuations = (pipeline.Continuations ?? [])
+                .Select(c => $"{c.WaitingForEvent} -> {string.Join(", ", c.TargetPipelines)}")
+                .ToList();
+
             groups.Add(new WorkflowPipelineGroupViewModel(
                 SequenceNumber: i + 1,
                 Name: pipeline.Name,
@@ -238,7 +271,9 @@ public sealed record WorkflowsViewModel(
                 OperationKindDisplay: operationKindDisplay,
                 Triggers: triggers,
                 Steps: steps,
-                RawPipelineJson: JsonSerializer.Serialize(pipeline, PipelinePrettyOptions)));
+                RawPipelineJson: JsonSerializer.Serialize(pipeline, PipelinePrettyOptions),
+                DomainLabel: domainLabel,
+                Continuations: continuations));
         }
 
         return groups;
@@ -255,13 +290,17 @@ public sealed record WorkflowPipelineGroupViewModel(
     string OperationKindDisplay,
     IReadOnlyList<string> Triggers,
     IReadOnlyList<WorkflowPipelineStepRowViewModel> Steps,
-    string RawPipelineJson)
+    string RawPipelineJson,
+    string DomainLabel = "Submission payload",
+    IReadOnlyList<string>? Continuations = null)
 {
     public bool HasOperationKind => !string.IsNullOrWhiteSpace(OperationKindDisplay);
 
     public bool HasTriggers => Triggers.Count > 0;
 
     public bool HasSteps => Steps.Count > 0;
+
+    public bool HasContinuations => Continuations is { Count: > 0 };
 
     public string StepCountShortDisplay =>
         $"{Steps.Count} step{(Steps.Count == 1 ? string.Empty : "s")}";
@@ -283,7 +322,9 @@ public sealed record WorkflowPipelineStepRowViewModel(
     string ConditionLabel,
     string DependsOnDisplay,
     string StatusText,
-    string StatusTagCssClass)
+    string StatusTagCssClass,
+    string GovernanceTierText = "Schema configurable",
+    string GovernanceTierCssClass = "govuk-tag govuk-tag--grey")
 {
     public bool HasDependencies => DependsOnDisplay != "—";
 
@@ -292,6 +333,8 @@ public sealed record WorkflowPipelineStepRowViewModel(
     public static WorkflowPipelineStepRowViewModel From(WorkflowPipelineStepInfo info)
     {
         var (statusText, statusCss) = WorkflowsViewModel.MapActivationStatus(info.Status.Key);
+        var (tierText, tierCss) = WorkflowsViewModel.MapGovernanceTier(
+            info.GovernanceTier?.Key ?? WorkflowStepGovernanceTier.SchemaConfigurable);
         return new WorkflowPipelineStepRowViewModel(
             Order: info.Order,
             StepId: info.StepId,
@@ -305,7 +348,9 @@ public sealed record WorkflowPipelineStepRowViewModel(
             ConditionLabel: WorkflowsViewModel.FormatConditionLabel(info.RunCondition.Key),
             DependsOnDisplay: info.DependsOnSteps is { Count: > 0 } deps ? string.Join(", ", deps) : "—",
             StatusText: statusText,
-            StatusTagCssClass: statusCss);
+            StatusTagCssClass: statusCss,
+            GovernanceTierText: tierText,
+            GovernanceTierCssClass: tierCss);
     }
 }
 
@@ -321,7 +366,9 @@ public sealed record WorkflowStepCatalogRowViewModel(
     string StatusTagCssClass,
     string SupportedOperationsDisplay,
     int SchemaOptInCount,
-    int SchemaOptOutCount)
+    int SchemaOptOutCount,
+    string GovernanceTierText = "Schema configurable",
+    string GovernanceTierCssClass = "govuk-tag govuk-tag--grey")
 {
     public string SchemaOverridesDisplay =>
         SchemaOptInCount == 0 && SchemaOptOutCount == 0
@@ -331,6 +378,8 @@ public sealed record WorkflowStepCatalogRowViewModel(
     public static WorkflowStepCatalogRowViewModel From(WorkflowStepCatalogItem item)
     {
         var (statusText, statusCss) = WorkflowsViewModel.MapActivationStatus(item.Status.Key);
+        var (tierText, tierCss) = WorkflowsViewModel.MapGovernanceTier(
+            item.GovernanceTier?.Key ?? WorkflowStepGovernanceTier.SchemaConfigurable);
         var instanceOverride = item.InstanceDefaultOverride.HasValue
             ? (item.InstanceDefaultOverride.Value ? "Enabled" : "Disabled")
             : "—";
@@ -351,7 +400,9 @@ public sealed record WorkflowStepCatalogRowViewModel(
             StatusTagCssClass: statusCss,
             SupportedOperationsDisplay: opsDisplay,
             SchemaOptInCount: item.SchemaOptInCount,
-            SchemaOptOutCount: item.SchemaOptOutCount);
+            SchemaOptOutCount: item.SchemaOptOutCount,
+            GovernanceTierText: tierText,
+            GovernanceTierCssClass: tierCss);
     }
 }
 

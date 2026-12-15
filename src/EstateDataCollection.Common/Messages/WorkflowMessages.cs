@@ -172,4 +172,27 @@ public static class WorkflowMessages
         "Unique rule requires at least one field in 'fields' or 'implementation.fields'.";
     public static string UniqueRuleMissingFields(string? ruleId) =>
         $"Unique rule '{ruleId}' does not specify any fields.";
+
+    public static string StepSkippedResumedFromBookmark(string runtimeAddress, string resumeAtStepId) =>
+        $"Skipped step '{runtimeAddress}' because pipeline resumed at '{resumeAtStepId}'";
+    public static string StepSuspendedAwaitingExternal(string waitingForEvent, string correlationKey) =>
+        $"Suspended awaiting external event '{waitingForEvent}' (correlation '{correlationKey}')";
+    public static string StepNotFoundForResume(string pipelineName, string resumeAtStepId) =>
+        $"Cannot resume pipeline '{pipelineName}': step '{resumeAtStepId}' was not found in the pipeline definition.";
+    public static string BookmarkNotFound(string pipelineName, string correlationKey) =>
+        $"No workflow bookmark was found for pipeline '{pipelineName}' with correlation key '{correlationKey}'.";
+    public static string BookmarkNotSuspended(string pipelineName, string correlationKey, object status) =>
+        $"Workflow bookmark for pipeline '{pipelineName}' (correlation '{correlationKey}') cannot be resumed because its status is '{status}'.";
+    public static string BookmarkConflict(string pipelineName, string correlationKey) =>
+        $"Workflow bookmark for pipeline '{pipelineName}' (correlation '{correlationKey}') was modified concurrently.";
+    public static string BookmarkExpired(string pipelineName, string correlationKey, DateTimeOffset expiresAtUtc) =>
+        $"Workflow bookmark for pipeline '{pipelineName}' (correlation '{correlationKey}') expired at {expiresAtUtc:O}.";
+    public static string BookmarkRehydratorNotRegistered(string entityType) =>
+        $"No workflow context rehydrator is registered for entity type '{entityType}'.";
+    public static string BookmarkMissingEntityType(string pipelineName, string correlationKey) =>
+        $"Workflow bookmark for pipeline '{pipelineName}' (correlation '{correlationKey}') does not declare an EntityType for context rehydration.";
+    public static string GovernanceBlockedDisable(string stepName, object governanceTier) =>
+        $"Governance policy blocked attempt to disable '{stepName}' (tier: {governanceTier}).";
+    public static string GovernanceBlockedOperationNarrowing(string stepName, object governanceTier) =>
+        $"Governance policy blocked attempt to narrow operations on '{stepName}' (tier: {governanceTier}).";
 }

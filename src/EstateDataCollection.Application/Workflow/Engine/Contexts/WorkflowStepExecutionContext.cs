@@ -17,7 +17,8 @@ public sealed record WorkflowStepExecutionContext(
     WorkflowStepPolicy? SchemaStepPolicy,
     bool EffectiveEnabled,
     bool PreviousStepSucceeded,
-    long StartedTimestamp = 0)
+    long StartedTimestamp = 0,
+    bool AllowSchemaOperationNarrowing = true)
 {
     public string RuntimeAddress => Address.ToString();
 
@@ -36,7 +37,7 @@ public sealed record WorkflowStepExecutionContext(
             return false;
         }
 
-        if (SchemaStepPolicy?.Operations is { Count: > 0 } allowedOperations)
+        if (AllowSchemaOperationNarrowing && SchemaStepPolicy?.Operations is { Count: > 0 } allowedOperations)
         {
             var operationName = operationKind.ToString();
             return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));

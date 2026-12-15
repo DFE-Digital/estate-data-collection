@@ -134,6 +134,9 @@
                                     Pipeline: <code class="dfe-code-badge">@group.Name</code>
                                 </li>
                                 <li>
+                                    Domain: <code class="dfe-code-badge">@group.DomainLabel</code>
+                                </li>
+                                <li>
                                     Error Policy: <code class="dfe-code-badge">@group.ErrorPolicyLabel</code>
                                 </li>
                                 @if (group.HasOperationKind)
@@ -152,6 +155,16 @@
                                         }
                                     </li>
                                 }
+                                @if (group.HasContinuations)
+                                {
+                                    <li>
+                                        Async Continuations:
+                                        @foreach (var continuation in group.Continuations!)
+                                        {
+                                            <code class="dfe-code-badge govuk-!-margin-right-1">@continuation</code>
+                                        }
+                                    </li>
+                                }
                             </ul>
 
                             @if (group.HasSteps)
@@ -164,6 +177,7 @@
                                             <th scope="col" class="govuk-table__header">Runtime Address</th>
                                             <th scope="col" class="govuk-table__header">Step &amp; Process</th>
                                             <th scope="col" class="govuk-table__header">Binding</th>
+                                            <th scope="col" class="govuk-table__header">Governance</th>
                                             <th scope="col" class="govuk-table__header">Condition &amp; Dependencies</th>
                                             <th scope="col" class="govuk-table__header">Default Status</th>
                                         </tr>
@@ -191,6 +205,9 @@
                                                 </td>
                                                 <td class="govuk-table__cell">
                                                     <strong class="@step.RequirementTagCssClass">@step.RequirementLabel</strong>
+                                                </td>
+                                                <td class="govuk-table__cell">
+                                                    <strong class="@step.GovernanceTierCssClass">@step.GovernanceTierText</strong>
                                                 </td>
                                                 <td class="govuk-table__cell govuk-body-s">
                                                     <div>@step.ConditionLabel</div>
@@ -244,6 +261,7 @@
                     <tr class="govuk-table__row">
                         <th scope="col" class="govuk-table__header">Step Address</th>
                         <th scope="col" class="govuk-table__header">Name &amp; Kind</th>
+                        <th scope="col" class="govuk-table__header">Governance</th>
                         <th scope="col" class="govuk-table__header">Code Default</th>
                         <th scope="col" class="govuk-table__header">Instance Override</th>
                         <th scope="col" class="govuk-table__header">Effective Status</th>
@@ -263,6 +281,9 @@
                                 <div class="govuk-body-s govuk-!-margin-bottom-0">
                                     @step.KindLabel &middot; @step.ProcessName
                                 </div>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <strong class="@step.GovernanceTierCssClass">@step.GovernanceTierText</strong>
                             </td>
                             <td class="govuk-table__cell">@step.CodeDefaultLabel</td>
                             <td class="govuk-table__cell">@step.InstanceOverrideLabel</td>

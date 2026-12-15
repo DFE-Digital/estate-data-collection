@@ -82,13 +82,14 @@ public sealed class GetWorkflowCatalogUseCase(
                 step.DefaultEnabled,
                 policy: null,
                 validationOptions,
-                groupProfile: defaultGroupProfile);
+                groupProfile: defaultGroupProfile,
+                governanceTier: step.GovernanceTier);
 
             var status = ResolveActivationStatus(
                 step.DefaultEnabled,
                 hasInstanceOverride ? instanceOverride : null,
                 hasGroupOverride ? groupOverride : null);
-            IReadOnlyList<Node<WorkflowOperationKind>>? supportedOps = step is WorkflowStepBase stepBase && stepBase.SupportedOperations is { Count: > 0 } ops
+            IReadOnlyList<Node<WorkflowOperationKind>>? supportedOps = step.SupportedOperations is { Count: > 0 } ops
                 ? ops.Select(o => (Node<WorkflowOperationKind>)o)
                     .OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase)
                     .ToArray()
@@ -104,7 +105,8 @@ public sealed class GetWorkflowCatalogUseCase(
                 Status: status,
                 SupportedOperations: supportedOps,
                 SchemaOptInCount: optInCounts.GetValueOrDefault(step.StepId),
-                SchemaOptOutCount: optOutCounts.GetValueOrDefault(step.StepId)));
+                SchemaOptOutCount: optOutCounts.GetValueOrDefault(step.StepId),
+                GovernanceTier: (Node<WorkflowStepGovernanceTier>)step.GovernanceTier));
         }
 
         // 2. Build Pipelines & Ordered Step Bindings
@@ -148,7 +150,8 @@ public sealed class GetWorkflowCatalogUseCase(
                         step.DefaultEnabled,
                         policy: null,
                         validationOptions,
-                        groupProfile: defaultGroupProfile);
+                        groupProfile: defaultGroupProfile,
+                        governanceTier: step.GovernanceTier);
                     status = ResolveActivationStatus(
                         step.DefaultEnabled,
                         hasInstanceOverride ? instanceOverride : null,
@@ -168,7 +171,8 @@ public sealed class GetWorkflowCatalogUseCase(
                     DependsOnSteps: binding.DependsOnSteps ?? [],
                     DefaultEnabled: defaultEnabled,
                     EffectiveDefaultEnabled: effectiveEnabled,
-                    Status: status));
+                    Status: status,
+                    GovernanceTier: step is not null ? (Node<WorkflowStepGovernanceTier>)step.GovernanceTier : null));
             }
 
             var triggerDescriptors = def.Triggers
@@ -181,7 +185,9 @@ public sealed class GetWorkflowCatalogUseCase(
                 Triggers: triggerDescriptors,
                 Steps: stepInfos,
                 OperationKind: def.OperationKind.HasValue ? (Node<WorkflowOperationKind>)def.OperationKind.Value : null,
-                ErrorPolicy: (Node<WorkflowErrorPolicy>)def.ErrorPolicy));
+                ErrorPolicy: (Node<WorkflowErrorPolicy>)def.ErrorPolicy,
+                Domain: (Node<WorkflowPipelineDomain>)def.Domain,
+                Continuations: def.Continuations));
         }
 
         // 3. Build Engines & Statuses (Workflow Step Engines + Quality Rule Engines + Contract Analyser)

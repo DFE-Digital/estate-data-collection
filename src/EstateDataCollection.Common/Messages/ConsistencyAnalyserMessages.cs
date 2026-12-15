@@ -62,4 +62,13 @@ public static class ConsistencyAnalyserMessages
 
     public static string DisabledStepAmbientReference(string ruleId, string ambientToken, string requiredStepName) =>
         $"Rule '{ruleId}' references ambient context '{ambientToken}', but workflow step '{requiredStepName}' is disabled for this contract's effective policy.";
+
+    public static string UnknownWorkflowStepPolicy(string stepName) =>
+        $"Workflow step policy references unknown step '{stepName}', which is not registered in the workflow catalog.";
+
+    public static string GovernanceCannotDisableStep(string stepName, object governanceTier, string contractGroup) =>
+        $"Schema policy cannot disable workflow step '{stepName}' because its governance tier is '{governanceTier}' (contract group '{contractGroup}').";
+
+    public static string GovernanceCannotNarrowStepOperations(string stepName, object governanceTier, string contractGroup) =>
+        $"Schema policy cannot narrow allowed operations on workflow step '{stepName}' because its governance tier is '{governanceTier}' (contract group '{contractGroup}').";
 }

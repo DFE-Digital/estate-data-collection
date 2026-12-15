@@ -113,4 +113,23 @@ public enum ErrorCodes
     SubmissionNotFound = 5001,
 
     #endregion
+
+    #region Workflow
+
+    [Display(Name = "Workflow.BookmarkNotFound", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkNotFound = 7000,
+
+    [Display(Name = "Workflow.BookmarkConflict", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkConflict = 7001,
+
+    [Display(Name = "Workflow.BookmarkExpired", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkExpired = 7002,
+
+    [Display(Name = "Workflow.RehydratorNotRegistered", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowRehydratorNotRegistered = 7003,
+
+    [Display(Name = "Workflow.StepNotFoundInPipeline", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowStepNotFoundInPipeline = 7004,
+
+    #endregion
 }

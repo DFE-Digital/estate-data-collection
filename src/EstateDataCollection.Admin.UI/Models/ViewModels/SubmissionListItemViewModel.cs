@@ -32,6 +32,7 @@ public sealed record SubmissionListItemViewModel(
             SubmissionAuditOutcomeStatus.Succeeded
                 or SubmissionAuditOutcomeStatus.ReadyToFinalise
                 or SubmissionAuditOutcomeStatus.Finalised => "govuk-tag govuk-tag--green",
+            SubmissionAuditOutcomeStatus.AwaitingExternal => "govuk-tag govuk-tag--blue",
             SubmissionAuditOutcomeStatus.SavedWithPendingErrors
                 or SubmissionAuditOutcomeStatus.DraftPendingErrors
                 or SubmissionAuditOutcomeStatus.DraftAwaitingPayload => "govuk-tag govuk-tag--yellow",

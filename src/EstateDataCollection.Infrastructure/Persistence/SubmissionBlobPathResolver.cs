@@ -208,6 +208,23 @@ internal static class SubmissionBlobPathResolver
         return $"{normalised}audit/{auditFileName.TrimStart('/')}";
     }
 
+    public static string ResolveWorkflowBookmarkPrefix(string? pipelineName)
+    {
+        if (string.IsNullOrWhiteSpace(pipelineName))
+        {
+            return string.Empty;
+        }
+
+        return $"{SanitiseBlobPathSegment(pipelineName)}/";
+    }
+
+    public static string BuildWorkflowBookmarkBlobName(string pipelineName, string correlationKey)
+    {
+        var safePipeline = SanitiseBlobPathSegment(pipelineName);
+        var safeCorrelation = SanitiseBlobPathSegment(correlationKey);
+        return $"{safePipeline}/{safeCorrelation}.json";
+    }
+
     public static string SanitiseBlobPathSegment(string value)
     {
         var sanitised = value.Trim()

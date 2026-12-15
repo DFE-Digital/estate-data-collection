@@ -5,7 +5,9 @@ using EstateDataCollection.Application.Abstraction.Cde;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
+using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Workflow.Bookmarks;
 using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine;
@@ -35,7 +37,8 @@ public static class DependencyInjection
         typeof(NullCdeViewProvider),
         typeof(NullIdentifierIndexRepository),
         typeof(NullReferenceDataProvider),
-        typeof(NullPipelineQueue)
+        typeof(NullPipelineQueue),
+        typeof(NullWorkflowBookmarkStore)
     ];
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -114,6 +117,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IIdentifierIndexRepository>(NullIdentifierIndexRepository.Instance);
         services.TryAddSingleton<IReferenceDataProvider>(NullReferenceDataProvider.Instance);
         services.TryAddSingleton<IPipelineQueue>(NullPipelineQueue.Instance);
+        services.TryAddSingleton<IWorkflowBookmarkStore>(NullWorkflowBookmarkStore.Instance);
         return services;
     }
 

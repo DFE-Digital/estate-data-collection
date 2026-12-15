@@ -3,6 +3,7 @@ using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Catalog;
 
@@ -19,4 +20,5 @@ public sealed record WorkflowStepCatalogItem(
     Node<WorkflowStepActivationStatus> Status,
     IReadOnlyList<Node<WorkflowOperationKind>>? SupportedOperations = null,
     int SchemaOptInCount = 0,
-    int SchemaOptOutCount = 0);
+    int SchemaOptOutCount = 0,
+    Node<WorkflowStepGovernanceTier>? GovernanceTier = null);

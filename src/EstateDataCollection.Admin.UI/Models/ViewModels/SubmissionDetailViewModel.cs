@@ -218,6 +218,7 @@ public sealed record SubmissionDetailViewModel(
                             var procCss = p.Outcome switch
                             {
                                 SubmissionProcessOutcome.Succeeded => "govuk-tag govuk-tag--green",
+                                SubmissionProcessOutcome.AwaitingExternal => "govuk-tag govuk-tag--blue",
                                 SubmissionProcessOutcome.Skipped
                                     or SubmissionProcessOutcome.Missing
                                     or SubmissionProcessOutcome.ValidationErrorsFound => "govuk-tag govuk-tag--yellow",

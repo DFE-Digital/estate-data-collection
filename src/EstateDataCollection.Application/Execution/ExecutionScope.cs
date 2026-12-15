@@ -207,6 +207,16 @@ public sealed class ExecutionScope : IDisposable
             : operation();
     }
 
+    public void SetOriginExecutionId(Guid originExecutionId)
+    {
+        if (originExecutionId == Guid.Empty)
+        {
+            return;
+        }
+
+        SetContext("execution.origin_id", originExecutionId.ToString());
+    }
+
     public void SetPipeline(string pipelineName)
     {
         if (string.IsNullOrWhiteSpace(pipelineName))
@@ -544,6 +554,29 @@ public sealed class ExecutionScope : IDisposable
             descriptor,
             new ProcessStepDetails(SubmissionProcessOutcome.Skipped, itemCount, summary, engineOverride),
             durationMs: 0,
+            engineOverride,
+            activity: null,
+            errorCode: null,
+            errors: null,
+            runtimeAddress: runtimeAddress);
+    }
+
+    public void RecordAwaitingExternal(
+        SubmissionProcessDescriptor descriptor,
+        string waitingForEvent,
+        string correlationKey,
+        long durationMs = 0,
+        string? summary = null,
+        string? engineOverride = null,
+        string? runtimeAddress = null)
+    {
+        SetContext("workflow.waiting_for_event", waitingForEvent);
+        SetContext("workflow.correlation_key", correlationKey);
+
+        RecordStep(
+            descriptor,
+            new ProcessStepDetails(SubmissionProcessOutcome.AwaitingExternal, ItemCount: 1, Summary: summary, EngineOverride: engineOverride),
+            durationMs: durationMs,
             engineOverride,
             activity: null,
             errorCode: null,

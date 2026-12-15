@@ -6,12 +6,14 @@ using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Validation.Consistency;
 
@@ -21,11 +23,29 @@ namespace EstateDataCollection.Application.Validation.Consistency;
 /// severity/threshold inversions, required-vs-conditional-optional conflicts,
 /// and ambient references targeting disabled workflow steps (ADR 0029).
 /// </summary>
-public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAnalyser
+public sealed partial class ContractConsistencyAnalyser(
+    IEnumerable<IWorkflowStep>? registeredSteps = null
+) : IContractConsistencyAnalyser
 {
     private const int MaxAstDepth = 12;
     private const string EngineIdValue = "contract-consistency-analyser";
     private const string SourceTag = "Consistency";
+    private const string GovernancePolicyViolationCheckKey = "governance_policy_violation";
+
+    private static readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> BuiltInStepGovernanceFallback =
+        new Dictionary<string, WorkflowStepGovernanceTier>(StringComparer.OrdinalIgnoreCase)
+        {
+            [WorkflowStepIds.JsonSchema] = WorkflowStepGovernanceTier.GroupGoverned,
+            [WorkflowStepIds.IdentifierExtraction] = WorkflowStepGovernanceTier.GroupGoverned,
+            [WorkflowStepIds.QualityRules] = WorkflowStepGovernanceTier.GroupGoverned,
+            [WorkflowStepIds.PayloadEntityEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
+            [WorkflowStepIds.CrossSubmissionEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
+            [WorkflowStepIds.ReferenceDataEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
+            [WorkflowStepIds.CdeViewEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable
+        };
+
+    private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
+        BuildStepGovernanceCatalog(registeredSteps);
 
     private static readonly HashSet<string> CelReservedWords = new(StringComparer.Ordinal)
     {
@@ -77,7 +97,9 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         ValidationOptions? validationOptions = null,
         ContractGroupProfile? groupProfile = null)
     {
-        if (rules is not { Count: > 0 })
+        var hasRules = rules is { Count: > 0 };
+        var hasStepPolicies = validationPolicy?.Steps is { Count: > 0 };
+        if (!hasRules && !hasStepPolicies)
         {
             return new ContractConsistencyReport([], [], []);
         }
@@ -134,8 +156,21 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             }
         }
 
+        // 0. Non-downgradable workflow step governance checks (ADR 0032): runs even when a schema has no quality rules.
+        if (hasStepPolicies)
+        {
+            AnalyseWorkflowStepGovernance(validationPolicy!, groupProfile, AddFinding);
+        }
+
+        if (!hasRules)
+        {
+            return new ContractConsistencyReport(findings, errors, warnings);
+        }
+
+        var ruleList = rules!;
+
         // 1. Runbook dependency graph checks (DAG, missing target, later stage)
-        AnalyseRunbookGraph(rules, AddFinding);
+        AnalyseRunbookGraph(ruleList, AddFinding);
 
         // 2. Parse JSON Schema AST if available
         SchemaAstNode? rootAst = null;
@@ -149,7 +184,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         var unconditionalRequiredRules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var conditionalOptionalRules = new List<(string CanonicalFieldKey, string FieldName, string RuleId, string PropertyPath)>();
 
-        foreach (var rule in rules)
+        foreach (var rule in ruleList)
         {
             var ruleId = string.IsNullOrWhiteSpace(rule.Id) ? "rule" : rule.Id.Trim();
             var normalizedTargetPath = NormaliseRulePath(rule.Path);
@@ -268,7 +303,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         if (effectiveProfile.DisabledStepAmbientReferences != AnalyserCheckSeverity.Off)
         {
             AnalyseDisabledStepAmbientReferences(
-                rules,
+                ruleList,
                 profile,
                 validationPolicy,
                 validationOptions,
@@ -292,6 +327,13 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             rawCheck is not string checkKey ||
             string.IsNullOrWhiteSpace(checkKey))
         {
+            return true;
+        }
+
+        if (string.Equals(checkKey.Trim(), GovernancePolicyViolationCheckKey, StringComparison.OrdinalIgnoreCase))
+        {
+            // Governance violations are strictly non-downgradable Errors regardless of ContractAnalyserProfile (ADR 0032).
+            effectiveSeverity = RuleSeverity.Error;
             return true;
         }
 
@@ -326,6 +368,99 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             default:
                 return true;
         }
+    }
+
+    private void AnalyseWorkflowStepGovernance(
+        SchemaValidationPolicy validationPolicy,
+        ContractGroupProfile? groupProfile,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
+    {
+        var groupName = string.IsNullOrWhiteSpace(groupProfile?.Name)
+            ? ContractGroupNames.Default
+            : groupProfile.Name;
+
+        foreach (var (rawStepKey, stepPolicy) in validationPolicy.Steps)
+        {
+            if (string.IsNullOrWhiteSpace(rawStepKey) || stepPolicy is null)
+            {
+                continue;
+            }
+
+            var stepKey = rawStepKey.Trim();
+            var propertyPath = $"/validationPolicy/steps/{stepKey}";
+
+            if (!_stepGovernanceById.TryGetValue(stepKey, out var governanceTier))
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    propertyPath,
+                    ConsistencyAnalyserMessages.UnknownWorkflowStepPolicy(stepKey),
+                    "GOVERNANCE-UNKNOWN-STEP",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey
+                    });
+                continue;
+            }
+
+            var schemaCanDisableOrNarrow = WorkflowStepActivationResolver.CanSchemaRestrictOperations(
+                governanceTier,
+                groupProfile);
+
+            if (!stepPolicy.Enabled && !schemaCanDisableOrNarrow)
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    propertyPath,
+                    ConsistencyAnalyserMessages.GovernanceCannotDisableStep(stepKey, governanceTier, groupName),
+                    "GOVERNANCE-STEP-DISABLE",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey,
+                        ["governanceTier"] = governanceTier.ToString(),
+                        ["contractGroup"] = groupName
+                    });
+            }
+
+            if (stepPolicy.Operations is { Count: > 0 } && !schemaCanDisableOrNarrow)
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    $"{propertyPath}/operations",
+                    ConsistencyAnalyserMessages.GovernanceCannotNarrowStepOperations(stepKey, governanceTier, groupName),
+                    "GOVERNANCE-STEP-OPERATIONS",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey,
+                        ["governanceTier"] = governanceTier.ToString(),
+                        ["contractGroup"] = groupName
+                    });
+            }
+        }
+    }
+
+    private static IReadOnlyDictionary<string, WorkflowStepGovernanceTier> BuildStepGovernanceCatalog(
+        IEnumerable<IWorkflowStep>? registeredSteps)
+    {
+        var map = new Dictionary<string, WorkflowStepGovernanceTier>(
+            BuiltInStepGovernanceFallback,
+            StringComparer.OrdinalIgnoreCase);
+
+        if (registeredSteps is not null)
+        {
+            foreach (var step in registeredSteps)
+            {
+                if (step is not null && !string.IsNullOrWhiteSpace(step.StepId))
+                {
+                    map[step.StepId.Trim()] = step.GovernanceTier;
+                }
+            }
+        }
+
+        return map;
     }
 
     private static void AnalyseDisabledStepAmbientReferences(

@@ -14,5 +14,6 @@ public enum SubmissionAuditOutcomeStatus
     ReadyToFinalise = 5,
     DraftPendingErrors = 6,
     Rejected = 7,
-    Failed = 8
+    Failed = 8,
+    AwaitingExternal = 9
 }

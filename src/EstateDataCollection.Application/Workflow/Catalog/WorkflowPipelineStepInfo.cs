@@ -2,6 +2,7 @@ using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Common;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Catalog;
 
@@ -21,4 +22,5 @@ public sealed record WorkflowPipelineStepInfo(
     IReadOnlyList<string> DependsOnSteps,
     bool? DefaultEnabled,
     bool? EffectiveDefaultEnabled,
-    Node<WorkflowStepActivationStatus> Status);
+    Node<WorkflowStepActivationStatus> Status,
+    Node<WorkflowStepGovernanceTier>? GovernanceTier = null);

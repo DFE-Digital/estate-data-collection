@@ -9,6 +9,7 @@ using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Steps;
 
@@ -21,6 +22,8 @@ public sealed class QualityRulesWorkflowStep(
     public override string StepName => Address;
 
     public override bool DefaultEnabled => true;
+
+    public override WorkflowStepGovernanceTier GovernanceTier => WorkflowStepGovernanceTier.GroupGoverned;
 
     public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.QualityRulesValidator;
 

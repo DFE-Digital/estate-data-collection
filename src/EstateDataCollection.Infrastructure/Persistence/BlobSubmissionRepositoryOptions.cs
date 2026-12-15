@@ -29,4 +29,7 @@ public class BlobSubmissionRepositoryOptions : Common.Markers.IOption<BlobSubmis
 
     [Required, MinLength(1)]
     public string ReferenceDataContainerName { get; init; } = "reference-data";
+
+    [Required, MinLength(1)]
+    public string WorkflowBookmarksContainerName { get; init; } = "workflow-bookmarks";
 }
