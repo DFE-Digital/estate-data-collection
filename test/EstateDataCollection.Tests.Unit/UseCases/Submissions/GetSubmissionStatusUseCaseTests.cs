@@ -176,7 +176,7 @@ public class GetSubmissionStatusUseCaseTests
             {
                 Steps = new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [WorkflowStepIds.IdentifierExtraction] = new(
+                    [WorkflowStepIds.PayloadEntityEnrichment] = new(
                         enabled: true,
                         operations: [nameof(WorkflowOperationKind.SubmissionFinalise)])
                 }
@@ -201,6 +201,7 @@ public class GetSubmissionStatusUseCaseTests
         result.IsReadyToFinalise.Should().BeTrue();
         scope.PipelineName.Should().Be(PipelineNames.SubmissionStatus);
         scope.Processes.Should().Contain(p => p.RuntimeAddress == "submission-status.json-schema");
-        scope.Processes.Should().NotContain(p => p.RuntimeAddress == "submission-status.identifier-extraction");
+        scope.Processes.Should().Contain(p => p.RuntimeAddress == "submission-status.identifier-extraction");
+        scope.Processes.Should().NotContain(p => p.RuntimeAddress == "submission-status.payload-entity-enrichment");
     }
 }
