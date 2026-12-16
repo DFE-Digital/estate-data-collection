@@ -110,6 +110,17 @@ public class SubmitSchemaUseCase(
             }
         }
 
+        if (request.FilePolicy is not null)
+        {
+            var filePolicyValidation = request.FilePolicy.ValidateDefinition();
+            if (filePolicyValidation.IsFailure)
+            {
+                return await PersistInvalidRequestAsync(
+                    request, validFixtures, invalidFixtures, filePolicyValidation.Error, "filePolicy",
+                    normalisedGroup, validatedRequestSemVer, cancellationToken);
+            }
+        }
+
         var resolvedInputs = odcsParser.ResolveInputs(
             request.SchemaJson,
             request.RulesJson,
@@ -123,7 +134,7 @@ public class SubmitSchemaUseCase(
                 normalisedGroup, validatedRequestSemVer, cancellationToken);
         }
 
-        var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, _, embeddedVersion, parsedValidationPolicy) = resolvedInputs.Value;
+        var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, _, embeddedVersion, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
         var effectiveSemanticVersion = validatedRequestSemVer;
         if (effectiveSemanticVersion is null &&
             SemanticVersionValue.TryParse(embeddedVersion, out var parsedEmbeddedSemVer))
@@ -164,18 +175,31 @@ public class SubmitSchemaUseCase(
         }
 
         var effectiveValidationPolicy = request.ValidationPolicy ?? parsedValidationPolicy;
+        var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var rulesParam = string.IsNullOrWhiteSpace(effectiveRulesJson) ? null : effectiveRulesJson;
 
-        var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-            effectiveSchemaJson,
-            rulesParam,
-            validFixtures,
-            invalidFixtures,
-            request.IdentifierConfig,
-            cancellationToken,
-            effectiveValidationPolicy,
-            ambientFixtures: null,
-            groupProfile: groupProfile);
+        var verification = effectiveFilePolicy is not null
+            ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                effectiveSchemaJson,
+                rulesParam,
+                validFixtures,
+                invalidFixtures,
+                request.IdentifierConfig,
+                cancellationToken,
+                effectiveValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile,
+                filePolicy: effectiveFilePolicy)
+            : await schemaVerifier.VerifyCandidateSchemaAsync(
+                effectiveSchemaJson,
+                rulesParam,
+                validFixtures,
+                invalidFixtures,
+                request.IdentifierConfig,
+                cancellationToken,
+                effectiveValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -207,7 +231,8 @@ public class SubmitSchemaUseCase(
                 report,
                 cancellationToken,
                 group: normalisedGroup,
-                semanticVersion: effectiveSemanticVersion);
+                semanticVersion: effectiveSemanticVersion,
+                filePolicy: effectiveFilePolicy);
 
             if (invalidPersist.IsFailure)
             {
@@ -232,7 +257,8 @@ public class SubmitSchemaUseCase(
                 report,
                 out warningReport,
                 group: normalisedGroup,
-                semanticVersion: effectiveSemanticVersion);
+                semanticVersion: effectiveSemanticVersion,
+                filePolicy: effectiveFilePolicy);
         }
         catch (Exception ex)
         {
@@ -303,7 +329,8 @@ public class SubmitSchemaUseCase(
             defaultPath,
             cancellationToken,
             group: group,
-            semanticVersion: semanticVersion);
+            semanticVersion: semanticVersion,
+            filePolicy: request.FilePolicy);
 
         if (persist.IsFailure)
         {
@@ -331,7 +358,8 @@ public class SubmitSchemaUseCase(
             ValidationPolicy: metadata.ValidationPolicy,
             HasErrorReport: hasErrorReport,
             ErrorSummary: metadata.ErrorSummary,
-            Issues: issues);
+            Issues: issues,
+            FilePolicy: metadata.FilePolicy);
     }
 
     private static string? TryExtractJsonSchemaSemanticVersion(string? rawSchemaJson)

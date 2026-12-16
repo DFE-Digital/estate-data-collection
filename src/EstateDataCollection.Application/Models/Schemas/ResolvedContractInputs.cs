@@ -8,5 +8,6 @@ public sealed record ResolvedContractInputs(
     string? RawOdcsYaml,
     string? ContractId = null,
     string? Version = null,
-    SchemaValidationPolicy? ValidationPolicy = null
+    SchemaValidationPolicy? ValidationPolicy = null,
+    SchemaFilePolicy? FilePolicy = null
 );

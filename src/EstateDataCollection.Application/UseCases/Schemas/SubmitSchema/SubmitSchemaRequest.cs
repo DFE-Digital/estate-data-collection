@@ -14,5 +14,6 @@ public sealed record SubmitSchemaRequest(
     SchemaIdentifierConfig? IdentifierConfig = null,
     SchemaValidationPolicy? ValidationPolicy = null,
     string? Group = null,
-    string? SemanticVersion = null
+    string? SemanticVersion = null,
+    SchemaFilePolicy? FilePolicy = null
 );

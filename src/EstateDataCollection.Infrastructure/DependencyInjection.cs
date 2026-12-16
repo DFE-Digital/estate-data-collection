@@ -2,10 +2,12 @@ using Azure.Identity;
 using Azure.Storage.Blobs;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Cde;
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Abstraction.Workflow;
+using EstateDataCollection.Application.Files;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Workflow.Bookmarks;
 using EstateDataCollection.Application.Workflow.Dispatch;
@@ -15,7 +17,9 @@ using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Domain.Cde;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Infrastructure.Configuration;
+using EstateDataCollection.Infrastructure.Persistence.Files;
 using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow.Cde;
 using EstateDataCollection.Infrastructure.Workflow.Pipelines;
@@ -23,6 +27,7 @@ using EstateDataCollection.Infrastructure.Workflow.ReferenceData;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using static System.StringComparison;
 
 namespace EstateDataCollection.Infrastructure;
@@ -38,7 +43,29 @@ public static class DependencyInjection
         typeof(NullIdentifierIndexRepository),
         typeof(NullReferenceDataProvider),
         typeof(NullPipelineQueue),
-        typeof(NullWorkflowBookmarkStore)
+        typeof(NullWorkflowBookmarkStore),
+        typeof(NullSubmissionFileStore),
+        typeof(NullLandingBlobStore),
+        typeof(NullSasTokenGenerator)
+    ];
+
+    /// <summary>
+    /// Public-only Landing Storage options, validators, and implementations excluded from shared
+    /// <see cref="AddInfrastructure"/> scanning so <c>AzureFunctions.Admin</c> remains strictly isolated
+    /// from Landing Storage configuration, DI registrations, and credentials.
+    /// </summary>
+    private static readonly HashSet<Type> PublicOnlyOptionAndValidatorTypes =
+    [
+        typeof(LandingBlobStorageOptions),
+        typeof(LandingBlobStorageOptionsValidator)
+    ];
+
+    private static readonly HashSet<Type> ExplicitlyRegisteredFileProviderTypes =
+    [
+        typeof(BlobSubmissionFileStore),
+        typeof(BlobLandingBlobStore),
+        typeof(EntraUserDelegationSasGenerator),
+        typeof(AzuriteSharedKeySasGenerator)
     ];
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -56,8 +83,9 @@ public static class DependencyInjection
         services.AddAzureBlobStorage(configuration);
 
         services
-            .AddConfigOptions(localAssembly, appAssembly)
+            .AddConfigOptions(PublicOnlyOptionAndValidatorTypes, localAssembly, appAssembly)
             .AddCdeViewProvider(configuration)
+            .AddCoreFileStorageProvider(configuration)
             .Scan(scan => scan
                 .FromAssemblies(localAssembly)
                 .AddClasses(classes => classes.AssignableToAny(
@@ -75,6 +103,7 @@ public static class DependencyInjection
                     .AssignableTo<IInfrastructure>()
                     .Where(t =>
                         !NullFallbackProviderTypes.Contains(t) &&
+                        !ExplicitlyRegisteredFileProviderTypes.Contains(t) &&
                         !typeof(ISchemaValidator).IsAssignableFrom(t) &&
                         !typeof(IQualityRuleEngine).IsAssignableFrom(t) &&
                         !typeof(IRuleContextEnricher).IsAssignableFrom(t) &&
@@ -88,6 +117,87 @@ public static class DependencyInjection
                 .AsSelf()
                 .WithTransientLifetime())
             .AddNullWorkflowProviders();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers Core Storage <see cref="ISubmissionFileStore"/> when <c>Files:Provider</c> is
+    /// <see cref="FileStorageProviderKind.AzureBlob"/>, falling back to <see cref="NullSubmissionFileStore"/>.
+    /// Safe for both Public and Admin hosts (Admin reads Core envelopes only; zero Landing Storage access).
+    /// </summary>
+    public static IServiceCollection AddCoreFileStorageProvider(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var fileOptions = configuration.GetSection(FileManagementOptions.SectionName).Get<FileManagementOptions>()
+                          ?? new FileManagementOptions();
+
+        if (fileOptions.Provider == FileStorageProviderKind.AzureBlob)
+        {
+            services.AddScoped<ISubmissionFileStore, BlobSubmissionFileStore>();
+            return services;
+        }
+
+        services.AddSingleton<ISubmissionFileStore>(NullSubmissionFileStore.Instance);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers Public-only Landing Storage configuration (<c>Blob:Landing</c>), runtime options validation,
+    /// keyed <c>"Landing"</c> <see cref="BlobServiceClient"/>, <see cref="ILandingBlobStore"/>, and
+    /// <see cref="ISasTokenGenerator"/> (Entra User Delegation SAS in hosted environments; dev-only Azurite Shared Key SAS locally).
+    /// Must ONLY be called from <c>EstateDataCollection.AzureFunctions.Public</c>.
+    /// </summary>
+    public static IServiceCollection AddPublicFileStorage(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.AddRuntimeValidatedOption<LandingBlobStorageOptions, LandingBlobStorageOptionsValidator>();
+        services.TryAddSingleton<LandingBlobServiceClientProvider>();
+
+        services.AddKeyedSingleton<BlobServiceClient>(
+            LandingBlobStorageOptions.KeyedClientName,
+            (sp, _) =>
+            {
+                var provider = sp.GetRequiredService<LandingBlobServiceClientProvider>();
+                var result = provider.GetClient();
+                if (result.IsFailure)
+                {
+                    throw new InvalidOperationException(result.Error.Description);
+                }
+
+                return result.Value.Client;
+            });
+
+        var fileOptions = configuration.GetSection(FileManagementOptions.SectionName).Get<FileManagementOptions>()
+                          ?? new FileManagementOptions();
+
+        if (fileOptions.Provider != FileStorageProviderKind.AzureBlob)
+        {
+            return services;
+        }
+
+        services.Replace(ServiceDescriptor.Scoped<ILandingBlobStore, BlobLandingBlobStore>());
+        services.TryAddSingleton<EntraUserDelegationSasGenerator>();
+        services.TryAddSingleton<AzuriteSharedKeySasGenerator>();
+
+        services.Replace(ServiceDescriptor.Singleton<ISasTokenGenerator>(sp =>
+        {
+            var env = sp.GetService<IHostEnvironment>();
+            var isLocal = env is not null && (env.IsDevelopment() || env.IsEnvironment("Testing"));
+            var landingOpts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<LandingBlobStorageOptions>>().Value;
+            var hasEntraTarget = !string.IsNullOrWhiteSpace(
+                                     LandingBlobStorageOptionsValidator.FirstNonEmpty(
+                                         configuration["EDC_LANDING_STORAGE_BLOB_ENDPOINT"],
+                                         landingOpts.BlobEndpoint,
+                                         configuration["EDC_LANDING_STORAGE_ACCOUNT_NAME"],
+                                         landingOpts.AccountName));
+
+            return isLocal && !hasEntraTarget
+                ? sp.GetRequiredService<AzuriteSharedKeySasGenerator>()
+                : sp.GetRequiredService<EntraUserDelegationSasGenerator>();
+        }));
 
         return services;
     }
@@ -118,6 +228,9 @@ public static class DependencyInjection
         services.TryAddSingleton<IReferenceDataProvider>(NullReferenceDataProvider.Instance);
         services.TryAddSingleton<IPipelineQueue>(NullPipelineQueue.Instance);
         services.TryAddSingleton<IWorkflowBookmarkStore>(NullWorkflowBookmarkStore.Instance);
+        services.TryAddSingleton<ISubmissionFileStore>(NullSubmissionFileStore.Instance);
+        services.TryAddSingleton<ILandingBlobStore>(NullLandingBlobStore.Instance);
+        services.TryAddSingleton<ISasTokenGenerator>(NullSasTokenGenerator.Instance);
         return services;
     }
 

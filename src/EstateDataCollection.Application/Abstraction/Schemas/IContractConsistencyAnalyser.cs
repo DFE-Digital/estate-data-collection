@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Markers;
@@ -23,5 +24,17 @@ public interface IContractConsistencyAnalyser : IApplication
         ContractGroupProfile? groupProfile = null)
     {
         return Analyse(rawSchemaJson, rules);
+    }
+
+    ContractConsistencyReport Analyse(ContractConsistencyAnalysisRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Analyse(
+            request.RawSchemaJson,
+            request.Rules,
+            request.Profile,
+            request.ValidationPolicy,
+            request.ValidationOptions,
+            request.GroupProfile);
     }
 }

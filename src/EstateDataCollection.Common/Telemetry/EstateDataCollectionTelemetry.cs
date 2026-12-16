@@ -32,4 +32,28 @@ public static class EstateDataCollectionTelemetry
             "edc.submission.audit.events",
             unit: "{event}",
             description: "Count of submission audit events recorded by action, outcome status, and HTTP status.");
+
+    public static readonly Counter<long> FileUploadsInitiated =
+        ApplicationMeter.CreateCounter<long>(
+            "edc.files.uploads_initiated",
+            unit: "{upload}",
+            description: "Count of submission file uploads initiated via the Public API.");
+
+    public static readonly Counter<long> FileTriageVerdicts =
+        ApplicationMeter.CreateCounter<long>(
+            "edc.files.triage_verdicts",
+            unit: "{verdict}",
+            description: "Count of Defender and post-scan file triage verdicts by outcome and reason.");
+
+    public static readonly Counter<long> FileBytesIngested =
+        ApplicationMeter.CreateCounter<long>(
+            "edc.files.bytes_ingested",
+            unit: "By",
+            description: "Total clean binary bytes ingested into Core Storage after security scanning and validation.");
+
+    public static readonly Histogram<double> FileTriageDurationMs =
+        ApplicationMeter.CreateHistogram<double>(
+            "edc.files.triage_duration_ms",
+            unit: "ms",
+            description: "Duration of file triage pipeline executions in milliseconds.");
 }

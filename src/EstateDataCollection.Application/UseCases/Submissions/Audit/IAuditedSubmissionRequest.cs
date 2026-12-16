@@ -11,4 +11,6 @@ public interface IAuditedSubmissionRequest
     string AuditActionName { get; }
 
     Guid InitialSubmissionId { get; }
+
+    ExecutionTriggerKind TriggerKind => ExecutionTriggerKind.HttpEndpoint;
 }

@@ -10,4 +10,5 @@ namespace EstateDataCollection.Application.Workflow.ContextItems;
 /// </summary>
 public sealed record SchemaContextItem(
     ResolvedSchema Schema,
-    SchemaValidationPolicy Policy) : IWorkflowContextItem;
+    SchemaValidationPolicy Policy,
+    SchemaFilePolicy? FilePolicy = null) : IWorkflowContextItem;

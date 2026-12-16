@@ -279,6 +279,9 @@ public static class AppRoutes
             public const string UpdateSubmission = "submissions/{submissionId:guid}";
             public const string CheckSubmission = "submissions/{submissionId:guid}/check";
             public const string FinaliseSubmission = "submissions/{submissionId:guid}/finalise";
+            public const string SubmissionFiles = "submissions/{submissionId:guid}/files";
+            public const string SubmissionFileDetail = "submissions/{submissionId:guid}/files/{fileId:guid}";
+            public const string SubmissionFileContent = "submissions/{submissionId:guid}/files/{fileId:guid}/content";
         }
 
         public const string About = $"{Root}/{Templates.About}";
@@ -348,6 +351,21 @@ public static class AppRoutes
         public static string FinaliseSubmission(Guid submissionId)
         {
             return $"{Root}/{Templates.FinaliseSubmission}".FormatWith(new { submissionId });
+        }
+
+        public static string SubmissionFiles(Guid submissionId)
+        {
+            return $"{Root}/{Templates.SubmissionFiles}".FormatWith(new { submissionId });
+        }
+
+        public static string SubmissionFileDetail(Guid submissionId, Guid fileId)
+        {
+            return $"{Root}/{Templates.SubmissionFileDetail}".FormatWith(new { submissionId, fileId });
+        }
+
+        public static string SubmissionFileContent(Guid submissionId, Guid fileId)
+        {
+            return $"{Root}/{Templates.SubmissionFileContent}".FormatWith(new { submissionId, fileId });
         }
     }
 }

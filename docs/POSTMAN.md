@@ -88,6 +88,10 @@ The collection is organized into ten logical folders reflecting the EDC Public, 
   - Attempts to submit v4 at `semanticVersion: "1.0.0"` after v3 was registered at `"1.1.0"`, verifying the default `submission` group's `SameOrLower = Reject` guardrail (`409 Conflict`, `Schema.VersionRejectedByPolicy`, ADR 0029).
 - **`2.21 Reject Conflicting Contract Group Ownership (409 Schema.GroupConflict)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4`):
   - Attempts to submit v4 under `"group": "other-group"` for a schema already owned by `"submission"`, verifying ADR 0029 group-ownership enforcement (`409 Conflict`, `Schema.GroupConflict`).
+- **`2.22 Update Schema Details (File Policy, Validation Policy & Identifier Config)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Updates `filePolicy`, `validationPolicy`, and `identifierConfig` on an existing schema version without changing its lifecycle state (enforces platform file ceilings and workflow step governance tiers).
+- **`2.23 Update Schema File Policy Only (Enable / Configure Attachments)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Focused `filePolicy`-only update to enable/disable attachments, narrow `allowedExtensions`, configure per-file/submission limits, rejected-file finalisation posture, or named `categories`.
 
 ### `3. Public Schema Discovery & Catalogue (Public API)`
 - **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/schemas?includeFields=true`):
@@ -199,6 +203,22 @@ Interactive helper folder for verifying, uploading, inspecting, signing off, and
   - Optional step if your local schema landed in `Unvalidated` state due to non-blocking warnings.
 - **`9.6 Activate / Schedule Local Schema Version`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule`):
   - Activates `{{localSchemaName}}` v`{{localSchemaVersion}}` immediately using `confirmMissingEffectiveDate: true` and `conflictResolution: "{{localSchemaConflictResolution}}"` (handles both initial v1 activation and replacing an existing active version). Add `effectiveFromUtc` and change `lifecycleAction` to `"Schedule"` for future-dated windows.
+- **`9.7 Update Local Schema Details (File Policy, Validation Policy & Identifier Config)`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule`):
+  - Updates `filePolicy`, `validationPolicy`, and/or `identifierConfig` on your local uploaded schema version without changing its lifecycle state.
+
+### `10. Submission File Attachments (Public API)`
+- **`10.0 Enable File Policy on Target Schema (Admin API)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Enables `filePolicy` on `{{schemaName}}` v1 via the Admin API so `10.1` can immediately initiate file uploads.
+- **`10.1 Initiate File Upload (202 Accepted + SAS)`** (`POST {{baseUrl}}/submissions/{{submissionId}}/files`):
+  - Runs the `file-upload-preflight` pipeline (`file-policy-validation` → `file-quota-check` → `file-await-external-scan`), persists a permanent `SubmissionFileEnvelope` and workflow suspension bookmark, and returns `202 Accepted` with `uploadUrl`, `requiredHeaders` (`x-ms-blob-type: BlockBlob`), `Location`, and `Retry-After: 5`.
+- **`10.2 List Submission File Attachments (200 OK + ETag)`** (`GET {{baseUrl}}/submissions/{{submissionId}}/files`):
+  - Returns safe, redacted file projections (`Node<TEnum>`) and aggregate `summary` counts with weak `ETag` conditional caching (`304 Not Modified`).
+- **`10.3 Get Single File Attachment Status (O(1) Point Read)`** (`GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}`):
+  - Point-reads the file envelope with lazy `Expired`/`isScanStale` status, `Retry-After: 3` while in-flight, and `ETag` conditional polling.
+- **`10.4 Download Clean Ready File Content (Config-Gated)`** (`GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}/content`):
+  - Streams non-buffered verified clean bytes when `Files:Download:Enabled = true`; returns `403 File.DownloadDisabled` by default.
+- **`10.5 Delete / Dismiss File Attachment (Draft Only)`** (`DELETE {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}`):
+  - Soft-deletes/dismisses a draft file envelope under ETag optimistic concurrency and deletes its ephemeral landing or Core draft binary (`403 Submission.AlreadyFinalised` once finalised).
 
 ## Environment Variables Reference
 
@@ -242,6 +262,9 @@ Interactive helper folder for verifying, uploading, inspecting, signing off, and
 | `cdcSubmissionId` | Auto-populated by 4.1 / 4.2 / 6.3 | *(Managed dynamically)* | *(Managed dynamically)* |
 | `ccdBaselineSubmissionId` | Auto-populated by 7.3 | *(Managed dynamically)* | *(Managed dynamically)* |
 | `ccdV3SubmissionId` | Auto-populated by 7.8 | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileId` | Auto-populated by 10.1 (`POST /submissions/{id}/files`) | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileUploadUrl` | Auto-populated by 10.1 (short-lived Landing Storage SAS `PUT` URL) | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileETag` | Auto-populated by 10.1 / 10.3 for `If-None-Match` (`304`) polling | *(Managed dynamically)* | *(Managed dynamically)* |
 
 > [!TIP]
 > **Quick start with Authentication enabled (Local or Azure Dev):**

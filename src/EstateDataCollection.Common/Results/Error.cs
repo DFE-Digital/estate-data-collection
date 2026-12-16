@@ -86,6 +86,16 @@ public sealed record Error
         return new Error(code.GetName(), code.GetMessage(args), ErrorType.Unexpected);
     }
 
+    public static Error ServiceUnavailable(string code, string? description = null)
+    {
+        return new Error(code, description, ErrorType.ServiceUnavailable);
+    }
+
+    public static Error ServiceUnavailable(ErrorCodes code, object? args = null)
+    {
+        return new Error(code.GetName(), code.GetMessage(args), ErrorType.ServiceUnavailable);
+    }
+
     public static Error Validation(string code, string? description = null,
         IReadOnlyList<ValidationError>? errors = null)
     {

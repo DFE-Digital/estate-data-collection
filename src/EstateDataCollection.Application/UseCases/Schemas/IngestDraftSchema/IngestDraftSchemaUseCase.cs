@@ -102,7 +102,7 @@ public sealed partial class IngestDraftSchemaUseCase(
                 resolvedInputs.Error, "odcs", contractGroup, prelimRawVersionText, cancellationToken);
         }
 
-        var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, metadataContractId, rawVersionText, parsedValidationPolicy) = resolvedInputs.Value;
+        var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, metadataContractId, rawVersionText, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
         var metadataVersion = TryParseMajorVersion(rawVersionText);
         string? embeddedVersionText = rawVersionText;
 
@@ -211,16 +211,28 @@ public sealed partial class IngestDraftSchemaUseCase(
             : effectiveSchemaJson;
         var rulesParam = string.IsNullOrWhiteSpace(effectiveRulesJson) ? null : effectiveRulesJson;
 
-        var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-            schemaParam,
-            rulesParam,
-            artifact.SampleValidFixtures,
-            artifact.SampleInvalidFixtures,
-            artifact.IdentifierConfig,
-            cancellationToken,
-            parsedValidationPolicy,
-            ambientFixtures: null,
-            groupProfile: groupProfile);
+        var verification = parsedFilePolicy is not null
+            ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                schemaParam,
+                rulesParam,
+                artifact.SampleValidFixtures,
+                artifact.SampleInvalidFixtures,
+                artifact.IdentifierConfig,
+                cancellationToken,
+                parsedValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile,
+                filePolicy: parsedFilePolicy)
+            : await schemaVerifier.VerifyCandidateSchemaAsync(
+                schemaParam,
+                rulesParam,
+                artifact.SampleValidFixtures,
+                artifact.SampleInvalidFixtures,
+                artifact.IdentifierConfig,
+                cancellationToken,
+                parsedValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -253,7 +265,8 @@ public sealed partial class IngestDraftSchemaUseCase(
                 report,
                 cancellationToken,
                 contractGroup,
-                effectiveSemanticVersion);
+                effectiveSemanticVersion,
+                parsedFilePolicy);
 
             if (persistFailed.IsFailure)
             {
@@ -290,7 +303,8 @@ public sealed partial class IngestDraftSchemaUseCase(
                 report,
                 out warningReport,
                 contractGroup,
-                effectiveSemanticVersion);
+                effectiveSemanticVersion,
+                parsedFilePolicy);
         }
         catch (Exception ex)
         {

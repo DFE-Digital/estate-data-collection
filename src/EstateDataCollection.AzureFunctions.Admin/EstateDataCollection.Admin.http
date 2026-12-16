@@ -151,6 +151,36 @@ x-functions-key: {{adminFunctionKey}}
 }
 
 
+### 2.8 Update Schema Details — File Policy & Validation Policy (Without Changing Lifecycle State)
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "filePolicy": {
+    "enabled": true,
+    "allowedExtensions": [".pdf", ".jpg", ".jpeg", ".png"],
+    "maxFileSizeMb": 25,
+    "maxSubmissionTotalSizeMb": 200,
+    "maxFilesPerSubmission": 20,
+    "unsafeFileFinalisationPolicy": "AllowAutoDeleted",
+    "invalidFileFinalisationPolicy": "AllowAutoDeleted",
+    "extractGpsCoordinates": false,
+    "categories": [
+      {
+        "name": "supporting-evidence",
+        "description": "Supporting PDF survey reports",
+        "allowedExtensions": [".pdf"],
+        "maxFileSizeMb": 25,
+        "maxFiles": 5,
+        "minFiles": 0,
+        "required": false
+      }
+    ]
+  }
+}
+
+
 ### 2.8 Deprecate Schema Version
 PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
 Content-Type: application/json

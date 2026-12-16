@@ -32,4 +32,7 @@ public class BlobSubmissionRepositoryOptions : Common.Markers.IOption<BlobSubmis
 
     [Required, MinLength(1)]
     public string WorkflowBookmarksContainerName { get; init; } = "workflow-bookmarks";
+
+    [Required, MinLength(1)]
+    public string OrganisationsContainerName { get; init; } = "organisations";
 }

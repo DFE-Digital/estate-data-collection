@@ -50,4 +50,34 @@ public static class SubmissionProcessCatalog
 
     public static readonly SubmissionProcessDescriptor CdeViewEnrichment =
         new("CdeViewEnrichment", "cde-view-enrichment");
+
+    public static readonly SubmissionProcessDescriptor FilePolicyValidation =
+        new("FilePolicyValidation", "file-policy-validation");
+
+    public static readonly SubmissionProcessDescriptor FileQuotaCheck =
+        new("FileQuotaCheck", "file-quota-check");
+
+    public static readonly SubmissionProcessDescriptor FileAwaitExternalScan =
+        new("FileAwaitExternalScan", "file-await-external-scan");
+
+    public static readonly SubmissionProcessDescriptor MintFileUploadSas =
+        new("BlobStorage:MintFileUploadSas", "azure-blob-sas");
+
+    public static readonly SubmissionProcessDescriptor SaveFileEnvelope =
+        new("BlobStorage:SaveFileEnvelope", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor GetFileEnvelope =
+        new("BlobStorage:GetFileEnvelope", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor ListFileEnvelopes =
+        new("BlobStorage:ListFileEnvelopes", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor DeleteFileBinary =
+        new("BlobStorage:DeleteFileBinary", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor DownloadFileContent =
+        new("BlobStorage:DownloadFileContent", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor FileReadinessEvaluation =
+        new("FileReadinessEvaluation", "file-readiness-evaluator");
 }

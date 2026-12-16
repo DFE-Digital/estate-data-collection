@@ -42,7 +42,8 @@ public static class OdcsContractParserExtensions
                 RawOdcsYaml: odcsYaml,
                 ContractId: parsed.Value.ContractId,
                 Version: parsed.Value.Version,
-                ValidationPolicy: parsed.Value.ValidationPolicy));
+                ValidationPolicy: parsed.Value.ValidationPolicy,
+                FilePolicy: parsed.Value.FilePolicy));
         }
 
         if (parser is not null && !string.IsNullOrWhiteSpace(schemaJson) && parser.IsOdcsYaml(schemaJson, fileName))
@@ -61,7 +62,8 @@ public static class OdcsContractParserExtensions
                 RawOdcsYaml: schemaJson,
                 ContractId: parsed.Value.ContractId,
                 Version: parsed.Value.Version,
-                ValidationPolicy: parsed.Value.ValidationPolicy));
+                ValidationPolicy: parsed.Value.ValidationPolicy,
+                FilePolicy: parsed.Value.FilePolicy));
         }
 
         return Result<ResolvedContractInputs>.Success(new ResolvedContractInputs(

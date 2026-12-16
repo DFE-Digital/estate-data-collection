@@ -40,6 +40,9 @@ We use the [Michael Nygard ADR format](http://thinkrelevance.com/blog/2011/11/15
 | [**0028**](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md) | Standardised `WorkflowStepBase`, Runner Factory, Typed Context Items, Runtime Addresses, and Layered Default-Off Switches | `Accepted` | 2026-12 |
 | [**0029**](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md) | Contract Group Namespacing, SemVer Schema Update Policies, and Profile-Driven Contract Analysis | `Accepted` | 2026-12 |
 | [**0030**](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md) | Medal-Agnostic `ICdeViewProvider` Streaming Datasets and Pure Null Object Providers | `Accepted` | 2026-12 |
+| [**0031**](decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md) | Context-Item-Driven `WorkflowContext`, Typed `IWorkflowInfoState` Outcomes, and Lightweight Durable Workflow Bookmarks | `Proposed` | 2026-12 |
+| [**0032**](decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md) | Workflow Step Governance Tiers, Monotonic Policy Ceilings, and Dual-Gate Static/Runtime Enforcement | `Proposed` | 2026-12 |
+| [**0033**](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md) | Consolidated File Configuration, Composable File Pipelines, Coordinator-Driven Inspection, and Zero-License OSS Libraries | `Proposed` | 2026-12 |
 
 ---
 

@@ -46,7 +46,10 @@ public sealed class VerifySchemaEndpointTests(AzuriteFixture fixture)
             "cross-submission-enrichment",
             "reference-data-enrichment",
             "cde-view-enrichment",
-            "contract-consistency-analyser"
+            "contract-consistency-analyser",
+            "file-policy-validation",
+            "file-quota-check",
+            "file-await-external-scan"
         ]);
     }
 

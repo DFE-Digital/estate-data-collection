@@ -4,7 +4,8 @@ namespace EstateDataCollection.Application.UseCases.Schemas.ScheduleSchema;
 
 /// <summary>
 /// Request to assign or update effective dates (EffectiveFromUtc / EffectiveToUtc), lifecycle state,
-/// per-schema-version identifier configuration, or validation policy for an already-ingested schema version via the Internal Admin API.
+/// per-schema-version identifier configuration, validation policy, or file policy for an already-ingested
+/// schema version via the Internal Admin API.
 /// </summary>
 public sealed record ScheduleSchemaRequest(
     string SchemaName,
@@ -15,5 +16,6 @@ public sealed record ScheduleSchemaRequest(
     SchemaIdentifierConfig? IdentifierConfig = null,
     SchemaValidationPolicy? ValidationPolicy = null,
     ActiveVersionConflictResolution? ConflictResolution = null,
-    bool ConfirmMissingEffectiveDate = false
+    bool ConfirmMissingEffectiveDate = false,
+    SchemaFilePolicy? FilePolicy = null
 );

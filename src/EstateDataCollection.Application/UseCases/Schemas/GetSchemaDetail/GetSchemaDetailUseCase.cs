@@ -93,6 +93,7 @@ public sealed class GetSchemaDetailUseCase(
             SignedOffAtUtc: metadata.SignedOffAtUtc,
             DeletedAtUtc: metadata.DeletedAtUtc,
             Group: metadata.Group,
-            SemanticVersion: metadata.SemanticVersion);
+            SemanticVersion: metadata.SemanticVersion,
+            FilePolicy: metadata.FilePolicy);
     }
 }

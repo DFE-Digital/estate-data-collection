@@ -32,6 +32,8 @@ public sealed class ExecutionScope : IDisposable
     private readonly IActorContext? _actorContext;
     private readonly Activity? _rootActivity;
     private readonly ExecutionScope? _previousScope;
+    private bool _isAuditEnabled;
+    private bool _auditSuppressed;
 
     private ExecutionScope(
         Guid executionId,
@@ -120,7 +122,8 @@ public sealed class ExecutionScope : IDisposable
     public IReadOnlyDictionary<string, string> Context => _context;
     public IReadOnlyList<SubmissionProcessExecution> Processes => _processes;
 
-    public bool IsAuditEnabled { get; private set; }
+    public bool IsAuditEnabled => _isAuditEnabled && !_auditSuppressed;
+    public bool IsAuditSuppressed => _auditSuppressed;
     public string? SchemaName { get; private set; }
     public int? SchemaVersion { get; private set; }
     public SubmissionAuditOutcomeStatus? OutcomeStatus { get; private set; }
@@ -313,7 +316,17 @@ public sealed class ExecutionScope : IDisposable
             Identifier = identifier;
         }
 
-        IsAuditEnabled = true;
+        _isAuditEnabled = true;
+    }
+
+    /// <summary>
+    /// Suppresses durable submission audit persistence for this execution scope (e.g., to honour
+    /// <c>Files:ReadAuditMode</c> on read-only or <c>304 Not Modified</c> requests) while retaining
+    /// OpenTelemetry tracing and instrumentation logs.
+    /// </summary>
+    public void SuppressAudit()
+    {
+        _auditSuppressed = true;
     }
 
     public void SetResolvedSchema(int version, string? semanticVersion)

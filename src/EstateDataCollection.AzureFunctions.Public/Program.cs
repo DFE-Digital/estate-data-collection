@@ -27,6 +27,7 @@ builder.Services.AddPublicOpenApiDocs(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddPublicFileStorage(builder.Configuration);
 builder.Services.AddMonitoring(
     builder.Configuration,
     builder.Logging,

@@ -153,7 +153,12 @@ public sealed class SubmissionEvaluationService(
     {
         return ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SchemaResolution,
-            () => registry.GetExplicitSchemaAsync(schemaName, schemaVersion, cancellationToken),
+            async () =>
+            {
+                var raw = await registry.GetExplicitSchemaAsync(schemaName, schemaVersion, cancellationToken);
+                return raw ?? Result<ResolvedSchema>.Failure(
+                    Error.NotFound(ErrorCodes.SchemaNotFound, new { SchemaName = schemaName, Version = schemaVersion }));
+            },
             resolved => new ProcessStepDetails(Summary: $"{resolved.Metadata.Name} v{resolved.Metadata.Version}"));
     }
 

@@ -58,7 +58,7 @@ public sealed class WorkflowContext : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(schema);
 
-        SetItem(new SchemaContextItem(schema, schema.Metadata.EffectiveValidationPolicy));
+        SetItem(new SchemaContextItem(schema, schema.Metadata.EffectiveValidationPolicy, schema.Metadata.FilePolicy));
         SetItem(new PayloadContextItem(rawPayloadJson));
         SetItem(new SubmissionFlowContextItem(submissionId, IsDraftUpdate));
         SetItem(new AmbientRuleContextItem(ambientFixtures: ambientFixtures));

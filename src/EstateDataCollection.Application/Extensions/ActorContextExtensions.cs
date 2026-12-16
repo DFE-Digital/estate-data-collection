@@ -9,6 +9,33 @@ namespace EstateDataCollection.Application.Extensions;
 /// </summary>
 public static class ActorContextExtensions
 {
+    public const string AnonymousOrganisationKey = "anonymous";
+
+    /// <summary>
+    /// Resolves the owner organisation key from the authenticated caller's <see cref="IActorContext"/>,
+    /// using <see cref="IActorContext.ActorId"/> (falling back to <see cref="IActorContext.SubscriptionId"/>,
+    /// or <see cref="AnonymousOrganisationKey"/> when unauthenticated).
+    /// </summary>
+    public static string GetOwnerOrganisationKey(this IActorContext? actor)
+    {
+        if (actor is null)
+        {
+            return AnonymousOrganisationKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.ActorId))
+        {
+            return actor.ActorId.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.SubscriptionId))
+        {
+            return actor.SubscriptionId.Trim();
+        }
+
+        return AnonymousOrganisationKey;
+    }
+
     /// <summary>
     /// Projects an authenticated <see cref="IActorContext"/> to a non-secret <see cref="ActorContextDto"/>,
     /// returning <see langword="null"/> when the caller is anonymous or unauthenticated.

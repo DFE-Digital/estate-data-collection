@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Engine;
@@ -12,6 +13,7 @@ using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Workflow;
 
@@ -41,7 +43,10 @@ public sealed partial class ContractConsistencyAnalyser(
             [WorkflowStepIds.PayloadEntityEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
             [WorkflowStepIds.CrossSubmissionEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
             [WorkflowStepIds.ReferenceDataEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.CdeViewEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable
+            [WorkflowStepIds.CdeViewEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
+            [WorkflowStepIds.FilePolicyValidation] = WorkflowStepGovernanceTier.PlatformGoverned,
+            [WorkflowStepIds.FileQuotaCheck] = WorkflowStepGovernanceTier.PlatformGoverned,
+            [WorkflowStepIds.FileAwaitExternalScan] = WorkflowStepGovernanceTier.SecurityInvariant
         };
 
     private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
@@ -97,9 +102,32 @@ public sealed partial class ContractConsistencyAnalyser(
         ValidationOptions? validationOptions = null,
         ContractGroupProfile? groupProfile = null)
     {
+        return Analyse(new ContractConsistencyAnalysisRequest(
+            RawSchemaJson: rawSchemaJson,
+            Rules: rules,
+            Profile: profile,
+            ValidationPolicy: validationPolicy,
+            ValidationOptions: validationOptions,
+            GroupProfile: groupProfile));
+    }
+
+    public ContractConsistencyReport Analyse(ContractConsistencyAnalysisRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var rawSchemaJson = request.RawSchemaJson;
+        var rules = request.Rules;
+        var profile = request.Profile;
+        var validationPolicy = request.ValidationPolicy;
+        var validationOptions = request.ValidationOptions;
+        var groupProfile = request.GroupProfile;
+        var filePolicy = request.FilePolicy;
+        var fileOptions = request.FileManagementOptions;
+
         var hasRules = rules is { Count: > 0 };
         var hasStepPolicies = validationPolicy?.Steps is { Count: > 0 };
-        if (!hasRules && !hasStepPolicies)
+        var hasFilePolicy = filePolicy is not null;
+        if (!hasRules && !hasStepPolicies && !hasFilePolicy)
         {
             return new ContractConsistencyReport([], [], []);
         }
@@ -156,10 +184,15 @@ public sealed partial class ContractConsistencyAnalyser(
             }
         }
 
-        // 0. Non-downgradable workflow step governance checks (ADR 0032): runs even when a schema has no quality rules.
+        // 0. Non-downgradable workflow step & file policy governance checks (ADR 0032): runs even without quality rules.
         if (hasStepPolicies)
         {
             AnalyseWorkflowStepGovernance(validationPolicy!, groupProfile, AddFinding);
+        }
+
+        if (hasFilePolicy)
+        {
+            AnalyseFilePolicyGovernance(filePolicy!, fileOptions ?? new FileManagementOptions(), AddFinding);
         }
 
         if (!hasRules)
@@ -438,6 +471,192 @@ public sealed partial class ContractConsistencyAnalyser(
                         ["governanceTier"] = governanceTier.ToString(),
                         ["contractGroup"] = groupName
                     });
+            }
+        }
+    }
+
+    private static void AnalyseFilePolicyGovernance(
+        SchemaFilePolicy filePolicy,
+        FileManagementOptions platformOptions,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
+    {
+        var platformAllowed = platformOptions.GetEffectiveAllowedFileTypes();
+
+        void CheckExtensions(IReadOnlyList<string>? extensions, string path)
+        {
+            if (extensions is not { Count: > 0 })
+            {
+                return;
+            }
+
+            foreach (var rawExt in extensions)
+            {
+                if (string.IsNullOrWhiteSpace(rawExt))
+                {
+                    continue;
+                }
+
+                var ext = SchemaFileCategoryPolicy.NormaliseExtension(rawExt);
+                if (FileManagementOptions.AlwaysDeniedExtensions.Contains(ext))
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        path,
+                        $"Schema filePolicy cannot permit always-denied extension '{ext}'.",
+                        "GOVERNANCE-FILE-EXTENSION-DENIED",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["extension"] = ext
+                        });
+                }
+                else if (!platformAllowed.ContainsKey(ext))
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        path,
+                        $"Schema filePolicy extension '{ext}' is not in the platform Files:AllowedFileTypes allowlist.",
+                        "GOVERNANCE-FILE-EXTENSION-NOT-ALLOWED",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["extension"] = ext
+                        });
+                }
+            }
+        }
+
+        CheckExtensions(filePolicy.AllowedExtensions, "/filePolicy/allowedExtensions");
+
+        if (filePolicy.MaxFileSizeMb.HasValue && filePolicy.MaxFileSizeMb.Value > platformOptions.MaxFileSizeMb)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxFileSizeMb",
+                $"Schema filePolicy.maxFileSizeMb ({filePolicy.MaxFileSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxFileSizeMb} MB).",
+                "GOVERNANCE-FILE-MAX-SIZE",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxFileSizeMb.Value,
+                    ["ceiling"] = platformOptions.MaxFileSizeMb
+                });
+        }
+
+        if (filePolicy.MaxSubmissionTotalSizeMb.HasValue &&
+            filePolicy.MaxSubmissionTotalSizeMb.Value > platformOptions.MaxSubmissionTotalSizeMb)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxSubmissionTotalSizeMb",
+                $"Schema filePolicy.maxSubmissionTotalSizeMb ({filePolicy.MaxSubmissionTotalSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxSubmissionTotalSizeMb} MB).",
+                "GOVERNANCE-FILE-TOTAL-SIZE",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxSubmissionTotalSizeMb.Value,
+                    ["ceiling"] = platformOptions.MaxSubmissionTotalSizeMb
+                });
+        }
+
+        if (filePolicy.MaxFilesPerSubmission.HasValue &&
+            filePolicy.MaxFilesPerSubmission.Value > platformOptions.MaxFilesPerSubmission)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxFilesPerSubmission",
+                $"Schema filePolicy.maxFilesPerSubmission ({filePolicy.MaxFilesPerSubmission.Value}) exceeds platform ceiling ({platformOptions.MaxFilesPerSubmission}).",
+                "GOVERNANCE-FILE-MAX-COUNT",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxFilesPerSubmission.Value,
+                    ["ceiling"] = platformOptions.MaxFilesPerSubmission
+                });
+        }
+
+        if (platformOptions.DefaultUnsafeFilePolicy == RejectedFileFinalisationPolicy.BlockUntilDismissed &&
+            filePolicy.UnsafeFileFinalisationPolicy == RejectedFileFinalisationPolicy.AllowAutoDeleted)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/unsafeFileFinalisationPolicy",
+                "Schema filePolicy cannot weaken unsafeFileFinalisationPolicy below platform floor 'BlockUntilDismissed'.",
+                "GOVERNANCE-FILE-UNSAFE-POLICY",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (platformOptions.DefaultInvalidFilePolicy == RejectedFileFinalisationPolicy.BlockUntilDismissed &&
+            filePolicy.InvalidFileFinalisationPolicy == RejectedFileFinalisationPolicy.AllowAutoDeleted)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/invalidFileFinalisationPolicy",
+                "Schema filePolicy cannot weaken invalidFileFinalisationPolicy below platform floor 'BlockUntilDismissed'.",
+                "GOVERNANCE-FILE-INVALID-POLICY",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (filePolicy.ExtractGpsCoordinates && !platformOptions.AllowGpsMetadataExtraction)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/extractGpsCoordinates",
+                "Schema filePolicy.extractGpsCoordinates cannot be true while platform Files:AllowGpsMetadataExtraction is false.",
+                "GOVERNANCE-FILE-GPS-FORBIDDEN",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (filePolicy.Categories is { Count: > 0 })
+        {
+            var effectiveSchemaMaxMb = Math.Min(filePolicy.MaxFileSizeMb ?? platformOptions.MaxFileSizeMb, platformOptions.MaxFileSizeMb);
+            for (var i = 0; i < filePolicy.Categories.Count; i++)
+            {
+                var cat = filePolicy.Categories[i];
+                if (cat is null)
+                {
+                    continue;
+                }
+
+                CheckExtensions(cat.AllowedExtensions, $"/filePolicy/categories/{i}/allowedExtensions");
+
+                if (cat.MaxFileSizeMb.HasValue && cat.MaxFileSizeMb.Value > platformOptions.MaxFileSizeMb)
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        $"/filePolicy/categories/{i}/maxFileSizeMb",
+                        $"Category '{cat.Name}' maxFileSizeMb ({cat.MaxFileSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxFileSizeMb} MB).",
+                        "GOVERNANCE-FILE-CATEGORY-MAX-SIZE",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["category"] = cat.Name,
+                            ["requested"] = cat.MaxFileSizeMb.Value,
+                            ["ceiling"] = platformOptions.MaxFileSizeMb
+                        });
+                }
+                else if (cat.MaxFileSizeMb.HasValue && cat.MaxFileSizeMb.Value > effectiveSchemaMaxMb)
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        $"/filePolicy/categories/{i}/maxFileSizeMb",
+                        $"Category '{cat.Name}' maxFileSizeMb ({cat.MaxFileSizeMb.Value} MB) exceeds schema filePolicy.maxFileSizeMb ({effectiveSchemaMaxMb} MB).",
+                        "GOVERNANCE-FILE-CATEGORY-MAX-SIZE",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["category"] = cat.Name
+                        });
+                }
             }
         }
     }

@@ -140,6 +140,9 @@ public sealed class PublicOpenApiGenerationTests
             "/submissions/{submissionId}",
             "/submissions/{submissionId}/check",
             "/submissions/{submissionId}/finalise",
+            "/submissions/{submissionId}/files",
+            "/submissions/{submissionId}/files/{fileId}",
+            "/submissions/{submissionId}/files/{fileId}/content",
             "/about");
 
         var submissionItemMethods = root.GetProperty("paths")

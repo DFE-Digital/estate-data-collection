@@ -12,4 +12,7 @@ public static class WorkflowStepIds
     public const string CdeViewEnrichment = CdeViewEnrichmentWorkflowStep.Address;
     public const string QualityRules = QualityRulesWorkflowStep.Address;
     public const string ContractConsistency = "contract-consistency-analyser";
+    public const string FilePolicyValidation = FilePolicyValidationWorkflowStep.Address;
+    public const string FileQuotaCheck = FileQuotaCheckWorkflowStep.Address;
+    public const string FileAwaitExternalScan = FileAwaitExternalScanWorkflowStep.Address;
 }

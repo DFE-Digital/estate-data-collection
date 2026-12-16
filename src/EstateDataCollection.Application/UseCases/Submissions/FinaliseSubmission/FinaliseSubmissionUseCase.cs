@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
@@ -19,7 +20,8 @@ public class FinaliseSubmissionUseCase(
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
     FinaliseSubmissionUseCaseInstrumentation instrumentation,
-    IPipelineDispatcher pipelineDispatcher
+    IPipelineDispatcher pipelineDispatcher,
+    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
@@ -82,6 +84,31 @@ public class FinaliseSubmissionUseCase(
                     resolvedSchemaMeta.Version,
                     Message = SubmissionMessages.SchemaRetiredNoFinalisation(resolvedSchemaMeta.Name, resolvedSchemaMeta.Version)
                 });
+        }
+
+        if (fileReadinessEvaluator is not null)
+        {
+            var fileReadinessResult = await fileReadinessEvaluator.EvaluateAsync(
+                session.Value,
+                resolvedSchemaMeta,
+                cancellationToken);
+
+            if (fileReadinessResult.IsFailure)
+            {
+                return fileReadinessResult.Error;
+            }
+
+            if (fileReadinessResult.Value.FinalisationBlockingError is { } fileBlockingError)
+            {
+                if (fileReadinessResult.Value.BlockingErrors.Count > 0)
+                {
+                    ExecutionScope.Current?.SetAuditContext(
+                        validationErrors: fileReadinessResult.Value.BlockingErrors,
+                        message: fileBlockingError.Description);
+                }
+
+                return fileBlockingError;
+            }
         }
 
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(

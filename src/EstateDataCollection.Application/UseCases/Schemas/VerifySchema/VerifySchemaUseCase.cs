@@ -38,6 +38,15 @@ public class VerifySchemaUseCase(
             }
         }
 
+        if (request.FilePolicy is not null)
+        {
+            var filePolicyValidation = request.FilePolicy.ValidateDefinition();
+            if (filePolicyValidation.IsFailure)
+            {
+                return BuildErrorReportResult(filePolicyValidation.Error, nameof(request.FilePolicy));
+            }
+        }
+
         var resolvedInputs = odcsParser.ResolveInputs(
             request.SchemaJson,
             request.RulesJson,
@@ -49,23 +58,36 @@ public class VerifySchemaUseCase(
             return BuildErrorReportResult(resolvedInputs.Error, "odcs");
         }
 
-        var (schemaInput, rulesInput, _, _, _, parsedValidationPolicy) = resolvedInputs.Value;
+        var (schemaInput, rulesInput, _, _, _, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
         var effectivePolicy = request.ValidationPolicy ?? parsedValidationPolicy;
+        var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var effectiveRulesInput = string.IsNullOrWhiteSpace(rulesInput) && !string.IsNullOrWhiteSpace(schemaInput)
             ? null
             : rulesInput;
         var groupProfile = contractGroupOptions.Value.ResolveProfile(request.Group);
 
-        var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-            schemaInput,
-            effectiveRulesInput,
-            request.SampleValidFixtures ?? [],
-            request.SampleInvalidFixtures ?? [],
-            request.IdentifierConfig,
-            cancellationToken,
-            effectivePolicy,
-            request.AmbientFixtures,
-            groupProfile);
+        var verification = effectiveFilePolicy is not null
+            ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                schemaInput,
+                effectiveRulesInput,
+                request.SampleValidFixtures ?? [],
+                request.SampleInvalidFixtures ?? [],
+                request.IdentifierConfig,
+                cancellationToken,
+                effectivePolicy,
+                request.AmbientFixtures,
+                groupProfile,
+                effectiveFilePolicy)
+            : await schemaVerifier.VerifyCandidateSchemaAsync(
+                schemaInput,
+                effectiveRulesInput,
+                request.SampleValidFixtures ?? [],
+                request.SampleInvalidFixtures ?? [],
+                request.IdentifierConfig,
+                cancellationToken,
+                effectivePolicy,
+                request.AmbientFixtures,
+                groupProfile);
 
         if (verification.IsFailure)
         {

@@ -1,9 +1,12 @@
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionStatus;
@@ -11,7 +14,8 @@ namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionSta
 public class GetSubmissionStatusUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
-    GetSubmissionStatusUseCaseInstrumentation instrumentation
+    GetSubmissionStatusUseCaseInstrumentation instrumentation,
+    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null
 ) : IUseCase<GetSubmissionStatusResult, GetSubmissionStatusRequest>
 {
     public async Task<Result<GetSubmissionStatusResult>> ExecuteAsync(
@@ -41,6 +45,11 @@ public class GetSubmissionStatusUseCase(
 
         if (session.IsFinalised)
         {
+            var finalisedFileReadiness = await EvaluateFileReadinessBestEffortAsync(
+                session,
+                schemaMetadata: null,
+                cancellationToken);
+
             var finalisedGuidance = SubmissionNextStepsBuilder.Build(
                 session.SubmissionId,
                 isFinalised: true,
@@ -77,7 +86,8 @@ public class GetSubmissionStatusUseCase(
                 LastDraftAtUtc: inventory.LastDraftAtUtc,
                 NextSteps: finalisedGuidance.NextSteps,
                 Summary: finalisedGuidance.Summary,
-                Issues: ValidationIssuesHelper.EmptyIssues);
+                Issues: ValidationIssuesHelper.EmptyIssues,
+                FilesSummary: finalisedFileReadiness?.Summary);
         }
 
         var draftPayload = await evaluationService.AssembleStoredDraftAsync(
@@ -89,10 +99,19 @@ public class GetSubmissionStatusUseCase(
         {
             if (evaluationService.IsMissingDraftError(draftPayload.Error))
             {
-                IReadOnlyList<ValidationError> missingDraftErrors =
-                [
-                    new ValidationError("$", SubmissionMessages.NoDraftPayloadUploadedYet)
-                ];
+                var noDraftFileReadiness = await EvaluateFileReadinessBestEffortAsync(
+                    session,
+                    schemaMetadata: null,
+                    cancellationToken);
+
+                var missingDraftErrors = new List<ValidationError>
+                {
+                    new("$", SubmissionMessages.NoDraftPayloadUploadedYet)
+                };
+                if (noDraftFileReadiness is { BlockingErrors.Count: > 0 })
+                {
+                    missingDraftErrors.AddRange(noDraftFileReadiness.BlockingErrors);
+                }
 
                 var emptyGuidance = SubmissionNextStepsBuilder.Build(
                     session.SubmissionId,
@@ -101,6 +120,8 @@ public class GetSubmissionStatusUseCase(
                     hasDraftPayload: false,
                     draftCount: 0,
                     pendingErrors: missingDraftErrors);
+
+                var emptyNextSteps = MergeNextSteps(emptyGuidance.NextSteps, noDraftFileReadiness?.RecommendedNextSteps);
 
                 ExecutionScope.Current?.SetAuditOutcome(
                     outcomeStatus: SubmissionAuditOutcomeStatus.DraftAwaitingPayload,
@@ -128,9 +149,10 @@ public class GetSubmissionStatusUseCase(
                     IdentifierType: session.IdentifierType,
                     DraftCount: 0,
                     LastDraftAtUtc: null,
-                    NextSteps: emptyGuidance.NextSteps,
+                    NextSteps: emptyNextSteps,
                     Summary: emptyGuidance.Summary,
-                    Issues: ValidationIssuesHelper.GroupBySeverity(missingDraftErrors));
+                    Issues: ValidationIssuesHelper.GroupBySeverity(missingDraftErrors),
+                    FilesSummary: noDraftFileReadiness?.Summary);
             }
 
             return draftPayload.Error;
@@ -152,8 +174,22 @@ public class GetSubmissionStatusUseCase(
         ExecutionScope.Current?.SetResolvedSchema(
             evaluation.Schema.Metadata.Version,
             evaluation.Schema.Metadata.SemanticVersion);
-        var pendingErrors = evaluation.ValidationErrors;
-        var isReadyToFinalise = pendingErrors.Count == 0;
+
+        var draftFileReadiness = await EvaluateFileReadinessBestEffortAsync(
+            session,
+            evaluation.Schema.Metadata,
+            cancellationToken);
+
+        var combinedPendingErrors = draftFileReadiness is { BlockingErrors.Count: > 0 }
+            ? evaluation.ValidationErrors.Concat(draftFileReadiness.BlockingErrors).ToArray()
+            : evaluation.ValidationErrors;
+
+        var combinedIssues = draftFileReadiness is { BlockingErrors.Count: > 0 }
+            ? MergeIssues(evaluation.EffectiveIssues, draftFileReadiness.BlockingErrors)
+            : evaluation.EffectiveIssues;
+
+        var isReadyToFinalise = combinedPendingErrors.Count == 0 &&
+                                (draftFileReadiness?.Summary.IsReadyForFinalisation ?? true);
         var resolvedIdentifier = evaluation.IdentifierEvaluation.Identifier?.Value ?? session.IdentifierValue;
         var resolvedIdentifierType = evaluation.IdentifierEvaluation.Identifier?.Type ?? session.IdentifierType;
 
@@ -163,7 +199,9 @@ public class GetSubmissionStatusUseCase(
             finalisedAtUtc: null,
             hasDraftPayload: true,
             draftCount: effectiveDraftCount,
-            pendingErrors: pendingErrors);
+            pendingErrors: combinedPendingErrors);
+
+        var draftNextSteps = MergeNextSteps(draftGuidance.NextSteps, draftFileReadiness?.RecommendedNextSteps);
 
         ExecutionScope.Current?.SetAuditOutcome(
             outcomeStatus: isReadyToFinalise
@@ -171,14 +209,14 @@ public class GetSubmissionStatusUseCase(
                 : SubmissionAuditOutcomeStatus.DraftPendingErrors,
             httpStatus: 200,
             message: draftGuidance.Summary,
-            validationErrors: pendingErrors,
+            validationErrors: combinedPendingErrors,
             identifier: evaluation.AuditIdentifier);
 
         instrumentation.SubmissionStatusChecked(
             session.SubmissionId,
             nameof(SubmissionLifecycleState.Draft),
             isReadyToFinalise,
-            pendingErrors.Count);
+            combinedPendingErrors.Count);
 
         return new GetSubmissionStatusResult(
             SubmissionId: session.SubmissionId,
@@ -189,13 +227,74 @@ public class GetSubmissionStatusUseCase(
             FinalisedAtUtc: null,
             HasDraftPayload: true,
             IsReadyToFinalise: isReadyToFinalise,
-            PendingErrors: pendingErrors,
+            PendingErrors: combinedPendingErrors,
             Identifier: resolvedIdentifier,
             IdentifierType: resolvedIdentifierType,
             DraftCount: effectiveDraftCount,
             LastDraftAtUtc: inventory.LastDraftAtUtc,
-            NextSteps: draftGuidance.NextSteps,
+            NextSteps: draftNextSteps,
             Summary: draftGuidance.Summary,
-            Issues: evaluation.EffectiveIssues);
+            Issues: combinedIssues,
+            FilesSummary: draftFileReadiness?.Summary);
+    }
+
+    private async Task<SubmissionFileReadinessReport?> EvaluateFileReadinessBestEffortAsync(
+        SubmissionSession session,
+        SchemaMetadata? schemaMetadata,
+        CancellationToken cancellationToken)
+    {
+        if (fileReadinessEvaluator is null)
+        {
+            return null;
+        }
+
+        var resolvedMeta = schemaMetadata;
+        if (resolvedMeta is null)
+        {
+            var resolved = await evaluationService.ResolveSchemaForSessionAsync(session, cancellationToken);
+            if (resolved is { IsSuccess: true, Value: not null })
+            {
+                resolvedMeta = resolved.Value.Metadata;
+            }
+        }
+
+        var readiness = await fileReadinessEvaluator.EvaluateAsync(session, resolvedMeta, cancellationToken);
+        return readiness is { IsSuccess: true } ? readiness.Value : null;
+    }
+
+    private static IReadOnlyList<string> MergeNextSteps(
+        IReadOnlyList<string> baseSteps,
+        IReadOnlyList<string>? fileSteps)
+    {
+        if (fileSteps is not { Count: > 0 })
+        {
+            return baseSteps;
+        }
+
+        var merged = new List<string>(baseSteps.Count + fileSteps.Count);
+        merged.AddRange(baseSteps);
+        foreach (var step in fileSteps)
+        {
+            if (!merged.Contains(step, StringComparer.Ordinal))
+            {
+                merged.Add(step);
+            }
+        }
+
+        return merged;
+    }
+
+    private static IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>> MergeIssues(
+        IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>> existing,
+        IReadOnlyList<ValidationError> fileBlockingErrors)
+    {
+        var all = new List<ValidationError>();
+        foreach (var list in existing.Values)
+        {
+            all.AddRange(list);
+        }
+
+        all.AddRange(fileBlockingErrors);
+        return ValidationIssuesHelper.GroupBySeverity(all);
     }
 }

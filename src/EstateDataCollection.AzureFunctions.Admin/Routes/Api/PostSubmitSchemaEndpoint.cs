@@ -96,7 +96,8 @@ public sealed class PostSubmitSchemaEndpoint(
             IdentifierConfig: body.IdentifierConfig ?? AdminRequestHelpers.GetIdentifierConfigHint(http),
             ValidationPolicy: body.ValidationPolicy,
             Group: !string.IsNullOrWhiteSpace(body.Group) ? body.Group : groupHint,
-            SemanticVersion: !string.IsNullOrWhiteSpace(body.SemanticVersion) ? body.SemanticVersion : semVerHint);
+            SemanticVersion: !string.IsNullOrWhiteSpace(body.SemanticVersion) ? body.SemanticVersion : semVerHint,
+            FilePolicy: body.FilePolicy);
     }
 
     private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)

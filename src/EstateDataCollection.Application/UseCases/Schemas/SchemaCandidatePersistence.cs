@@ -41,7 +41,8 @@ internal static class SchemaCandidatePersistence
         string defaultPath,
         CancellationToken cancellationToken,
         string? group = null,
-        string? semanticVersion = null)
+        string? semanticVersion = null,
+        SchemaFilePolicy? filePolicy = null)
     {
         var normalised = NormaliseError(error, defaultPath);
 
@@ -53,7 +54,8 @@ internal static class SchemaCandidatePersistence
             validationPolicy,
             normalised.Summary,
             group,
-            semanticVersion);
+            semanticVersion,
+            filePolicy);
 
         var saveResult = await SaveWithArtifactsAsync(
             schemaRegistry,
@@ -102,7 +104,8 @@ internal static class SchemaCandidatePersistence
         SchemaVerificationResult report,
         CancellationToken cancellationToken,
         string? group = null,
-        string? semanticVersion = null)
+        string? semanticVersion = null,
+        SchemaFilePolicy? filePolicy = null)
     {
         var errorReport = report.ToErrorReport(schemaName, version);
         var invalidMeta = SchemaMetadata.CreateInvalid(
@@ -113,7 +116,8 @@ internal static class SchemaCandidatePersistence
             effectiveValidationPolicy,
             errorReport.Summary,
             group,
-            semanticVersion);
+            semanticVersion,
+            filePolicy);
 
         var saveInvalidResult = await SaveWithArtifactsAsync(
             schemaRegistry,
@@ -147,7 +151,8 @@ internal static class SchemaCandidatePersistence
         SchemaVerificationResult report,
         out SchemaErrorReport? warningReport,
         string? group = null,
-        string? semanticVersion = null)
+        string? semanticVersion = null,
+        SchemaFilePolicy? filePolicy = null)
     {
         var metadata = SchemaMetadata.CreateDraft(
             schemaName,
@@ -156,7 +161,8 @@ internal static class SchemaCandidatePersistence
             effectiveIdentifierConfig,
             effectiveValidationPolicy,
             group,
-            semanticVersion);
+            semanticVersion,
+            filePolicy);
 
         if (report.HasWarnings)
         {

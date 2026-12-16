@@ -114,6 +114,46 @@ public enum ErrorCodes
 
     #endregion
 
+    #region Files
+
+    [Display(Name = "File.NotFound", Description = ErrorMessages.FileNotFound)]
+    FileNotFound = 6000,
+
+    [Display(Name = "File.TypeNotAllowed", Description = ErrorMessages.FileTypeNotAllowed)]
+    FileTypeNotAllowed = 6001,
+
+    [Display(Name = "File.TooLarge", Description = ErrorMessages.FileTooLarge)]
+    FileTooLarge = 6002,
+
+    [Display(Name = "File.QuotaExceeded", Description = ErrorMessages.FileQuotaExceeded)]
+    FileQuotaExceeded = 6003,
+
+    [Display(Name = "File.NameInvalid", Description = ErrorMessages.FileNameInvalid)]
+    FileNameInvalid = 6004,
+
+    [Display(Name = "File.UploadInitFailed", Description = ErrorMessages.FileUploadInitFailed)]
+    FileUploadInitFailed = 6005,
+
+    [Display(Name = "Submission.FilesStillProcessing", Description = ErrorMessages.SubmissionFilesStillProcessing)]
+    SubmissionFilesStillProcessing = 6006,
+
+    [Display(Name = "Submission.UnsafeOrInvalidFilesPresent", Description = ErrorMessages.SubmissionUnsafeOrInvalidFilesPresent)]
+    SubmissionUnsafeOrInvalidFilesPresent = 6007,
+
+    [Display(Name = "Submission.FilesNotAllowedForSchema", Description = ErrorMessages.SubmissionFilesNotAllowedForSchema)]
+    SubmissionFilesNotAllowedForSchema = 6008,
+
+    [Display(Name = "File.CategoryNotAllowed", Description = ErrorMessages.FileCategoryNotAllowed)]
+    FileCategoryNotAllowed = 6009,
+
+    [Display(Name = "File.DownloadDisabled", Description = ErrorMessages.FileDownloadDisabled)]
+    FileDownloadDisabled = 6010,
+
+    [Display(Name = "File.StorageNotConfigured", Description = ErrorMessages.FileStorageNotConfigured)]
+    FileStorageNotConfigured = 6011,
+
+    #endregion
+
     #region Workflow
 
     [Display(Name = "Workflow.BookmarkNotFound", Description = ErrorMessages.MessagePlaceholder)]

@@ -47,7 +47,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             "jsonlogic",
             "cel",
             "unique",
-            "contract-consistency-analyser"
+            "contract-consistency-analyser",
+            "file-policy-validation",
+            "file-quota-check",
+            "file-await-external-scan"
         ]);
 
         catalog.Steps.Select(s => s.StepName).Should().BeEquivalentTo(
@@ -58,7 +61,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             WorkflowStepIds.CrossSubmissionEnrichment,
             WorkflowStepIds.ReferenceDataEnrichment,
             WorkflowStepIds.CdeViewEnrichment,
-            WorkflowStepIds.QualityRules
+            WorkflowStepIds.QualityRules,
+            WorkflowStepIds.FilePolicyValidation,
+            WorkflowStepIds.FileQuotaCheck,
+            WorkflowStepIds.FileAwaitExternalScan
         ]);
 
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.JsonSchema).Status.Key
@@ -81,9 +87,10 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight
         ]);
-        catalog.Pipelines.Should().HaveCount(4);
+        catalog.Pipelines.Should().HaveCount(5);
 
         var finalisePipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionFinalise);
         finalisePipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
@@ -119,7 +126,8 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight
         ]);
     }
 
@@ -162,7 +170,7 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
 
         // Assert — Admin UI page
         html.Should().Contain("Workflows & Engines");
-        html.Should().Contain("Pipelines & Ordered Steps (4)");
+        html.Should().Contain("Pipelines & Ordered Steps (5)");
         html.Should().Contain("govuk-summary-card");
         html.Should().Contain("data-pipeline=\"submission-finalise\"");
         html.Should().Contain("data-pipeline=\"submission-status\"");

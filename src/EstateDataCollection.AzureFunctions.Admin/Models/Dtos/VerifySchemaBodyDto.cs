@@ -13,4 +13,5 @@ public record VerifySchemaBodyDto(
     SchemaIdentifierConfig? IdentifierConfig = null,
     SchemaValidationPolicy? ValidationPolicy = null,
     IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures = null,
-    string? Group = null);
+    string? Group = null,
+    SchemaFilePolicy? FilePolicy = null);

@@ -1,0 +1,302 @@
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Abstraction.Workflow;
+using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Extensions;
+using EstateDataCollection.Application.Models.Files;
+using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Workflow.ContextItems;
+using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
+using EstateDataCollection.Application.Workflow.Dispatch.Models;
+using EstateDataCollection.Application.Workflow.Engine.Models;
+using EstateDataCollection.Application.Workflow.Events;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Common.Messages;
+using EstateDataCollection.Common.Results;
+using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Telemetry;
+using EstateDataCollection.Domain.Files;
+using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
+using Microsoft.Extensions.Options;
+
+namespace EstateDataCollection.Application.UseCases.Files.InitFileUpload;
+
+public sealed class InitFileUploadUseCase(
+    ISubmissionInfrastructure submissionInfrastructure,
+    ISubmissionEvaluationService evaluationService,
+    ISubmissionFileStore fileStore,
+    ILandingBlobStore landingBlobStore,
+    ISasTokenGenerator sasTokenGenerator,
+    IPipelineDispatcher pipelineDispatcher,
+    IWorkflowBookmarkStore bookmarkStore,
+    IOptions<ValidationOptions> validationOptions,
+    IOptions<FileManagementOptions> fileOptions,
+    InitFileUploadUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
+) : IUseCase<InitFileUploadResult, InitFileUploadRequest>
+{
+    public const int DefaultRetryAfterSeconds = 5;
+
+    public async Task<Result<InitFileUploadResult>> ExecuteAsync(
+        InitFileUploadRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        instrumentation.InitialisingFileUpload(
+            request.SubmissionId,
+            request.FileName ?? string.Empty,
+            request.ContentType ?? string.Empty,
+            request.SizeBytes);
+
+        var sessionResult = await ExecutionScope.StepAsync(
+            SubmissionProcessCatalog.GetSession,
+            () => submissionInfrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
+            loaded => new ProcessStepDetails(
+                Summary: loaded.IsFinalised ? SubmissionMessages.SessionAlreadyFinalised : SubmissionMessages.DraftSessionLoaded));
+
+        if (sessionResult.IsFailure)
+        {
+            return sessionResult.Error;
+        }
+
+        var session = sessionResult.Value;
+        ExecutionScope.Current?.SetSubmissionContext(
+            session,
+            evaluationService.BuildAuditIdentifier(session));
+
+        if (session.IsFinalised)
+        {
+            return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
+        }
+
+        var resolvedSchema = await evaluationService.ResolveSchemaForSessionAsync(session, cancellationToken);
+        if (resolvedSchema.IsFailure)
+        {
+            return resolvedSchema.Error;
+        }
+
+        var schemaMeta = resolvedSchema.Value.Metadata;
+        ExecutionScope.Current?.SetResolvedSchema(schemaMeta.Version, schemaMeta.SemanticVersion);
+
+        if (schemaMeta.IsRetired)
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaRetired,
+                new
+                {
+                    SchemaName = schemaMeta.Name,
+                    schemaMeta.Version
+                });
+        }
+
+        var existingListResult = await ExecutionScope.StepAsync(
+            SubmissionProcessCatalog.ListFileEnvelopes,
+            () => fileStore.ListEnvelopesAsync(session.SubmissionId, cancellationToken),
+            items => new ProcessStepDetails(
+                ItemCount: items.Count,
+                Summary: $"Loaded {items.Count} existing file envelope(s) for quota checks."));
+
+        if (existingListResult.IsFailure)
+        {
+            return existingListResult.Error;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var fileId = Guid.CreateVersion7();
+        var ownerOrgKey = actorContext.GetOwnerOrganisationKey();
+        var existingEnvelopes = existingListResult.Value.Select(r => r.Envelope).ToArray();
+
+        var preflightItem = new FileUploadPreflightContextItem
+        {
+            SubmissionId = session.SubmissionId,
+            FileId = fileId,
+            FileName = request.FileName,
+            ContentType = request.ContentType,
+            SizeBytes = request.SizeBytes,
+            Category = request.Category,
+            ClientMetadata = request.ClientMetadata,
+            OwnerOrgKey = ownerOrgKey,
+            UploadedByActorId = actorContext?.IsAuthenticated == true ? actorContext.ActorId : null,
+            CorrelationId = request.CorrelationId,
+            ExistingEnvelopes = existingEnvelopes,
+            UtcNow = now
+        };
+
+        var scopeContext = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["submission.id"] = session.SubmissionId.ToString(),
+            ["file.id"] = fileId.ToString(),
+            ["schema.name"] = schemaMeta.Name,
+            ["schema.version"] = schemaMeta.Version.ToString()
+        };
+
+        var pipelineRun = await pipelineDispatcher.RunDirectContextForEventAsync(
+            new FileUploadRequestedEvent(session.SubmissionId, fileId),
+            new PipelineContextRunInput(
+                Options: validationOptions.Value,
+                ContextItems:
+                [
+                    new SchemaContextItem(resolvedSchema.Value, schemaMeta.EffectiveValidationPolicy, schemaMeta.FilePolicy),
+                    preflightItem
+                ],
+                SubmissionId: session.SubmissionId,
+                ScopeContext: scopeContext,
+                OriginExecutionId: ExecutionScope.Current?.ExecutionId),
+            cancellationToken);
+
+        if (pipelineRun.IsFailure)
+        {
+            return pipelineRun.Error;
+        }
+
+        await using var executionResult = pipelineRun.Value;
+        if (executionResult.State is WorkflowFailedInfo failed)
+        {
+            instrumentation.FileUploadPreflightRejected(
+                session.SubmissionId,
+                failed.Error.Code,
+                failed.Error.Description);
+            return failed.Error;
+        }
+
+        if (preflightItem.ValidatedInput is null)
+        {
+            return Error.Unexpected(
+                ErrorCodes.FileUploadInitFailed,
+                new { Message = "File upload preflight did not produce validated upload inputs." });
+        }
+
+        var validated = preflightItem.ValidatedInput;
+        var landingBlobName = landingBlobStore.BuildLandingBlobName(session.SubmissionId, fileId);
+
+        var sasResult = await ExecutionScope.StepAsync(
+            SubmissionProcessCatalog.MintFileUploadSas,
+            () => sasTokenGenerator.GenerateUploadSasAsync(
+                session.SubmissionId,
+                fileId,
+                landingBlobName,
+                cancellationToken),
+            sas => new ProcessStepDetails(
+                ItemCount: 1,
+                Summary: $"Minted direct upload SAS expiring at {sas.ExpiresAtUtc:O}."));
+
+        if (sasResult.IsFailure)
+        {
+            await TryCancelBookmarkAsync(fileId, $"SAS mint failed: {sasResult.Error.Code}", cancellationToken);
+            return sasResult.Error;
+        }
+
+        var sasToken = sasResult.Value;
+        var envelope = SubmissionFileEnvelope.Create(
+            submissionId: session.SubmissionId,
+            ownerOrgKey: ownerOrgKey,
+            originalFileName: validated.OriginalFileName,
+            sanitisedFileName: validated.SanitisedFileName,
+            extension: validated.Extension,
+            declaredContentType: validated.DeclaredContentType,
+            declaredSizeBytes: validated.DeclaredSizeBytes,
+            createdAtUtc: now,
+            uploadExpiresAtUtc: sasToken.ExpiresAtUtc,
+            landingBlobName: landingBlobName,
+            fileId: fileId,
+            initExecutionId: ExecutionScope.Current?.ExecutionId,
+            uploadedByActorId: preflightItem.UploadedByActorId,
+            correlationId: preflightItem.CorrelationId,
+            category: validated.Category,
+            clientMetadata: validated.ClientMetadata);
+
+        var saveResult = await ExecutionScope.StepAsync(
+            SubmissionProcessCatalog.SaveFileEnvelope,
+            () => fileStore.SaveEnvelopeAsync(envelope, expectedETag: null, cancellationToken),
+            saved => new ProcessStepDetails(
+                ItemCount: 1,
+                Summary: $"Created permanent file envelope '{saved.Envelope.FileId}' (AwaitingUpload)."));
+
+        if (saveResult.IsFailure)
+        {
+            await TryCancelBookmarkAsync(fileId, $"Envelope save failed: {saveResult.Error.Code}", cancellationToken);
+            return saveResult.Error;
+        }
+
+        EstateDataCollectionTelemetry.FileUploadsInitiated.Add(
+            1,
+            new KeyValuePair<string, object?>("schema.name", schemaMeta.Name),
+            new KeyValuePair<string, object?>("file.extension", validated.Extension),
+            new KeyValuePair<string, object?>("file.category", validated.Category ?? "uncategorised"));
+
+        var statusUrl = AppRoutes.PublicApi.SubmissionFileDetail(session.SubmissionId, fileId);
+        var auditDetails = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["fileId"] = fileId.ToString(),
+            ["fileName"] = validated.SanitisedFileName,
+            ["extension"] = validated.Extension,
+            ["declaredSizeBytes"] = validated.DeclaredSizeBytes.ToString(),
+            ["uploadExpiresAtUtc"] = sasToken.ExpiresAtUtc.ToUniversalTime().ToString("O")
+        };
+        if (!string.IsNullOrWhiteSpace(validated.Category))
+        {
+            auditDetails["category"] = validated.Category;
+        }
+
+        ExecutionScope.Current?.SetAuditOutcome(
+            outcomeStatus: SubmissionAuditOutcomeStatus.AwaitingExternal,
+            httpStatus: 202,
+            message: FileMessages.AwaitingUploadAndDefenderScan(fileId),
+            details: auditDetails);
+
+        instrumentation.FileUploadInitialised(
+            session.SubmissionId,
+            fileId,
+            validated.SanitisedFileName,
+            sasToken.ExpiresAtUtc);
+
+        var publicDto = SubmissionFilePublicMapper.FromEnvelope(
+            saveResult.Value.Envelope,
+            now,
+            fileOptions.Value.ScanTimeoutMinutes);
+
+        var etag = SubmissionFilePublicMapper.FormatItemETag(
+            saveResult.Value.ETag,
+            saveResult.Value.Envelope,
+            SubmissionFileStatus.AwaitingUpload,
+            isScanStale: false);
+
+        return new InitFileUploadResult(
+            File: publicDto,
+            UploadUrl: sasToken.UploadUrl,
+            UploadHttpMethod: sasToken.HttpMethod,
+            RequiredHeaders: sasToken.RequiredHeaders,
+            UploadExpiresAtUtc: sasToken.ExpiresAtUtc,
+            StatusUrl: statusUrl,
+            RetryAfterSeconds: DefaultRetryAfterSeconds,
+            ETag: etag);
+    }
+
+    private async Task TryCancelBookmarkAsync(Guid fileId, string reason, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var existing = await bookmarkStore.GetAsync(
+                PipelineNames.FileUploadPreflight,
+                fileId.ToString(),
+                cancellationToken);
+            if (existing.IsSuccess && existing.Value is { Bookmark.Status: WorkflowBookmarkStatus.Suspended } record)
+            {
+                var now = DateTimeOffset.UtcNow;
+                var cancelled = record.Bookmark with
+                {
+                    Status = WorkflowBookmarkStatus.Cancelled,
+                    CompletedAtUtc = now,
+                    UpdatedAtUtc = now,
+                    FailureSummary = reason
+                };
+                await bookmarkStore.SaveAsync(cancelled, record.ETag, cancellationToken);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of preflight bookmark when SAS/envelope commit fails.
+        }
+    }
+}

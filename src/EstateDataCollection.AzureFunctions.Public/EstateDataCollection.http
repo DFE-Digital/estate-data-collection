@@ -100,3 +100,35 @@ POST {{baseUrl}}/submissions/{{submissionId}}/finalise
 # Validates complete payload, tags with SHA-256 integrity hash, moves to "processed",
 # and flags status as ReadyForCde.
 POST {{baseUrl}}/submissions/{{submissionId}}/finalise
+
+### =========================================================================
+### 3. FILE ATTACHMENTS (Public API — Schema Opt-In)
+### =========================================================================
+
+@fileId = 01a15aae-92f2-7267-9057-d28d7eaccf54
+
+### 3.1 Initiate File Upload (202 Accepted + SAS PUT URL + Location + Retry-After)
+POST {{baseUrl}}/submissions/{{submissionId}}/files
+Content-Type: application/json
+
+{
+  "fileName": "site-elevation.pdf",
+  "contentType": "application/pdf",
+  "sizeBytes": 1048576,
+  "category": "supporting-evidence",
+  "clientMetadata": {
+    "blockCode": "BLK-A"
+  }
+}
+
+### 3.2 List Submission File Attachments (Supports If-None-Match -> 304 Not Modified)
+GET {{baseUrl}}/submissions/{{submissionId}}/files
+
+### 3.3 Get Single File Attachment Status (O(1) point-read, Retry-After while in-flight)
+GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}
+
+### 3.4 Delete / Dismiss File Attachment (Draft Only)
+DELETE {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}
+
+### 3.5 Download Clean Ready File Content (403 unless Files:Download:Enabled = true)
+GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}/content

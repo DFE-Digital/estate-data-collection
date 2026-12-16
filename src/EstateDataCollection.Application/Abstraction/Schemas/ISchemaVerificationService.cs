@@ -18,4 +18,28 @@ public interface ISchemaVerificationService : IApplication
         SchemaValidationPolicy? validationPolicy = null,
         IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
         ContractGroupProfile? groupProfile = null);
+
+    Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
+        string? rawSchemaJson,
+        string? rawRulesJson,
+        IReadOnlyList<string> sampleValidPayloads,
+        IReadOnlyList<string> sampleInvalidPayloads,
+        SchemaIdentifierConfig? identifierConfig,
+        CancellationToken cancellationToken,
+        SchemaValidationPolicy? validationPolicy,
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures,
+        ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? filePolicy)
+    {
+        return VerifyCandidateSchemaAsync(
+            rawSchemaJson,
+            rawRulesJson,
+            sampleValidPayloads,
+            sampleInvalidPayloads,
+            identifierConfig,
+            cancellationToken,
+            validationPolicy,
+            ambientFixtures,
+            groupProfile);
+    }
 }

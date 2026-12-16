@@ -118,7 +118,8 @@ public sealed class PostVerifySchemaEndpoint(
             IdentifierConfig: body.IdentifierConfig ?? AdminRequestHelpers.GetIdentifierConfigHint(http),
             ValidationPolicy: body.ValidationPolicy,
             AmbientFixtures: body.AmbientFixtures,
-            Group: group);
+            Group: group,
+            FilePolicy: body.FilePolicy);
     }
 
     private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)

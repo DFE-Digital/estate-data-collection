@@ -101,6 +101,7 @@ public sealed class PatchScheduleSchemaEndpoint(
             IdentifierConfig: body.IdentifierConfig,
             ValidationPolicy: body.ValidationPolicy,
             ConflictResolution: conflictResolution,
-            ConfirmMissingEffectiveDate: body.ConfirmMissingEffectiveDate);
+            ConfirmMissingEffectiveDate: body.ConfirmMissingEffectiveDate,
+            FilePolicy: body.FilePolicy);
     }
 }

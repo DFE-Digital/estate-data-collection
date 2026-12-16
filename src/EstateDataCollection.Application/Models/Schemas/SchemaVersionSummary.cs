@@ -25,6 +25,7 @@ namespace EstateDataCollection.Application.Models.Schemas;
 /// <param name="SignedOffBy">Identity of the operator who signed off an Unvalidated schema version.</param>
 /// <param name="SignedOffAtUtc">UTC timestamp when the schema version was signed off.</param>
 /// <param name="DeletedAtUtc">UTC timestamp when the schema version was tombstoned as Deleted.</param>
+/// <param name="FilePolicy">Optional per-schema binary file attachment policy.</param>
 public sealed record SchemaVersionSummary(
     string SchemaName,
     int Version,
@@ -44,5 +45,6 @@ public sealed record SchemaVersionSummary(
     string? ErrorSummary = null,
     string? SignedOffBy = null,
     DateTimeOffset? SignedOffAtUtc = null,
-    DateTimeOffset? DeletedAtUtc = null
+    DateTimeOffset? DeletedAtUtc = null,
+    SchemaFilePolicy? FilePolicy = null
 );

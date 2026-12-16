@@ -16,6 +16,7 @@ internal static class SubmissionAuditRecorder
             ErrorType.Conflict => 409,
             ErrorType.Unauthorized => 401,
             ErrorType.Forbidden => 403,
+            ErrorType.ServiceUnavailable => 503,
             _ => 500
         };
     }

@@ -200,14 +200,16 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify);
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight);
 
         var registry = scope.ServiceProvider.GetRequiredService<IPipelineRegistry>();
         registry.GetAll().Select(d => d.Name).Should().BeEquivalentTo(
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify);
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight);
 
         registry.GetByName(PipelineNames.SubmissionDraft)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
         registry.GetByName(PipelineNames.SubmissionStatus)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
