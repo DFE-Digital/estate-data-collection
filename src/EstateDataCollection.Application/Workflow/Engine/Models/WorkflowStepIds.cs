@@ -15,4 +15,11 @@ public static class WorkflowStepIds
     public const string FilePolicyValidation = FilePolicyValidationWorkflowStep.Address;
     public const string FileQuotaCheck = FileQuotaCheckWorkflowStep.Address;
     public const string FileAwaitExternalScan = FileAwaitExternalScanWorkflowStep.Address;
+    public const string FileStreamIntegrity = FileStreamIntegrityWorkflowStep.Address;
+    public const string FileContentValidation = FileContentValidationWorkflowStep.Address;
+    public const string FileMetadataInspection = FileMetadataInspectionWorkflowStep.Address;
+    public const string FileMaliciousQuarantine = FileMaliciousQuarantineWorkflowStep.Address;
+    public const string FileLandingCleanup = FileLandingCleanupWorkflowStep.Address;
+    public const string OrgSecurityFlagRecording = OrgSecurityFlagRecordingWorkflowStep.Address;
+    public const string SubmissionFilesEnrichment = SubmissionFilesEnrichmentWorkflowStep.Address;
 }

@@ -249,6 +249,73 @@ public sealed class BlobSubmissionFileStore(
         }
     }
 
+    public async Task<Result<string>> SaveContentAsync(
+        Guid submissionId,
+        Guid fileId,
+        Stream contentStream,
+        string contentType,
+        string sha256,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contentStream);
+
+        try
+        {
+            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
+            await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+
+            var blobName = SubmissionBlobPathResolver.BuildSubmissionFileContentBlobName(submissionId, fileId);
+            var blobClient = container.GetBlobClient(blobName);
+
+            var uploadOptions = new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType
+                },
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["sha256"] = sha256,
+                    ["file_id"] = fileId.ToString(),
+                    ["submission_id"] = submissionId.ToString()
+                }
+            };
+
+            await blobClient.UploadAsync(contentStream, uploadOptions, cancellationToken);
+            instrumentation.ContentSaved(submissionId, fileId, blobName, sha256);
+            return blobName;
+        }
+        catch (Exception ex)
+        {
+            instrumentation.ContentSaveFailed(submissionId, fileId, ex.Message);
+            return Error.Failure(ErrorCodes.StorageUploadFailed, new { ex.Message });
+        }
+    }
+
+    public async Task<Result<bool>> ContentExistsAsync(
+        Guid submissionId,
+        Guid fileId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
+            var blobName = SubmissionBlobPathResolver.BuildSubmissionFileContentBlobName(submissionId, fileId);
+            var blobClient = container.GetBlobClient(blobName);
+            var response = await blobClient.ExistsAsync(cancellationToken);
+            return response?.Value == true;
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            instrumentation.ContentReadFailed(submissionId, fileId, ex.Message);
+            return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
+        }
+    }
+
     public async Task<Result<bool>> DeleteContentAsync(
         Guid submissionId,
         Guid fileId,

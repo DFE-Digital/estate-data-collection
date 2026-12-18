@@ -210,6 +210,8 @@ public sealed record WorkflowsViewModel(
             WorkflowEngineCategory.WorkflowStep => "Workflow step",
             WorkflowEngineCategory.QualityRuleEngine => "Quality rule engine",
             WorkflowEngineCategory.ContractAnalyser => "Contract analyser",
+            WorkflowEngineCategory.FileValidator => "File validator",
+            WorkflowEngineCategory.FileInspector => "File inspector",
             _ => category.ToString()
         };
     }

@@ -46,6 +46,9 @@
     <PackageVersion Include="JsonLogic" Version="6.2.0" />
     <PackageVersion Include="Celly" Version="1.2.0" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <!-- File Inspection (Permissive OSI Licenses Only — ADR 0033) -->
+    <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
     <!-- Admin UI Build Tooling -->
     <PackageVersion Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" />
     <!-- Testing & Assertions -->

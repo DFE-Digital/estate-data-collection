@@ -114,6 +114,20 @@ public sealed record SubmissionDetailViewModel(
 
     public int AuditCount => Detail?.AuditEntries.Count ?? 0;
 
+    public int FileCount => Detail?.FileEnvelopes?.Count ?? 0;
+
+    public IReadOnlyList<SubmissionFileDetailRowViewModel> FileItems
+    {
+        get
+        {
+            return field ??= (Detail?.FileEnvelopes ?? [])
+                .Select(SubmissionFileDetailRowViewModel.From)
+                .ToList();
+        }
+    }
+
+    public bool HasFileItems => FileItems.Count > 0;
+
     public string NextStepsSummary => Detail?.NextStepsSummary ?? string.Empty;
 
     public IReadOnlyList<string> NextSteps => Detail?.NextSteps ?? [];
@@ -289,7 +303,8 @@ public sealed record SubmissionDetailViewModel(
                 [
                     ("submission-audit-trail", AdminUiMessages.SubmissionAuditTrailTabLabel(AuditCount), true),
                     ("submission-payload-session", AdminUiMessages.SubmissionPayloadSessionTabLabel, true),
-                    ("submission-draft-uploads", AdminUiMessages.SubmissionDraftUploadsTabLabel(DraftCount), true)
+                    ("submission-draft-uploads", AdminUiMessages.SubmissionDraftUploadsTabLabel(DraftCount), true),
+                    ("submission-files", AdminUiMessages.SubmissionFilesTabLabel(FileCount), true)
                 ]);
         }
     }
@@ -299,6 +314,8 @@ public sealed record SubmissionDetailViewModel(
     public GovUkTabItemViewModel? PayloadSessionTab => Tabs.Find("submission-payload-session");
 
     public GovUkTabItemViewModel? DraftUploadsTab => Tabs.Find("submission-draft-uploads");
+
+    public GovUkTabItemViewModel? FilesTab => Tabs.Find("submission-files");
 
     private static string FormatJson(string? raw)
     {
@@ -318,10 +335,27 @@ public sealed record SubmissionDetailViewModel(
         }
     }
 
-    private static string FormatBytes(long bytes)
+    public static string FormatBytes(long bytes)
     {
-        return bytes < 1024
-            ? $"{bytes} B"
-            : $"{bytes / 1024.0:F1} KB";
+        const double kb = 1024.0;
+        const double mb = kb * 1024.0;
+        const double gb = mb * 1024.0;
+
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        if (bytes < mb)
+        {
+            return $"{bytes / kb:F1} KB";
+        }
+
+        if (bytes < gb)
+        {
+            return $"{bytes / mb:F2} MB";
+        }
+
+        return $"{bytes / gb:F2} GB";
     }
 }

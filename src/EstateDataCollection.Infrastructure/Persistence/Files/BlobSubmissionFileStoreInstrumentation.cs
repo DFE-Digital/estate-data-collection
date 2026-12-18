@@ -44,6 +44,18 @@ public sealed partial class BlobSubmissionFileStoreInstrumentation(
     public partial void ContentReadFailed(Guid submissionId, Guid fileId, string error);
 
     [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Saved verified clean binary content for file {FileId} in submission {SubmissionId} at {BlobName} (sha256={Sha256})"
+    )]
+    public partial void ContentSaved(Guid submissionId, Guid fileId, string blobName, string sha256);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Failed to save file content {FileId} for submission {SubmissionId}: {Error}"
+    )]
+    public partial void ContentSaveFailed(Guid submissionId, Guid fileId, string error);
+
+    [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Failed to delete Core draft content {FileId} for submission {SubmissionId}: {Error}"
     )]

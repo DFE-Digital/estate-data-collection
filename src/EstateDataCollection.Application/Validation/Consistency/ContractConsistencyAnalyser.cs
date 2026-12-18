@@ -46,7 +46,14 @@ public sealed partial class ContractConsistencyAnalyser(
             [WorkflowStepIds.CdeViewEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
             [WorkflowStepIds.FilePolicyValidation] = WorkflowStepGovernanceTier.PlatformGoverned,
             [WorkflowStepIds.FileQuotaCheck] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.FileAwaitExternalScan] = WorkflowStepGovernanceTier.SecurityInvariant
+            [WorkflowStepIds.FileAwaitExternalScan] = WorkflowStepGovernanceTier.SecurityInvariant,
+            [WorkflowStepIds.FileStreamIntegrity] = WorkflowStepGovernanceTier.SecurityInvariant,
+            [WorkflowStepIds.FileContentValidation] = WorkflowStepGovernanceTier.PlatformGoverned,
+            [WorkflowStepIds.FileMetadataInspection] = WorkflowStepGovernanceTier.SchemaConfigurable,
+            [WorkflowStepIds.FileMaliciousQuarantine] = WorkflowStepGovernanceTier.PlatformGoverned,
+            [WorkflowStepIds.FileLandingCleanup] = WorkflowStepGovernanceTier.SecurityInvariant,
+            [WorkflowStepIds.OrgSecurityFlagRecording] = WorkflowStepGovernanceTier.PlatformGoverned,
+            [WorkflowStepIds.SubmissionFilesEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable
         };
 
     private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
@@ -66,7 +73,7 @@ public sealed partial class ContractConsistencyAnalyser(
 
     private static readonly HashSet<string> SpecialAmbientRoots = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ambient", "cde", "reference", "cross_submission",
+        "ambient", "cde", "reference", "cross_submission", "files",
         "$ancestors", "$index", "answers",
         "valid_site_ids", "valid_block_ids", "valid_evidence_ids", "valid_element_ids", "valid_product_types",
         "value_is_numeric", "value_is_boolean",
@@ -341,6 +348,7 @@ public sealed partial class ContractConsistencyAnalyser(
                 validationPolicy,
                 validationOptions,
                 groupProfile,
+                filePolicy,
                 AddFinding);
         }
 
@@ -688,9 +696,10 @@ public sealed partial class ContractConsistencyAnalyser(
         SchemaValidationPolicy? validationPolicy,
         ValidationOptions? validationOptions,
         ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? filePolicy,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
-        if (profile is null && validationPolicy is null && validationOptions is null && groupProfile is null)
+        if (profile is null && validationPolicy is null && validationOptions is null && groupProfile is null && filePolicy is null)
         {
             // Without any effective policy context we cannot know which workflow steps are enabled.
             return;
@@ -737,31 +746,65 @@ public sealed partial class ContractConsistencyAnalyser(
             foreach (var ambientRef in ambientRefs)
             {
                 var requiredStepId = ResolveRequiredStepForAmbientReference(ambientRef);
-                if (requiredStepId is null || !reportedStepsForRule.Add(requiredStepId))
+                if (requiredStepId is not null && reportedStepsForRule.Add(requiredStepId))
                 {
-                    continue;
+                    var isStepEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                        requiredStepId,
+                        defaultEnabled: false,
+                        validationPolicy,
+                        validationOptions,
+                        groupProfile,
+                        filePolicy: filePolicy);
+
+                    if (!isStepEnabled)
+                    {
+                        addFinding(
+                            RuleSeverity.Warning,
+                            ToJsonPointer(normalizedTargetPath),
+                            ConsistencyAnalyserMessages.DisabledStepAmbientReference(ruleId, ambientRef, requiredStepId),
+                            ruleId,
+                            new Dictionary<string, object?>
+                            {
+                                ["check"] = "disabled_step_ambient_reference",
+                                ["ambientReference"] = ambientRef,
+                                ["requiredStepId"] = requiredStepId
+                            });
+                    }
                 }
 
-                var isStepEnabled = WorkflowStepActivationResolver.IsStepEnabled(
-                    requiredStepId,
-                    defaultEnabled: false,
-                    validationPolicy,
-                    validationOptions,
-                    groupProfile);
-
-                if (!isStepEnabled)
+                // Flag quality rules reading ambient.files.*.extractedMetadata.* (including CEL lambda vars like f.extractedMetadata.*)
+                // while file-metadata-inspection is disabled.
+                var ruleText = rule.EffectiveAssertion?.ToJsonString() ?? string.Empty;
+                if (string.Equals(requiredStepId, WorkflowStepIds.SubmissionFilesEnrichment, StringComparison.OrdinalIgnoreCase) &&
+                    (ambientRef.Contains("extractedMetadata", StringComparison.OrdinalIgnoreCase) ||
+                     ruleText.Contains("extractedMetadata", StringComparison.OrdinalIgnoreCase)) &&
+                    reportedStepsForRule.Add(WorkflowStepIds.FileMetadataInspection))
                 {
-                    addFinding(
-                        RuleSeverity.Warning,
-                        ToJsonPointer(normalizedTargetPath),
-                        ConsistencyAnalyserMessages.DisabledStepAmbientReference(ruleId, ambientRef, requiredStepId),
-                        ruleId,
-                        new Dictionary<string, object?>
-                        {
-                            ["check"] = "disabled_step_ambient_reference",
-                            ["ambientReference"] = ambientRef,
-                            ["requiredStepId"] = requiredStepId
-                        });
+                    var isMetadataInspectionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                        WorkflowStepIds.FileMetadataInspection,
+                        defaultEnabled: false,
+                        validationPolicy,
+                        validationOptions,
+                        groupProfile,
+                        filePolicy: filePolicy);
+
+                    if (!isMetadataInspectionEnabled)
+                    {
+                        addFinding(
+                            RuleSeverity.Warning,
+                            ToJsonPointer(normalizedTargetPath),
+                            ConsistencyAnalyserMessages.DisabledStepAmbientReference(
+                                ruleId,
+                                ambientRef,
+                                WorkflowStepIds.FileMetadataInspection),
+                            ruleId,
+                            new Dictionary<string, object?>
+                            {
+                                ["check"] = "disabled_step_ambient_reference",
+                                ["ambientReference"] = ambientRef,
+                                ["requiredStepId"] = WorkflowStepIds.FileMetadataInspection
+                            });
+                    }
                 }
             }
         }
@@ -824,6 +867,14 @@ public sealed partial class ContractConsistencyAnalyser(
             trimmed.StartsWith("cross_submission.", StringComparison.OrdinalIgnoreCase))
         {
             return WorkflowStepIds.CrossSubmissionEnrichment;
+        }
+
+        if (trimmed.Equals("ambient.files", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.files.", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("files", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("files.", StringComparison.OrdinalIgnoreCase))
+        {
+            return WorkflowStepIds.SubmissionFilesEnrichment;
         }
 
         if (trimmed.Equals("valid_site_ids", StringComparison.OrdinalIgnoreCase) ||

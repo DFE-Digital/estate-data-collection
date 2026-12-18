@@ -24,7 +24,7 @@
     "Blob:Landing:ContainerName": "landing",
     "Blob:Landing:QuarantineContainerName": "",
     "Blob:Landing:ExpectedEventGridTopic": "",
-    "Files:Provider": "Null",
+    "Files:Provider": "AzureBlob",
     "Files:Enabled": "true",
     "Files:EnableEventGridTriggers": "true",
     "Files:DefaultSchemaFilesEnabled": "false",
@@ -64,7 +64,9 @@
     "Validation:WorkflowStepDefaults:payload-entity-enrichment": "false",
     "Validation:WorkflowStepDefaults:cross-submission-enrichment": "false",
     "Validation:WorkflowStepDefaults:reference-data-enrichment": "false",
-    "Validation:WorkflowStepDefaults:cde-view-enrichment": "false"
+    "Validation:WorkflowStepDefaults:cde-view-enrichment": "false",
+    "Validation:WorkflowStepDefaults:file-metadata-inspection": "false",
+    "Validation:WorkflowStepDefaults:submission-files-enrichment": "false"
   },
   "Host": {
     "LocalHttpPort": 7071

@@ -23,8 +23,13 @@ public sealed record SubmissionListItemViewModel(
     string LastAuditSummaryDisplay,
     string LastAuditTagCssClass,
     string CreatedAtDisplay,
-    string LastActivityDisplay)
+    string LastActivityDisplay,
+    int FileCount = 0,
+    int UnsafeOrFailedFileCount = 0,
+    string TotalFileSizeDisplay = "—")
 {
+    public bool HasFiles => FileCount > 0;
+    public bool HasUnsafeOrFailedFiles => UnsafeOrFailedFileCount > 0;
     public static string MapAuditOutcomeTagCss(SubmissionAuditOutcomeStatus? status)
     {
         return status switch
@@ -88,6 +93,9 @@ public sealed record SubmissionListItemViewModel(
             LastAuditSummaryDisplay: auditSummary,
             LastAuditTagCssClass: auditCss,
             CreatedAtDisplay: summary.CreatedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
-            LastActivityDisplay: summary.LastActivityAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture));
+            LastActivityDisplay: summary.LastActivityAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
+            FileCount: summary.FileCount,
+            UnsafeOrFailedFileCount: summary.UnsafeOrFailedFileCount,
+            TotalFileSizeDisplay: summary.TotalFileBytes > 0 ? SubmissionDetailViewModel.FormatBytes(summary.TotalFileBytes) : "—");
     }
 }

@@ -662,7 +662,8 @@ public sealed class PipelineDispatcher(
 
             if (key.Equals("cde", StringComparison.OrdinalIgnoreCase) ||
                 key.Equals("reference", StringComparison.OrdinalIgnoreCase) ||
-                key.Equals("cross_submission", StringComparison.OrdinalIgnoreCase))
+                key.Equals("cross_submission", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("files", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -676,7 +677,8 @@ public sealed class PipelineDispatcher(
                     {
                         if (nestedKey.Equals("cde", StringComparison.OrdinalIgnoreCase) ||
                             nestedKey.Equals("reference", StringComparison.OrdinalIgnoreCase) ||
-                            nestedKey.Equals("cross_submission", StringComparison.OrdinalIgnoreCase))
+                            nestedKey.Equals("cross_submission", StringComparison.OrdinalIgnoreCase) ||
+                            nestedKey.Equals("files", StringComparison.OrdinalIgnoreCase))
                         {
                             continue;
                         }

@@ -37,6 +37,19 @@ public interface ISubmissionFileStore : IInfrastructure
         string contentType,
         CancellationToken cancellationToken = default);
 
+    Task<Result<string>> SaveContentAsync(
+        Guid submissionId,
+        Guid fileId,
+        Stream contentStream,
+        string contentType,
+        string sha256,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> ContentExistsAsync(
+        Guid submissionId,
+        Guid fileId,
+        CancellationToken cancellationToken = default);
+
     Task<Result<bool>> DeleteContentAsync(
         Guid submissionId,
         Guid fileId,

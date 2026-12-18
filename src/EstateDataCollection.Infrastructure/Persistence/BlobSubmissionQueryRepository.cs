@@ -6,6 +6,7 @@ using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
@@ -28,6 +29,9 @@ public sealed class BlobSubmissionQueryRepository(
         public string? LatestAuditBlobName { get; set; }
         public IDictionary<string, string>? LatestAuditMetadata { get; set; }
         public DateTimeOffset? LatestAuditAtUtc { get; set; }
+        public int FileCount { get; set; }
+        public int UnsafeOrFailedFileCount { get; set; }
+        public long TotalFileBytes { get; set; }
     }
 
     public async Task<Result<IReadOnlyList<SubmissionSummary>>> ListSubmissionsAsync(
@@ -116,6 +120,28 @@ public sealed class BlobSubmissionQueryRepository(
                         acc.LatestAuditAtUtc = auditTs;
                     }
                 }
+                else if (relative.StartsWith("files/meta/", StringComparison.OrdinalIgnoreCase) &&
+                         relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    // O(1) attachment & security badge rollup directly from stamped blob metadata (ignoring files/content/*).
+                    acc.FileCount++;
+                    if (blobItem.Metadata is not null)
+                    {
+                        if (blobItem.Metadata.TryGetValue("file_status", out var rawStatus) &&
+                            Enum.TryParse<SubmissionFileStatus>(rawStatus, ignoreCase: true, out var fileStatus) &&
+                            fileStatus is SubmissionFileStatus.Unsafe or SubmissionFileStatus.ScanFailed)
+                        {
+                            acc.UnsafeOrFailedFileCount++;
+                        }
+
+                        if (blobItem.Metadata.TryGetValue("file_size_bytes", out var rawBytes) &&
+                            long.TryParse(rawBytes, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedBytes) &&
+                            parsedBytes > 0)
+                        {
+                            acc.TotalFileBytes += parsedBytes;
+                        }
+                    }
+                }
             }
 
             var candidateSessions = accumulators
@@ -200,7 +226,10 @@ public sealed class BlobSubmissionQueryRepository(
                     LastAuditAction: lastAuditAction,
                     LastAuditOutcome: lastAuditOutcome,
                     LastAuditHttpStatus: lastAuditHttp,
-                    LastAuditAtUtc: acc.LatestAuditAtUtc);
+                    LastAuditAtUtc: acc.LatestAuditAtUtc,
+                    FileCount: acc.FileCount,
+                    UnsafeOrFailedFileCount: acc.UnsafeOrFailedFileCount,
+                    TotalFileBytes: acc.TotalFileBytes);
 
                 if (!MatchesStatusFilter(summary, status))
                 {

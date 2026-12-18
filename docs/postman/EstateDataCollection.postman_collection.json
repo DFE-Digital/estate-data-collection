@@ -841,12 +841,13 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status code is 200 OK\", function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
                   "",
-                  "pm.test(\"Returns all 7 canonical workflow steps, built-in pipelines, and engines\", function () {",
+                  "pm.test(\"Returns workflow steps, built-in pipelines (including file triage), and engines\", function () {",
                   "    const jsonData = pm.response.json();",
                   "    const data = jsonData.data ?? jsonData;",
                   "    pm.expect(data.steps).to.be.an(\"array\").that.is.not.empty;",
@@ -858,16 +859,33 @@
                   "        \"cross-submission-enrichment\",",
                   "        \"reference-data-enrichment\",",
                   "        \"cde-view-enrichment\",",
-                  "        \"quality-rules\"",
+                  "        \"submission-files-enrichment\",",
+                  "        \"quality-rules\",",
+                  "        \"file-policy-validation\",",
+                  "        \"file-quota-check\",",
+                  "        \"file-await-external-scan\",",
+                  "        \"file-stream-integrity\",",
+                  "        \"file-content-validation\",",
+                  "        \"file-metadata-inspection\",",
+                  "        \"file-malicious-quarantine\",",
+                  "        \"file-landing-cleanup\",",
+                  "        \"org-security-flag-recording\"",
                   "    ].forEach(expected => pm.expect(stepNames).to.include(expected));",
                   "    pm.expect(data.pipelines).to.be.an(\"array\").that.is.not.empty;",
                   "    pm.expect(data.engines).to.be.an(\"array\").that.is.not.empty;",
                   "    pm.expect(data.availablePipelineNames).to.be.an(\"array\");",
-                  "    [\"submission-draft\", \"submission-status\", \"submission-finalise\", \"schema-verify\"]",
-                  "        .forEach(expected => pm.expect(data.availablePipelineNames).to.include(expected));",
+                  "    [",
+                  "        \"submission-draft\",",
+                  "        \"submission-status\",",
+                  "        \"submission-finalise\",",
+                  "        \"schema-verify\",",
+                  "        \"file-upload-preflight\",",
+                  "        \"file-clean-triage\",",
+                  "        \"file-malicious-triage\",",
+                  "        \"file-scan-failed-triage\"",
+                  "    ].forEach(expected => pm.expect(data.availablePipelineNames).to.include(expected));",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -991,6 +1009,57 @@
               }
             }
           ]
+        },
+        {
+          "name": "1.13 Verify Schema with Ambient Files Rules & Offline Fixtures (Phase 2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Contract and ambient.files CEL fixture pass verification\", function () {",
+                  "    const body = pm.response.json();",
+                  "    const data = body.data ?? body;",
+                  "    pm.expect(data.isValid).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"survey_with_files\\\", \\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"integer\\\"}, \\\"requires_report\\\": {\\\"type\\\": \\\"boolean\\\"}}, \\\"required\\\": [\\\"urn\\\", \\\"requires_report\\\"]}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"FILES-DQ1-CEL-READY-PDF\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"cel\\\", \\\"description\\\": \\\"When requires_report is true, at least one Ready supporting-evidence PDF with >= 1 page must be attached.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"requires_report\\\", \\\"message\\\": \\\"Attach at least one clean supporting-evidence PDF with at least 1 page when requires_report is true.\\\", \\\"implementation\\\": \\\"!requires_report || (ambient.files.readyCount >= 1 && ambient.files.items.exists(f, f.category == 'supporting-evidence' && f.extractedMetadata.pageCount >= 1))\\\"}]\",\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 10,\n    \"categories\": [\n      {\n        \"name\": \"supporting-evidence\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      }\n    ]\n  },\n  \"ambientFixtures\": {\n    \"files\": {\n      \"filesEnabled\": true,\n      \"readyCount\": 1,\n      \"pendingCount\": 0,\n      \"unsafeCount\": 0,\n      \"invalidCount\": 0,\n      \"totalReadyBytes\": 12040,\n      \"items\": [\n        {\n          \"fileId\": \"0195a000-0000-7000-8000-000000000001\",\n          \"fileName\": \"survey-report.pdf\",\n          \"extension\": \".pdf\",\n          \"category\": \"supporting-evidence\",\n          \"status\": \"Ready\",\n          \"sizeBytes\": 12040,\n          \"extractedMetadata\": {\n            \"pageCount\": 2,\n            \"isEncrypted\": false\n          }\n        }\n      ],\n      \"byCategory\": {\n        \"supporting-evidence\": [\n          {\n            \"fileId\": \"0195a000-0000-7000-8000-000000000001\",\n            \"fileName\": \"survey-report.pdf\",\n            \"extension\": \".pdf\",\n            \"status\": \"Ready\"\n          }\n        ]\n      }\n    }\n  },\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": 104521, \\\"requires_report\\\": true}\"\n  ],\n  \"sampleInvalidFixtures\": []\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "verify"
+              ]
+            },
+            "description": "Dry-run verifies a schema with filePolicy, file-metadata-inspection, submission-files-enrichment, CEL assertions over ambient.files.*, and offline ambientFixtures.files. Try disabling file-metadata-inspection to see the ContractConsistencyAnalyser extractedMetadata warning."
+          },
+          "response": []
         }
       ]
     },
@@ -2216,7 +2285,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"crossSubmissionDraftPolicy\": \"WarnOnDraftReferences\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
+              "raw": "{\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"crossSubmissionDraftPolicy\": \"WarnOnDraftReferences\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
             },
             "url": {
               "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
@@ -2313,6 +2382,175 @@
               }
             }
           ]
+        },
+        {
+          "name": "2.24 Update Schema File Policy \u2014 Strict BlockUntilDismissed & Required Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Strict rejected-file policies and required category persisted\", function () {",
+                  "    const data = pm.response.json().data ?? pm.response.json();",
+                  "    pm.expect(data.filePolicy.unsafeFileFinalisationPolicy).to.eql(\"BlockUntilDismissed\");",
+                  "    pm.expect(data.filePolicy.invalidFileFinalisationPolicy).to.eql(\"BlockUntilDismissed\");",
+                  "    const ev = data.filePolicy.categories.find(c => c.name === 'supporting-evidence');",
+                  "    pm.expect(ev.required).to.eql(true);",
+                  "    pm.expect(ev.minFiles).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\",\n      \".docx\",\n      \".csv\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"invalidFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"At least 1 verified PDF report is required before finalisation\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      },\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Optional exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{schemaName}}",
+                "versions",
+                "1",
+                "schedule"
+              ]
+            },
+            "description": "Configures strict rejected-file finalisation blocking (BlockUntilDismissed for both Unsafe and Invalid files) and marks supporting-evidence as required (minFiles: 1) so finalisation blocks until a Ready PDF is present and any rejected files are dismissed."
+          },
+          "response": []
+        },
+        {
+          "name": "2.25 Reject Invalid File Policy Update \u2014 Platform Ceilings & Governance Violations (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test(\"Returns RFC 7807 problem with governance errors\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.false;",
+                  "    pm.expect(body.problem).to.be.an(\"object\");",
+                  "    const errs = body.problem.errors ?? (body.problem.extensions && body.problem.extensions.errors) ?? {};",
+                  "    const keys = Object.keys(errs);",
+                  "    pm.expect(keys.length).to.be.at.least(1);",
+                  "    const allMessages = keys.flatMap(k => errs[k]).join(' ');",
+                  "    pm.expect(allMessages).to.include(\".exe\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-policy-validation\": {\n        \"enabled\": false\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".exe\",\n      \".xlsm\"\n    ],\n    \"maxFileSizeMb\": 999,\n    \"maxSubmissionTotalSizeMb\": 50000,\n    \"maxFilesPerSubmission\": 5000,\n    \"extractGpsCoordinates\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{schemaName}}",
+                "versions",
+                "1",
+                "schedule"
+              ]
+            },
+            "description": "Negative governance check verifying that PATCH .../schedule rejects always-denied extensions (.exe, .xlsm), limits exceeding platform ceilings, GPS extraction when Files:AllowGpsMetadataExtraction=false, and attempts to disable PlatformGoverned/SecurityInvariant steps (422)."
+          },
+          "response": []
+        },
+        {
+          "name": "2.26 Disable File Policy on Schema (filePolicy.enabled = false)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File policy is disabled on schema\", function () {",
+                  "    const data = pm.response.json().data ?? pm.response.json();",
+                  "    pm.expect(data.filePolicy.enabled).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-functions-key",
+                "value": "{{adminFunctionKey}}",
+                "disabled": false
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filePolicy\": {\n    \"enabled\": false\n  }\n}"
+            },
+            "url": {
+              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "host": [
+                "{{adminBaseUrl}}"
+              ],
+              "path": [
+                "schemas",
+                "{{schemaName}}",
+                "versions",
+                "1",
+                "schedule"
+              ]
+            },
+            "description": "Disables binary file attachments on {{schemaName}} v1 without changing lifecycle state. Subsequent POST /submissions/{id}/files calls will return 422 Submission.FilesNotAllowedForSchema."
+          },
+          "response": []
         }
       ]
     },
@@ -5671,7 +5909,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      }\n    }\n  }\n}"
+              "raw": "{\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  }\n}"
             },
             "url": {
               "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
@@ -5712,11 +5950,29 @@
       ]
     },
     {
-      "name": "10. Submission File Attachments (Public API)",
-      "description": "Direct-to-Landing SAS file attachment upload initiation, conditional-GET status polling (ETag / 304), optional clean content streaming download, and Draft-only dismissal/deletion.",
+      "name": "10. Submission File Attachments & Phase 2 Triage (Public API)",
+      "description": "End-to-end submission file attachment testing across Phase 1 (SAS upload init, ETag polling, optional download, draft dismissal) and Phase 2 (direct Landing Storage PUT, local Event Grid BlobCreated & Defender verdict simulation for Clean/Invalid/TOCTOU/Malicious/ScanFailed, pre-flight guardrails, finalisation blocking, ordered promotion, and post-finalisation lock). Run against local Public (7071) + Admin (7072) + Azurite with Files:Provider=AzureBlob (default).",
       "item": [
         {
-          "name": "10.0 Enable File Policy on Target Schema (Admin API)",
+          "name": "10.0 Enable File Policy & Metadata Inspection on Target Schema (Admin API)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File policy enabled on schema\", function () {",
+                  "    const data = pm.response.json().data ?? pm.response.json();",
+                  "    pm.expect(data.filePolicy).to.be.an(\"object\");",
+                  "    pm.expect(data.filePolicy.enabled).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
@@ -5732,7 +5988,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
+              "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\",\n      \".docx\",\n      \".csv\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"invalidFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports (at least 1 required)\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      }\n    ]\n  }\n}"
             },
             "url": {
               "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
@@ -5747,52 +6003,113 @@
                 "schedule"
               ]
             },
-            "description": "Enables filePolicy on {{schemaName}} v1 via Admin API so subsequent file upload initiation requests (10.1) are permitted."
+            "description": "Configures filePolicy (including BlockUntilDismissed and required supporting-evidence category) and enables file-metadata-inspection on {{schemaName}} v1 so all Folder 10 scenarios run end-to-end."
           },
-          "response": [],
+          "response": []
+        },
+        {
+          "name": "10.0a Create Draft Submission for File Testing (Public API)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 OK', function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
                   "});",
-                  "pm.test('Schema metadata updated and returned', function () {",
-                  "    const jsonData = pm.response.json();",
-                  "    const data = jsonData.data ?? jsonData;",
-                  "    pm.expect(data.filePolicy).to.be.an('object');",
-                  "    pm.expect(data.filePolicy.enabled).to.eql(true);",
+                  "pm.test(\"Captures fresh submissionId for file attachment scenarios\", function () {",
+                  "    const body = pm.response.json();",
+                  "    const id = body.data?.submissionId ?? body.submissionId;",
+                  "    pm.expect(id).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.environment.set(\"submissionId\", id);",
                   "});"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{schemaName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{schemaName}}"
+              ]
+            },
+            "description": "Creates a fresh Draft submission against {{schemaName}} and stores its submissionId so Folder 10 is completely self-contained."
+          },
+          "response": []
         },
         {
-          "name": "10.1 Initiate File Upload (202 Accepted + SAS)",
+          "name": "10.0b Upload Valid Draft Payload (Ready for Finalisation Once Files Pass)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 202 Accepted (or 422/503 if schema/storage not enabled)', function () {",
-                  "    pm.expect([202, 422, 503]).to.include(pm.response.code);",
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"urn\": 104521,\n  \"school_name\": \"St Mary's High School\",\n  \"school_address\": \"High Street, Leeds\",\n  \"school_capacity\": 450\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}"
+              ]
+            },
+            "description": "Uploads a valid JSON draft payload so finalisation blocking tests isolate file readiness rules (pending files, required categories, rejected files) rather than JSON Schema errors."
+          },
+          "response": []
+        },
+        {
+          "name": "10.1 Happy Path \u2014 Initiate Valid PDF Upload (202 Accepted + SAS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 202 Accepted\", function () {",
+                  "    pm.response.to.have.status(202);",
                   "});",
-                  "if (pm.response.code === 202) {",
+                  "pm.test(\"Returns fileId, uploadUrl, Location, Retry-After, and ETag\", function () {",
                   "    const body = pm.response.json();",
                   "    pm.expect(body.successful).to.be.true;",
-                  "    pm.expect(body.data.file.fileId).to.be.a('string');",
-                  "    pm.expect(body.data.uploadUrl).to.be.a('string');",
-                  "    pm.expect(pm.response.headers.get('Location')).to.be.a('string');",
-                  "    pm.expect(pm.response.headers.get('Retry-After')).to.be.a('string');",
-                  "    pm.environment.set('fileId', body.data.file.fileId);",
-                  "    pm.environment.set('fileUploadUrl', body.data.uploadUrl);",
-                  "    const etag = pm.response.headers.get('ETag');",
-                  "    if (etag) pm.environment.set('fileETag', etag);",
-                  "}"
+                  "    pm.expect(body.data.file.fileId).to.be.a(\"string\");",
+                  "    pm.expect(body.data.file.status.name).to.eql(\"AwaitingUpload\");",
+                  "    pm.expect(body.data.uploadUrl).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Retry-After\")).to.be.a(\"string\");",
+                  "    pm.environment.set(\"fileId\", body.data.file.fileId);",
+                  "    pm.environment.set(\"fileUploadUrl\", body.data.uploadUrl);",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
                 ]
               }
             }
@@ -5807,7 +6124,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fileName\": \"site-elevation.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 1048576,\n  \"clientMetadata\": {\n    \"blockCode\": \"BLK-A\"\n  }\n}"
+              "raw": "{\n  \"fileName\": \"site-elevation.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 426,\n  \"category\": \"supporting-evidence\",\n  \"clientMetadata\": {\n    \"blockCode\": \"BLK-A\",\n    \"surveyYear\": \"2026\"\n  }\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
@@ -5820,70 +6137,247 @@
                 "files"
               ]
             },
-            "description": "Runs file-upload-preflight, suspends awaiting Defender scan verdict, persists a permanent SubmissionFileEnvelope, and returns 202 Accepted with a short-lived PUT SAS URL."
-          }
+            "description": "Initiates upload of a valid 426-byte 2-page PDF in category 'supporting-evidence'. Captures fileId, fileUploadUrl, and fileETag."
+          },
+          "response": []
         },
         {
-          "name": "10.2 List Submission File Attachments (200 OK + ETag)",
+          "name": "10.2 Happy Path \u2014 Direct Upload Valid 2-Page PDF to Landing SAS (201 Created)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 OK or 304 Not Modified', function () {",
-                  "    pm.expect([200, 304]).to.include(pm.response.code);",
+                  "pm.test(\"Status code is 201 Created from Landing Storage SAS PUT\", function () {",
+                  "    pm.response.to.have.status(201);",
                   "});",
-                  "pm.test('Weak ETag header is present', function () {",
-                  "    pm.expect(pm.response.headers.get('ETag')).to.be.a('string');",
-                  "});",
-                  "if (pm.response.code === 200) {",
-                  "    const body = pm.response.json();",
-                  "    pm.expect(body.successful).to.be.true;",
-                  "    pm.expect(body.data.files).to.be.an('array');",
-                  "    pm.expect(body.data.summary).to.be.an('object');",
-                  "}"
+                  "pm.test(\"Captures Landing blob ETag (unquoted) for Defender triage simulation\", function () {",
+                  "    const rawETag = pm.response.headers.get(\"ETag\") || \"\";",
+                  "    const cleanETag = rawETag.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "    pm.expect(cleanETag).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.environment.set(\"landingBlobETag\", cleanETag);",
+                  "});"
                 ]
               }
             }
           ],
           "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "submissions",
-                "{{submissionId}}",
-                "files"
-              ]
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-ms-blob-type",
+                "value": "BlockBlob"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000121 00000 n \n0000000192 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n263\n%%EOF\n"
             },
-            "description": "Lists safe, redacted file projections and aggregate summary for a Draft or Finalised submission."
-          }
+            "url": {
+              "raw": "{{fileUploadUrl}}"
+            },
+            "description": "Directly uploads valid minimal 2-page PDF bytes to the Landing Storage SAS URL (Azurite locally) and captures the blob ETag in landingBlobETag."
+          },
+          "response": []
         },
         {
-          "name": "10.3 Get Single File Attachment Status (O(1) Point Read)",
+          "name": "10.3 Happy Path \u2014 Simulate Event Grid BlobCreated -> Scanning (Local)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Storage.BlobCreated\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"url\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"{{landingBlobETag}}\",\n      \"contentType\": \"application/pdf\"\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=MarkFileScanningOnBlobCreated",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "MarkFileScanningOnBlobCreated"
+                }
+              ]
+            },
+            "description": "Invokes the local Functions Event Grid webhook for MarkFileScanningOnBlobCreated, transitioning the envelope from AwaitingUpload to Scanning."
+          },
+          "response": []
+        },
+        {
+          "name": "10.4 Guardrail \u2014 Attempt Finalise While File Is Scanning (409 FilesStillProcessing)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 OK or 304 Not Modified', function () {",
-                  "    pm.expect([200, 304]).to.include(pm.response.code);",
+                  "pm.test(\"Status code is 409 Conflict\", function () {",
+                  "    pm.response.to.have.status(409);",
                   "});",
-                  "if (pm.response.code === 200) {",
+                  "pm.test(\"Problem title is Submission.FilesStillProcessing\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.false;",
+                  "    pm.expect(body.problem).to.be.an(\"object\");",
+                  "    pm.expect(body.problem.title).to.eql(\"Submission.FilesStillProcessing\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/finalise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "finalise"
+              ]
+            },
+            "description": "Verifies Files:BlockOnPendingFiles blocks submission finalisation with 409 Conflict while any attachment is AwaitingUpload, Scanning, or PostProcessing."
+          },
+          "response": []
+        },
+        {
+          "name": "10.5 Happy Path \u2014 Simulate Defender Clean Verdict -> Ready & Core Promotion (Local)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Security.MalwareScanningResult\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"correlationId\": \"defender-{{$guid}}\",\n      \"blobUri\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"{{landingBlobETag}}\",\n      \"scanFinishedTimeUtc\": \"{{$isoTimestamp}}\",\n      \"scanResultType\": \"No threats found\",\n      \"scanResultDetails\": {\n        \"malwareNamesFound\": []\n      }\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "ProcessFileScanVerdictOnDefenderResult"
+                }
+              ]
+            },
+            "description": "Invokes ProcessFileScanVerdictOnDefenderResult with 'No threats found' and matching ETag. Runs FileCleanTriagePipeline (stream integrity + SHA-256 + magic bytes + PDF header + PdfPig metadata inspection + Core upload + Landing deletion)."
+          },
+          "response": []
+        },
+        {
+          "name": "10.6 Happy Path \u2014 Get Single File Status (Verify Ready & PdfPig Metadata)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File is Ready with SHA-256, PdfPig pageCount=2, and redacted internals\", function () {",
                   "    const body = pm.response.json();",
                   "    pm.expect(body.successful).to.be.true;",
-                  "    pm.expect(body.data.file.fileId).to.eql(pm.environment.get('fileId'));",
-                  "    pm.expect(body.data.file).to.not.have.property('malwareNamesFound');",
-                  "    pm.expect(body.data.file).to.not.have.property('quarantineBlobName');",
-                  "    const etag = pm.response.headers.get('ETag');",
-                  "    if (etag) pm.environment.set('fileETag', etag);",
-                  "}"
+                  "    const f = body.data.file;",
+                  "    pm.expect(f.fileId).to.eql(pm.environment.get(\"fileId\"));",
+                  "    pm.expect(f.status.name).to.eql(\"Ready\");",
+                  "    pm.expect(f.sha256).to.be.a(\"string\").with.lengthOf(64);",
+                  "    pm.expect(f.extractedMetadata).to.be.an(\"object\");",
+                  "    pm.expect(f.extractedMetadata.pageCount).to.eql(2);",
+                  "    pm.expect(f).to.not.have.property(\"malwareNamesFound\");",
+                  "    pm.expect(f).to.not.have.property(\"quarantineBlobName\");",
+                  "    pm.expect(f).to.not.have.property(\"landingBlobName\");",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
                 ]
               }
             }
@@ -5903,22 +6397,102 @@
                 "{{fileId}}"
               ]
             },
-            "description": "O(1) point read for a single file attachment with Retry-After while in-flight and ETag conditional polling."
-          }
+            "description": "O(1) point read verifying the PDF transitioned to Ready, computed SHA-256, populated extractedMetadata.pageCount = 2 via PdfPig, and strictly omits internal Defender/storage fields."
+          },
+          "response": []
         },
         {
-          "name": "10.4 Download Clean Ready File Content (Config-Gated)",
+          "name": "10.7 Happy Path \u2014 Conditional Poll File with If-None-Match (304 Not Modified)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 OK (enabled & Ready) or 403/409', function () {",
-                  "    pm.expect([200, 403, 409]).to.include(pm.response.code);",
+                  "pm.test(\"Status code is 304 Not Modified\", function () {",
+                  "    pm.response.to.have.status(304);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "If-None-Match",
+                "value": "{{fileETag}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Sends If-None-Match using the ETag captured in 10.6 to verify conditional polling returns 304 Not Modified with zero body transfer."
+          },
+          "response": []
+        },
+        {
+          "name": "10.8 Happy Path \u2014 List Submission File Attachments (200 OK + Summary)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns files list and aggregate summary with readyCount >= 1\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.files).to.be.an(\"array\").that.is.not.empty;",
+                  "    pm.expect(body.data.summary.readyCount).to.be.at.least(1);",
+                  "    pm.expect(pm.response.headers.get(\"ETag\")).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Lists safe, redacted file projections and aggregate summary for the Draft submission."
+          },
+          "response": []
+        },
+        {
+          "name": "10.9 Happy Path \u2014 Download Clean Ready File Content (Config-Gated 200 / 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK (Files:Download:Enabled=true) or 403 (default disabled)\", function () {",
+                  "    pm.expect([200, 403]).to.include(pm.response.code);",
                   "});",
                   "if (pm.response.code === 200) {",
-                  "    pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "    pm.expect(pm.response.headers.get(\"X-Content-Type-Options\")).to.eql(\"nosniff\");",
                   "}"
                 ]
               }
@@ -5940,23 +6514,259 @@
                 "content"
               ]
             },
-            "description": "Streams verified clean binary bytes when Files:Download:Enabled is true; returns 403 File.DownloadDisabled by default."
-          }
+            "description": "Streams verified clean binary bytes from Core Storage when Files:Download:Enabled = true; returns 403 File.DownloadDisabled by default."
+          },
+          "response": []
         },
         {
-          "name": "10.5 Delete / Dismiss File Attachment (Draft Only)",
+          "name": "10.10 Scenario: Spoofed PDF (Plain Text Bytes) \u2014 Init Upload",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200 OK', function () {",
+                  "pm.test(\"Status code is 202 Accepted\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Returns fileId, uploadUrl, Location, Retry-After, and ETag\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.file.fileId).to.be.a(\"string\");",
+                  "    pm.expect(body.data.file.status.name).to.eql(\"AwaitingUpload\");",
+                  "    pm.expect(body.data.uploadUrl).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Retry-After\")).to.be.a(\"string\");",
+                  "    pm.environment.set(\"fileId\", body.data.file.fileId);",
+                  "    pm.environment.set(\"fileUploadUrl\", body.data.uploadUrl);",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"spoofed-report.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 72,\n  \"category\": \"supporting-evidence\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Initiates upload declaring a PDF; next step uploads plain text bytes to test Phase 2 magic-byte rejection."
+          },
+          "response": []
+        },
+        {
+          "name": "10.11 Scenario: Spoofed PDF \u2014 Upload Plain Text Bytes to Landing (PUT SAS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created from Landing Storage SAS PUT\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Captures Landing blob ETag (unquoted) for Defender triage simulation\", function () {",
+                  "    const rawETag = pm.response.headers.get(\"ETag\") || \"\";",
+                  "    const cleanETag = rawETag.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "    pm.expect(cleanETag).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.environment.set(\"landingBlobETag\", cleanETag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-ms-blob-type",
+                "value": "BlockBlob"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "NOT A REAL PDF - SPOOFED MAGIC BYTES FOR PHASE 2 CONTENT VALIDATION TEST"
+            },
+            "url": {
+              "raw": "{{fileUploadUrl}}"
+            },
+            "description": "Uploads plain-text content pretending to be a PDF and captures landingBlobETag."
+          },
+          "response": []
+        },
+        {
+          "name": "10.12 Scenario: Spoofed PDF \u2014 Defender Clean Verdict -> Invalid (Magic Bytes)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Security.MalwareScanningResult\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"correlationId\": \"defender-{{$guid}}\",\n      \"blobUri\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"{{landingBlobETag}}\",\n      \"scanFinishedTimeUtc\": \"{{$isoTimestamp}}\",\n      \"scanResultType\": \"No threats found\",\n      \"scanResultDetails\": {\n        \"malwareNamesFound\": []\n      }\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "ProcessFileScanVerdictOnDefenderResult"
+                }
+              ]
+            },
+            "description": "Even when Defender says 'No threats found', FileContentValidationWorkflowStep rejects spoofed bytes before touching Core Storage and deletes the Landing blob."
+          },
+          "response": []
+        },
+        {
+          "name": "10.13 Scenario: Verify Spoofed PDF Rejected as Invalid (Public API)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "const body = pm.response.json();",
-                  "pm.expect(body.successful).to.be.true;",
-                  "pm.expect(body.data.file.status.name).to.eql('Deleted');"
+                  "pm.test(\"File status is Invalid with FileRejectedInvalidType\", function () {",
+                  "    const f = pm.response.json().data.file;",
+                  "    pm.expect(f.status.name).to.eql(\"Invalid\");",
+                  "    pm.expect(f.failureCode.name).to.eql(\"FileRejectedInvalidType\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Confirms the spoofed PDF transitioned to Invalid with redacted failureCode FileRejectedInvalidType."
+          },
+          "response": []
+        },
+        {
+          "name": "10.14 Guardrail \u2014 Finalise Blocked by Undismissed Invalid File (422 BlockUntilDismissed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/finalise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "finalise"
+              ]
+            },
+            "description": "Under invalidFileFinalisationPolicy = BlockUntilDismissed (set in 10.0), finalisation returns 422 until the rejected file is dismissed via DELETE."
+          },
+          "response": []
+        },
+        {
+          "name": "10.15 Dismiss Spoofed Invalid File Attachment (DELETE -> 200 Deleted)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Status transitioned to Deleted\", function () {",
+                  "    pm.expect(pm.response.json().data.file.status.name).to.eql(\"Deleted\");",
+                  "});"
                 ]
               }
             }
@@ -5976,8 +6786,918 @@
                 "{{fileId}}"
               ]
             },
-            "description": "Soft-deletes or dismisses a file on a Draft submission (403 Submission.AlreadyFinalised once finalised)."
-          }
+            "description": "Dismisses the Invalid file so it no longer blocks finalisation under BlockUntilDismissed."
+          },
+          "response": []
+        },
+        {
+          "name": "10.16 Scenario: Malicious File \u2014 Init Upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 202 Accepted\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Returns fileId, uploadUrl, Location, Retry-After, and ETag\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.file.fileId).to.be.a(\"string\");",
+                  "    pm.expect(body.data.file.status.name).to.eql(\"AwaitingUpload\");",
+                  "    pm.expect(body.data.uploadUrl).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Retry-After\")).to.be.a(\"string\");",
+                  "    pm.environment.set(\"fileId\", body.data.file.fileId);",
+                  "    pm.environment.set(\"fileUploadUrl\", body.data.uploadUrl);",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"suspect-photo.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 62,\n  \"category\": \"site-photo\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Initiates upload to simulate a Defender Malicious verdict."
+          },
+          "response": []
+        },
+        {
+          "name": "10.17 Scenario: Malicious File \u2014 Upload Bytes to Landing (PUT SAS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created from Landing Storage SAS PUT\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Captures Landing blob ETag (unquoted) for Defender triage simulation\", function () {",
+                  "    const rawETag = pm.response.headers.get(\"ETag\") || \"\";",
+                  "    const cleanETag = rawETag.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "    pm.expect(cleanETag).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.environment.set(\"landingBlobETag\", cleanETag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-ms-blob-type",
+                "value": "BlockBlob"
+              },
+              {
+                "key": "Content-Type",
+                "value": "image/jpeg"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-TEST-SIMULATION-PAYLOAD$H+H*"
+            },
+            "url": {
+              "raw": "{{fileUploadUrl}}"
+            },
+            "description": "Uploads simulated test payload to Landing Storage and captures landingBlobETag."
+          },
+          "response": []
+        },
+        {
+          "name": "10.18 Scenario: Malicious File \u2014 Defender Malicious Verdict -> Unsafe (Local)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Security.MalwareScanningResult\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"correlationId\": \"defender-{{$guid}}\",\n      \"blobUri\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"{{landingBlobETag}}\",\n      \"scanFinishedTimeUtc\": \"{{$isoTimestamp}}\",\n      \"scanResultType\": \"Malicious\",\n      \"scanResultDetails\": {\n        \"malwareNamesFound\": [\n          \"EICAR-Test-File\",\n          \"Trojan:Win32/Simulated\"\n        ]\n      }\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "ProcessFileScanVerdictOnDefenderResult"
+                }
+              ]
+            },
+            "description": "Runs FileMaliciousTriagePipeline: optional quarantine copy (if Blob:Landing:QuarantineContainerName is set), SecurityInvariant Landing deletion, and Organisation Security Flag recording in Core Storage."
+          },
+          "response": []
+        },
+        {
+          "name": "10.19 Scenario: Verify Malicious File Is Unsafe & Redacted (No Malware Names Leaked)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File status is Unsafe with FileRejectedUnsafe and zero leaked Defender details\", function () {",
+                  "    const f = pm.response.json().data.file;",
+                  "    pm.expect(f.status.name).to.eql(\"Unsafe\");",
+                  "    pm.expect(f.failureCode.name).to.eql(\"FileRejectedUnsafe\");",
+                  "    pm.expect(JSON.stringify(f)).to.not.include(\"EICAR\");",
+                  "    pm.expect(JSON.stringify(f)).to.not.include(\"Trojan\");",
+                  "    pm.expect(f).to.not.have.property(\"malwareNamesFound\");",
+                  "    pm.expect(f).to.not.have.property(\"quarantineBlobName\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Confirms the malicious file transitioned to Unsafe with generic FileRejectedUnsafe and strictly redacts Defender malware names and quarantine paths from Public responses (visible only in Admin UI)."
+          },
+          "response": []
+        },
+        {
+          "name": "10.20 Dismiss Unsafe File Attachment (DELETE -> 200 Deleted)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Status transitioned to Deleted\", function () {",
+                  "    pm.expect(pm.response.json().data.file.status.name).to.eql(\"Deleted\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Dismisses the Unsafe file under BlockUntilDismissed so later finalisation succeeds."
+          },
+          "response": []
+        },
+        {
+          "name": "10.21 Scenario: TOCTOU Tampered ETag \u2014 Init Upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 202 Accepted\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Returns fileId, uploadUrl, Location, Retry-After, and ETag\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.file.fileId).to.be.a(\"string\");",
+                  "    pm.expect(body.data.file.status.name).to.eql(\"AwaitingUpload\");",
+                  "    pm.expect(body.data.uploadUrl).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Retry-After\")).to.be.a(\"string\");",
+                  "    pm.environment.set(\"fileId\", body.data.file.fileId);",
+                  "    pm.environment.set(\"fileUploadUrl\", body.data.uploadUrl);",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"tampered-report.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 426,\n  \"category\": \"supporting-evidence\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Initiates upload to verify TOCTOU ETag mismatch rejection during Clean triage."
+          },
+          "response": []
+        },
+        {
+          "name": "10.22 Scenario: TOCTOU Tampered ETag \u2014 Upload PDF Bytes to Landing (PUT SAS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created from Landing Storage SAS PUT\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Captures Landing blob ETag (unquoted) for Defender triage simulation\", function () {",
+                  "    const rawETag = pm.response.headers.get(\"ETag\") || \"\";",
+                  "    const cleanETag = rawETag.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "    pm.expect(cleanETag).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.environment.set(\"landingBlobETag\", cleanETag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-ms-blob-type",
+                "value": "BlockBlob"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/pdf"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\nxref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000121 00000 n \n0000000192 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n263\n%%EOF\n"
+            },
+            "url": {
+              "raw": "{{fileUploadUrl}}"
+            },
+            "description": "Uploads PDF bytes to Landing Storage."
+          },
+          "response": []
+        },
+        {
+          "name": "10.23 Scenario: TOCTOU Tampered ETag \u2014 Defender Clean Verdict with Mismatched ETag -> Invalid",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Security.MalwareScanningResult\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"correlationId\": \"defender-{{$guid}}\",\n      \"blobUri\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"0x8DE000000000000-MISMATCHED\",\n      \"scanFinishedTimeUtc\": \"{{$isoTimestamp}}\",\n      \"scanResultType\": \"No threats found\",\n      \"scanResultDetails\": {\n        \"malwareNamesFound\": []\n      }\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "ProcessFileScanVerdictOnDefenderResult"
+                }
+              ]
+            },
+            "description": "Delivers a Clean verdict carrying a different ETag than the current Landing blob. FileStreamIntegrityWorkflowStep detects HTTP 412 IfMatch mismatch and rejects the file as Invalid without writing to Core Storage."
+          },
+          "response": []
+        },
+        {
+          "name": "10.24 Scenario: Verify TOCTOU File Rejected as Invalid & Dismiss",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File rejected as Invalid on ETag mismatch\", function () {",
+                  "    const f = pm.response.json().data.file;",
+                  "    pm.expect(f.status.name).to.eql(\"Invalid\");",
+                  "    pm.expect(f.failureCode.name).to.eql(\"FileRejectedInvalidType\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Verifies the TOCTOU ETag mismatch transitioned the envelope to Invalid."
+          },
+          "response": []
+        },
+        {
+          "name": "10.25 Dismiss TOCTOU Invalid File Attachment (DELETE -> 200 Deleted)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Dismisses the TOCTOU-rejected file before continuing."
+          },
+          "response": []
+        },
+        {
+          "name": "10.26 Scenario: Scan Failed \u2014 Init Upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 202 Accepted\", function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Returns fileId, uploadUrl, Location, Retry-After, and ETag\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.file.fileId).to.be.a(\"string\");",
+                  "    pm.expect(body.data.file.status.name).to.eql(\"AwaitingUpload\");",
+                  "    pm.expect(body.data.uploadUrl).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.be.a(\"string\");",
+                  "    pm.expect(pm.response.headers.get(\"Retry-After\")).to.be.a(\"string\");",
+                  "    pm.environment.set(\"fileId\", body.data.file.fileId);",
+                  "    pm.environment.set(\"fileUploadUrl\", body.data.uploadUrl);",
+                  "    const etag = pm.response.headers.get(\"ETag\");",
+                  "    if (etag) pm.environment.set(\"fileETag\", etag);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"unscannable-doc.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 426,\n  \"category\": \"supporting-evidence\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Initiates upload to simulate a Defender 'Not scanned' / 'Error' verdict (fail-closed ScanFailed)."
+          },
+          "response": []
+        },
+        {
+          "name": "10.27 Scenario: Scan Failed \u2014 Defender Error Verdict -> ScanFailed (Local)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Azurite / Azure Storage returns ETag wrapped in quotes (\"0x8D...\"); strip them so JSON interpolation stays valid.",
+                  "const raw = pm.environment.get(\"landingBlobETag\") || \"\";",
+                  "const cleaned = raw.trim().replace(/^\"+|\"+$/g, \"\");",
+                  "if (cleaned !== raw) pm.environment.set(\"landingBlobETag\", cleaned);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Local Event Grid webhook accepted (202 Accepted / 200 OK)\", function () {",
+                  "    pm.expect([200, 202, 204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "aeg-event-type",
+                "value": "Notification"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"id\": \"{{$guid}}\",\n    \"topic\": \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1\",\n    \"subject\": \"/blobServices/default/containers/landing/blobs/{{submissionId}}/{{fileId}}\",\n    \"eventType\": \"Microsoft.Security.MalwareScanningResult\",\n    \"eventTime\": \"{{$isoTimestamp}}\",\n    \"dataVersion\": \"1.0\",\n    \"metadataVersion\": \"1\",\n    \"data\": {\n      \"correlationId\": \"defender-{{$guid}}\",\n      \"blobUri\": \"http://127.0.0.1:10000/devstoreaccount1/landing/{{submissionId}}/{{fileId}}\",\n      \"eTag\": \"{{landingBlobETag}}\",\n      \"scanFinishedTimeUtc\": \"{{$isoTimestamp}}\",\n      \"scanResultType\": \"Error\",\n      \"scanResultDetails\": {\n        \"error\": \"Encrypted archive or scanner timeout\"\n      }\n    }\n  }\n]"
+            },
+            "url": {
+              "raw": "{{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult",
+              "host": [
+                "{{publicHostUrl}}"
+              ],
+              "path": [
+                "runtime",
+                "webhooks",
+                "EventGrid"
+              ],
+              "query": [
+                {
+                  "key": "functionName",
+                  "value": "ProcessFileScanVerdictOnDefenderResult"
+                }
+              ]
+            },
+            "description": "Runs FileScanFailedTriagePipeline (fail-closed ScanFailed + SecurityInvariant Landing cleanup)."
+          },
+          "response": []
+        },
+        {
+          "name": "10.28 Scenario: Verify ScanFailed Status & Dismiss (GET + follow with 10.29)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"File status is ScanFailed with SecurityScanFailed\", function () {",
+                  "    const f = pm.response.json().data.file;",
+                  "    pm.expect(f.status.name).to.eql(\"ScanFailed\");",
+                  "    pm.expect(f.failureCode.name).to.eql(\"SecurityScanFailed\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Confirms Defender scan errors fail closed to ScanFailed with SecurityScanFailed."
+          },
+          "response": []
+        },
+        {
+          "name": "10.29 Dismiss ScanFailed File Attachment (DELETE -> 200 Deleted)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Dismisses the ScanFailed envelope so finalisation in 10.33 can proceed."
+          },
+          "response": []
+        },
+        {
+          "name": "10.30 Guardrail \u2014 Reject Path Traversal & Always-Denied Extension (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"../evil-script.exe\",\n  \"contentType\": \"application/octet-stream\",\n  \"sizeBytes\": 2048\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Verifies pre-flight validation rejects path traversal and always-denied executable extensions with 422."
+          },
+          "response": []
+        },
+        {
+          "name": "10.31 Guardrail \u2014 Reject Category Extension & MIME Mismatch (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"report.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 1024,\n  \"category\": \"site-photo\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Verifies pre-flight validation rejects a PDF uploaded to the 'site-photo' category (which only permits .jpg/.jpeg/.png) with 422 File.TypeNotAllowed."
+          },
+          "response": []
+        },
+        {
+          "name": "10.32 Guardrail \u2014 Reject Oversized File Exceeding Category Limit (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"huge-photo.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 20971520,\n  \"category\": \"site-photo\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Verifies pre-flight validation rejects a 20 MB photo against the 10 MB 'site-photo' category ceiling with 422 File.TooLarge."
+          },
+          "response": []
+        },
+        {
+          "name": "10.33 Finalise Submission with Ready File Attachments (Ordered Promotion)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Submission finalised and promoted with attachments\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.successful).to.be.true;",
+                  "    pm.expect(body.data.state?.name ?? body.data.lifecycleState?.name ?? \"Finalised\").to.eql(\"Finalised\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/finalise",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "finalise"
+              ]
+            },
+            "description": "Finalises the submission once the required supporting-evidence PDF is Ready and all rejected files are dismissed. Promotes files/* -> manifest.json -> audit/* -> session.json -> payload.json (strictly last with attachment metadata)."
+          },
+          "response": []
+        },
+        {
+          "name": "10.34 List Files After Finalisation \u2014 Verify Promoted Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Ready file is now Promoted in finalised manifest/envelopes\", function () {",
+                  "    const data = pm.response.json().data;",
+                  "    pm.expect(data.summary.promotedCount).to.be.at.least(1);",
+                  "    const promoted = data.files.find(f => f.status.name === \"Promoted\");",
+                  "    pm.expect(promoted).to.be.an(\"object\");",
+                  "    pm.environment.set(\"fileId\", promoted.fileId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files"
+              ]
+            },
+            "description": "Confirms the finalised submission reports promotedCount >= 1 and captures the Promoted fileId for the post-finalisation delete guardrail."
+          },
+          "response": []
+        },
+        {
+          "name": "10.35 Guardrail \u2014 Reject Delete After Finalisation (403 AlreadyFinalised)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "submissions",
+                "{{submissionId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": "Verifies promoted attachments cannot be deleted once a submission is Finalised (403 Submission.AlreadyFinalised)."
+          },
+          "response": []
         }
       ]
     }

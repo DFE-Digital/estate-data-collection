@@ -1,5 +1,6 @@
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
+using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Workflow;
@@ -31,7 +32,8 @@ public static class WorkflowStepActivationResolver
         SchemaValidationPolicy? policy,
         ValidationOptions? options,
         ContractGroupProfile? groupProfile = null,
-        WorkflowStepGovernanceTier governanceTier = WorkflowStepGovernanceTier.SchemaConfigurable)
+        WorkflowStepGovernanceTier governanceTier = WorkflowStepGovernanceTier.SchemaConfigurable,
+        SchemaFilePolicy? filePolicy = null)
     {
         return ResolveStepActivation(
             stepName,
@@ -39,7 +41,8 @@ public static class WorkflowStepActivationResolver
             policy,
             options,
             groupProfile,
-            governanceTier).Enabled;
+            governanceTier,
+            filePolicy).Enabled;
     }
 
     public static WorkflowStepActivationDecision ResolveStepActivation(
@@ -48,7 +51,8 @@ public static class WorkflowStepActivationResolver
         SchemaValidationPolicy? policy,
         ValidationOptions? options,
         ContractGroupProfile? groupProfile = null,
-        WorkflowStepGovernanceTier governanceTier = WorkflowStepGovernanceTier.SchemaConfigurable)
+        WorkflowStepGovernanceTier governanceTier = WorkflowStepGovernanceTier.SchemaConfigurable,
+        SchemaFilePolicy? filePolicy = null)
     {
         var enabled = defaultEnabled;
         var blocked = false;
@@ -89,6 +93,14 @@ public static class WorkflowStepActivationResolver
             if (hasGroupDefault)
             {
                 enabled = groupDefault;
+            }
+
+            // Layer 4: Auto-enable submission-files-enrichment whenever effective SchemaFilePolicy.Enabled == true
+            // (explicit SchemaValidationPolicy.Steps override in Layer 5 may still turn it off if desired).
+            if (string.Equals(stepName.Trim(), WorkflowStepIds.SubmissionFilesEnrichment, StringComparison.OrdinalIgnoreCase) &&
+                filePolicy?.Enabled == true)
+            {
+                enabled = true;
             }
 
             if (hasSchemaPolicy)

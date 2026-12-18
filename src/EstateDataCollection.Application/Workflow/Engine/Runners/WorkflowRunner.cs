@@ -1,10 +1,13 @@
 using System.Diagnostics;
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Files;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
@@ -58,7 +61,8 @@ public sealed class WorkflowRunner : IWorkflowRunner
         IIdentifierIndexRepository? identifierIndexRepository = null,
         IReferenceDataProvider? referenceDataProvider = null,
         Abstraction.Cde.ICdeViewProvider? cdeViewProvider = null,
-        IEnumerable<WorkflowDefinition>? additionalDefinitions = null)
+        IEnumerable<WorkflowDefinition>? additionalDefinitions = null,
+        ISubmissionFileStore? submissionFileStore = null)
     {
         var steps = new List<IWorkflowStep>
         {
@@ -83,6 +87,15 @@ public sealed class WorkflowRunner : IWorkflowRunner
                 cdeViewProvider,
                 Options.Create(new CdeViewOptions()),
                 new CdeViewEnrichmentInstrumentation(NullLogger<CdeViewEnrichmentWorkflowStep>.Instance)));
+        }
+
+        if (submissionFileStore is not null)
+        {
+            var defaultFileOpts = Options.Create(new FileManagementOptions());
+            steps.Add(new SubmissionFilesEnrichmentWorkflowStep(
+                submissionFileStore,
+                new SubmissionFileReadinessEvaluator(submissionFileStore, defaultFileOpts),
+                defaultFileOpts));
         }
 
         steps.Add(new QualityRulesWorkflowStep(logicValidator));
@@ -264,13 +277,17 @@ public sealed class WorkflowRunner : IWorkflowRunner
                 }
 
                 context.Policy.TryGetStepPolicy(step.StepId, out var schemaStepPolicy);
+                var effectiveFilePolicy = context.TryGetItem<SchemaContextItem>(out var schemaCtxItem)
+                    ? schemaCtxItem?.FilePolicy
+                    : null;
                 var activation = WorkflowStepActivationResolver.ResolveStepActivation(
                     step.StepId,
                     step.DefaultEnabled,
                     context.Policy,
                     context.Options,
                     context.GroupProfile,
-                    step.GovernanceTier);
+                    step.GovernanceTier,
+                    effectiveFilePolicy);
 
                 var allowSchemaOperationNarrowing = WorkflowStepActivationResolver.CanSchemaRestrictOperations(
                     step.GovernanceTier,

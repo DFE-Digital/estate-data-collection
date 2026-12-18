@@ -63,7 +63,7 @@ public sealed class FileManagementOptions : IOption<FileManagementOptions>
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     [EnumDataType(typeof(FileStorageProviderKind))]
-    public FileStorageProviderKind Provider { get; init; } = FileStorageProviderKind.Null;
+    public FileStorageProviderKind Provider { get; init; } = FileStorageProviderKind.AzureBlob;
 
     public bool Enabled { get; init; } = true;
 

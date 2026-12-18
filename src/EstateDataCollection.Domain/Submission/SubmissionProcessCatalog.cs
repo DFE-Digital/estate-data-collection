@@ -80,4 +80,34 @@ public static class SubmissionProcessCatalog
 
     public static readonly SubmissionProcessDescriptor FileReadinessEvaluation =
         new("FileReadinessEvaluation", "file-readiness-evaluator");
+
+    public static readonly SubmissionProcessDescriptor FileStreamIntegrity =
+        new("FileStreamIntegrity", "file-stream-integrity");
+
+    public static readonly SubmissionProcessDescriptor FileContentValidation =
+        new("FileContentValidation", "file-content-validation");
+
+    public static readonly SubmissionProcessDescriptor FileMetadataInspection =
+        new("FileMetadataInspection", "file-metadata-inspection");
+
+    public static readonly SubmissionProcessDescriptor FileMaliciousQuarantine =
+        new("FileMaliciousQuarantine", "file-malicious-quarantine");
+
+    public static readonly SubmissionProcessDescriptor FileLandingCleanup =
+        new("FileLandingCleanup", "file-landing-cleanup");
+
+    public static readonly SubmissionProcessDescriptor OrgSecurityFlagRecording =
+        new("OrgSecurityFlagRecording", "org-security-flag-recording");
+
+    public static readonly SubmissionProcessDescriptor SubmissionFilesEnrichment =
+        new("SubmissionFilesEnrichment", "submission-files-enrichment");
+
+    public static readonly SubmissionProcessDescriptor SaveFileContent =
+        new("BlobStorage:SaveFileContent", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor QuarantineFileBinary =
+        new("BlobStorage:QuarantineFileBinary", "azure-blob");
+
+    public static readonly SubmissionProcessDescriptor RecordSecurityFlag =
+        new("BlobStorage:RecordSecurityFlag", "azure-blob");
 }

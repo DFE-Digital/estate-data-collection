@@ -2,15 +2,18 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
@@ -22,9 +25,18 @@ public class BlobSubmissionInfrastructure(
     IOptions<BlobSubmissionRepositoryOptions> options,
     IIdentifierIndexRepository identifierIndexRepository,
     BlobSubmissionInfrastructureInstrumentation instrumentation,
-    IOptions<ValidationOptions> validationOptions
+    IOptions<ValidationOptions> validationOptions,
+    ISubmissionFileStore? fileStore = null,
+    IOptions<FileManagementOptions>? fileOptions = null
 ) : ISubmissionInfrastructure
 {
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        WriteIndented = true
+    };
     private readonly string _defaultIdentifierType =
         validationOptions.Value.DefaultIdentifierType is { Length: > 0 } dt
             ? dt
@@ -344,51 +356,142 @@ public class BlobSubmissionInfrastructure(
                 draftContent = (await draftBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
             }
 
-            var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(draftContent)));
+            var promotedAtUtc = DateTimeOffset.UtcNow;
 
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(draftContent));
-            var metadata = new Dictionary<string, string>
-            {
-                ["submission_id"] = submissionId.ToString(),
-                ["schema_name"] = schemaName,
-                ["schema_version"] = schemaVersion.ToString(),
-                ["payload_sha256"] = sha256,
-                ["status"] = ProcessedArtifactStatus.ReadyForCde.ToString(),
-                ["finalized_at_utc"] = DateTimeOffset.UtcNow.ToString("O")
-            };
+            // 1. Capture an immutable promotion snapshot of Ready file envelopes and verify Core draft binaries exist.
+            var promotionSnapshot = new List<(SubmissionFileEnvelope Envelope, string? ETag, string ContentBlobName, string TargetBlobName, string RelativePath)>();
+            var rejectedManifestEntries = new List<RedactedRejectedFileEntry>();
+            string? manifestBlobPath = null;
 
-            if (!string.IsNullOrWhiteSpace(resolvedSemanticVersion))
+            if (fileStore is not null)
             {
-                metadata["resolved_semantic_version"] = resolvedSemanticVersion.Trim();
-            }
-
-            if (chunks.Count > 0)
-            {
-                metadata["draft_chunk_count"] = chunks.Count.ToString(CultureInfo.InvariantCulture);
-            }
-
-            if (!string.IsNullOrWhiteSpace(identifierValue))
-            {
-                metadata["identifier"] = identifierValue.Trim();
-                if (!string.IsNullOrWhiteSpace(identifierType))
+                var envelopesResult = await fileStore.ListEnvelopesAsync(submissionId, cancellationToken);
+                if (envelopesResult.IsFailure)
                 {
-                    metadata["identifier_type"] = identifierType.Trim();
+                    return envelopesResult.Error;
+                }
+
+                var includeRejected = fileOptions?.Value.IncludeRejectedMentionsInManifest ?? true;
+                foreach (var rec in envelopesResult.Value)
+                {
+                    var env = rec.Envelope;
+                    var effectiveStatus = env.GetEffectiveStatus(promotedAtUtc);
+
+                    if (effectiveStatus == SubmissionFileStatus.Ready)
+                    {
+                        var contentBlobName = env.PayloadContentBlobName
+                                              ?? SubmissionBlobPathResolver.BuildSubmissionFileContentBlobName(submissionId, env.FileId);
+                        var contentBlob = payloadContainer.GetBlobClient(contentBlobName);
+                        if ((await contentBlob.ExistsAsync(cancellationToken))?.Value != true)
+                        {
+                            return Error.Failure(
+                                ErrorCodes.StoragePromotionFailed,
+                                new { Message = $"Verified Core draft binary '{contentBlobName}' for file '{env.FileId}' is missing." });
+                        }
+
+                        var targetFileBlobName = SubmissionBlobPathResolver.BuildProcessedFileBlobName(
+                            bundlePrefix,
+                            env.FileId,
+                            env.SanitisedFileName);
+                        var relativePath = $"files/{env.FileId}_{SubmissionBlobPathResolver.SanitiseBlobPathSegment(env.SanitisedFileName)}";
+
+                        promotionSnapshot.Add((env, rec.ETag, contentBlobName, targetFileBlobName, relativePath));
+                    }
+                    else if (includeRejected &&
+                             effectiveStatus is SubmissionFileStatus.Unsafe or
+                                 SubmissionFileStatus.Invalid or
+                                 SubmissionFileStatus.ScanFailed or
+                                 SubmissionFileStatus.Expired)
+                    {
+                        rejectedManifestEntries.Add(new RedactedRejectedFileEntry
+                        {
+                            FileId = env.FileId,
+                            FileName = env.SanitisedFileName,
+                            Status = effectiveStatus,
+                            Category = env.Category,
+                            FailureCode = env.PublicFailureCode,
+                            FailureReason = env.PublicFailureReason,
+                            CreatedAtUtc = env.CreatedAtUtc,
+                            BinaryDeletedAtUtc = env.BinaryDeletedAtUtc
+                        });
+                    }
                 }
             }
 
-            var uploadOptions = new BlobUploadOptions
+            // 2. Copy each clean binary to processed/{bundlePrefix}files/{fileId}_{sanitisedName}
+            var promotedManifestEntries = new List<PromotedSubmissionFileEntry>(promotionSnapshot.Count);
+            foreach (var item in promotionSnapshot)
             {
-                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
-                Metadata = metadata
-            };
+                var sourceContentBlob = payloadContainer.GetBlobClient(item.ContentBlobName);
+                var targetFileBlob = processedContainer.GetBlobClient(item.TargetBlobName);
 
-            var processedUpload = await processedBlob.UploadAsync(stream, uploadOptions, cancellationToken);
-            if (processedUpload?.HasValue == true || processedUpload is not null)
-            {
-                uploadedBundleBlobs.Add(processedBlob);
+                await using var sourceStream = await sourceContentBlob.OpenReadAsync(
+                    new BlobOpenReadOptions(allowModifications: false),
+                    cancellationToken);
+
+                var fileUploadOptions = new BlobUploadOptions
+                {
+                    HttpHeaders = new BlobHttpHeaders
+                    {
+                        ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType
+                    },
+                    Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["file_id"] = item.Envelope.FileId.ToString(),
+                        ["submission_id"] = submissionId.ToString(),
+                        ["sha256"] = item.Envelope.OriginalSha256 ?? string.Empty
+                    }
+                };
+
+                await targetFileBlob.UploadAsync(sourceStream, fileUploadOptions, cancellationToken);
+                uploadedBundleBlobs.Add(targetFileBlob);
+
+                promotedManifestEntries.Add(new PromotedSubmissionFileEntry
+                {
+                    FileId = item.Envelope.FileId,
+                    FileName = item.Envelope.SanitisedFileName,
+                    Extension = item.Envelope.Extension,
+                    ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType,
+                    ActualSizeBytes = item.Envelope.EffectiveSizeBytes,
+                    Sha256 = item.Envelope.OriginalSha256 ?? string.Empty,
+                    RelativePath = item.RelativePath,
+                    Category = item.Envelope.Category,
+                    ClientMetadata = item.Envelope.ClientMetadata,
+                    ExtractedMetadata = item.Envelope.ExtractedMetadata,
+                    CreatedAtUtc = item.Envelope.CreatedAtUtc,
+                    ReadyAtUtc = item.Envelope.ReadyAtUtc,
+                    PromotedAtUtc = promotedAtUtc
+                });
             }
 
-            // Copy all existing audit entries into processed/{bundlePrefix}audit/
+            // 3. Write processed/{bundlePrefix}manifest.json from the exact promoted snapshot
+            if (promotedManifestEntries.Count > 0 || rejectedManifestEntries.Count > 0)
+            {
+                manifestBlobPath = SubmissionBlobPathResolver.BuildProcessedManifestBlobName(bundlePrefix);
+                var manifest = new SubmissionFileManifest
+                {
+                    SubmissionId = submissionId,
+                    SchemaName = schemaName,
+                    SchemaVersion = schemaVersion,
+                    FinalisedAtUtc = promotedAtUtc,
+                    Files = promotedManifestEntries,
+                    RejectedFiles = rejectedManifestEntries
+                };
+
+                var manifestBlob = processedContainer.GetBlobClient(manifestBlobPath);
+                var manifestBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest, ManifestJsonOptions));
+                using var manifestStream = new MemoryStream(manifestBytes);
+                await manifestBlob.UploadAsync(
+                    manifestStream,
+                    new BlobUploadOptions
+                    {
+                        HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" }
+                    },
+                    cancellationToken);
+                uploadedBundleBlobs.Add(manifestBlob);
+            }
+
+            // 4. Copy all existing audit entries into processed/{bundlePrefix}audit/
             await CopyExistingAuditBlobsToBundleAsync(
                 payloadContainer,
                 processedContainer,
@@ -397,6 +500,7 @@ public class BlobSubmissionInfrastructure(
                 uploadedBundleBlobs,
                 cancellationToken);
 
+            // 5. Transition payloads/{submissionId}/session.json to Finalised and write processed/{bundlePrefix}session.json
             var sessionResult = await GetSessionAsync(submissionId, cancellationToken);
             if (sessionResult.IsSuccess)
             {
@@ -431,6 +535,68 @@ public class BlobSubmissionInfrastructure(
                 {
                     await UploadSessionBlobAsync(bundleSessionBlob, session, cancellationToken);
                     uploadedBundleBlobs.Add(bundleSessionBlob);
+                }
+            }
+
+            // 6. Write processed/{bundlePrefix}payload.json STRICTLY LAST so downstream CDE triggers never race
+            var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(draftContent)));
+
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(draftContent));
+            var metadata = new Dictionary<string, string>
+            {
+                ["submission_id"] = submissionId.ToString(),
+                ["schema_name"] = schemaName,
+                ["schema_version"] = schemaVersion.ToString(),
+                ["payload_sha256"] = sha256,
+                ["status"] = ProcessedArtifactStatus.ReadyForCde.ToString(),
+                ["finalized_at_utc"] = promotedAtUtc.ToString("O"),
+                ["has_attachments"] = (promotedManifestEntries.Count > 0).ToString().ToLowerInvariant(),
+                ["attachment_count"] = promotedManifestEntries.Count.ToString(CultureInfo.InvariantCulture)
+            };
+
+            if (!string.IsNullOrWhiteSpace(manifestBlobPath))
+            {
+                metadata["manifest_blob_path"] = manifestBlobPath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolvedSemanticVersion))
+            {
+                metadata["resolved_semantic_version"] = resolvedSemanticVersion.Trim();
+            }
+
+            if (chunks.Count > 0)
+            {
+                metadata["draft_chunk_count"] = chunks.Count.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (!string.IsNullOrWhiteSpace(identifierValue))
+            {
+                metadata["identifier"] = identifierValue.Trim();
+                if (!string.IsNullOrWhiteSpace(identifierType))
+                {
+                    metadata["identifier_type"] = identifierType.Trim();
+                }
+            }
+
+            var uploadOptions = new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
+                Metadata = metadata
+            };
+
+            var processedUpload = await processedBlob.UploadAsync(stream, uploadOptions, cancellationToken);
+            if (processedUpload?.HasValue == true || processedUpload is not null)
+            {
+                uploadedBundleBlobs.Add(processedBlob);
+            }
+
+            // 7. Transition promoted file envelopes to Promoted ONLY after payload.json succeeds
+            if (fileStore is not null && promotionSnapshot.Count > 0)
+            {
+                foreach (var item in promotionSnapshot)
+                {
+                    item.Envelope.MarkPromoted(promotedAtUtc, item.TargetBlobName);
+                    await fileStore.SaveEnvelopeAsync(item.Envelope, expectedETag: item.ETag, cancellationToken);
                 }
             }
 

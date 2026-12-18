@@ -1,3 +1,4 @@
+using Azure.Core;
 using Azure.Identity;
 using Azure.Storage.Blobs;
 using EstateDataCollection.Common.Markers;
@@ -28,10 +29,13 @@ public sealed class LandingBlobServiceClientProvider(
     private readonly Lock _lock = new();
     private BlobServiceClient? _cachedClient;
     private bool _usesSharedKey;
+    private TokenCredential? _credential;
 
     public bool IsLocalEnvironment =>
         hostEnvironment is not null &&
         (hostEnvironment.IsDevelopment() || hostEnvironment.IsEnvironment("Testing"));
+
+    public TokenCredential? Credential => _credential;
 
     public Result<(BlobServiceClient Client, bool UsesSharedKey)> GetClient()
     {
@@ -61,12 +65,12 @@ public sealed class LandingBlobServiceClientProvider(
                 return created.Error;
             }
 
-            (_cachedClient, _usesSharedKey) = created.Value;
+            (_cachedClient, _usesSharedKey, _credential) = created.Value;
             return (_cachedClient, _usesSharedKey);
         }
     }
 
-    internal static Result<(BlobServiceClient Client, bool UsesSharedKey)> CreateClient(
+    internal static Result<(BlobServiceClient Client, bool UsesSharedKey, TokenCredential? Credential)> CreateClient(
         IConfiguration configuration,
         LandingBlobStorageOptions options,
         bool isLocal)
@@ -84,13 +88,13 @@ public sealed class LandingBlobServiceClientProvider(
         if (!string.IsNullOrWhiteSpace(endpoint))
         {
             var credential = CreateManagedIdentityCredential(configuration);
-            return (new BlobServiceClient(new Uri(endpoint), credential), false);
+            return (new BlobServiceClient(new Uri(endpoint), credential), false, credential);
         }
 
         if (!string.IsNullOrWhiteSpace(accountName))
         {
             var credential = CreateManagedIdentityCredential(configuration);
-            return (new BlobServiceClient(new Uri($"https://{accountName}.blob.core.windows.net"), credential), false);
+            return (new BlobServiceClient(new Uri($"https://{accountName}.blob.core.windows.net"), credential), false, credential);
         }
 
         if (!isLocal)
@@ -110,7 +114,7 @@ public sealed class LandingBlobServiceClientProvider(
             ? new BlobServiceClient(localConnection, new BlobClientOptions(AzuriteMaxSupportedServiceVersion))
             : new BlobServiceClient(localConnection);
 
-        return (client, true);
+        return (client, true, null);
     }
 
     private static DefaultAzureCredential CreateManagedIdentityCredential(IConfiguration configuration)

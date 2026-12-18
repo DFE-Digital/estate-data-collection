@@ -18,4 +18,7 @@ public sealed record SubmissionSummary(
     string? LastAuditAction,
     SubmissionAuditOutcomeStatus? LastAuditOutcome,
     int? LastAuditHttpStatus,
-    DateTimeOffset? LastAuditAtUtc);
+    DateTimeOffset? LastAuditAtUtc,
+    int FileCount = 0,
+    int UnsafeOrFailedFileCount = 0,
+    long TotalFileBytes = 0);

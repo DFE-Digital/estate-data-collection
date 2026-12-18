@@ -14,8 +14,6 @@
         </h1>
 
         <div class="dfe-actions-inline govuk-!-margin-bottom-5">
-            <strong class="@Model.LifecycleTagCssClass">@Model.LifecycleTagText</strong>
-            <strong class="@Model.ReadinessTagCssClass">@Model.ReadinessTagText</strong>
             <a href="@Model.SchemaDetailUrl" class="govuk-link govuk-!-margin-left-2">View Schema @Model.SchemaVersionDisplay</a>
             <a href="@Model.SchemaSubmissionsUrl" class="govuk-link govuk-!-margin-left-2">All Submissions for @Model.SchemaVersionDisplay</a>
         </div>
@@ -23,7 +21,19 @@
         <dl class="govuk-summary-list govuk-!-margin-bottom-6">
             <div class="govuk-summary-list__row">
                 <dt class="govuk-summary-list__key">Submission ID</dt>
-                <dd class="govuk-summary-list__value"><code class="dfe-code-badge">@Model.SubmissionIdDisplay</code></dd>
+                <dd class="govuk-summary-list__value">
+                    <code class="dfe-code-badge">@Model.SubmissionIdDisplay</code>
+                </dd>
+            </div><div class="govuk-summary-list__row">
+                <dt class="govuk-summary-list__key">Lifecycle Status</dt>
+                <dd class="govuk-summary-list__value">
+                    <strong class="@Model.LifecycleTagCssClass">@Model.LifecycleTagText</strong>
+                </dd>
+            </div><div class="govuk-summary-list__row">
+                <dt class="govuk-summary-list__key">Readiness Status</dt>
+                <dd class="govuk-summary-list__value">
+                    <strong class="@Model.ReadinessTagCssClass">@Model.ReadinessTagText</strong>
+                </dd>
             </div>
             <div class="govuk-summary-list__row">
                 <dt class="govuk-summary-list__key">Pinned schema contract</dt>
@@ -46,7 +56,7 @@
             <div class="govuk-summary-list__row">
                 <dt class="govuk-summary-list__key">Recorded items</dt>
                 <dd class="govuk-summary-list__value">
-                    <strong>@Model.DraftCount</strong> draft upload(s), <strong>@Model.AuditCount</strong> audit event(s)
+                    <strong>@Model.DraftCount</strong> draft upload(s), <strong>@Model.FileCount</strong> file attachment(s), <strong>@Model.AuditCount</strong> audit event(s)
                 </dd>
             </div>
         </dl>
@@ -365,6 +375,103 @@
                 else
                 {
                     <div class="govuk-inset-text">No timestamped draft uploads have been persisted for this submission yet.</div>
+                }
+            </GovUkTabPanel>
+
+            <GovUkTabPanel Tab="Model.FilesTab">
+                <h2 class="govuk-heading-l" id="submission-files-section">File Attachments (@Model.FileCount)</h2>
+                <p class="govuk-body-s">
+                    Read-only Operator view of permanent file envelopes stored in Core Storage (Landing binaries are never accessed or downloaded from Admin).
+                </p>
+                @if (Model.HasFileItems)
+                {
+                    @foreach (var file in Model.FileItems)
+                    {
+                        <div class="govuk-summary-card govuk-!-margin-bottom-4" data-file-id="@file.FileId">
+                            <div class="govuk-summary-card__title-wrapper">
+                                <h3 class="govuk-summary-card__title">
+                                    @file.FileName (<code class="dfe-code-badge">@file.FileId</code>)
+                                </h3>
+                                <ul class="govuk-summary-card__actions">
+                                    <li class="govuk-summary-card__action">
+                                        <strong class="@file.StatusTagCssClass">@file.Status.Name</strong>
+                                    </li>
+                                    <li class="govuk-summary-card__action">
+                                        <strong class="@file.VerdictTagCssClass">Verdict: @file.Verdict.Name</strong>
+                                    </li>
+                                </ul>
+                            </div>
+                            <div class="govuk-summary-card__content">
+                                <dl class="govuk-summary-list govuk-summary-list--no-border govuk-!-margin-bottom-3">
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Type &amp; Size</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            <code class="dfe-code-badge">@file.ContentType</code> (@file.Extension) &bull; <strong>@file.SizeDisplay</strong>
+                                        </dd>
+                                    </div>
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Category</dt>
+                                        <dd class="govuk-summary-list__value">@file.CategoryDisplay</dd>
+                                    </div>
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">SHA-256</dt>
+                                        <dd class="govuk-summary-list__value"><code class="dfe-code-badge">@file.Sha256Display</code></dd>
+                                    </div>
+                                    @if (file.HasExtractedMetadata)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Extracted Metadata</dt>
+                                            <dd class="govuk-summary-list__value">@file.ExtractedMetadataSummary</dd>
+                                        </div>
+                                    }
+                                    @if (file.HasDefenderCorrelationId)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Defender Correlation ID</dt>
+                                            <dd class="govuk-summary-list__value"><code class="dfe-code-badge">@file.DefenderCorrelationId</code></dd>
+                                        </div>
+                                    }
+                                    @if (file.HasMalwareNames)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Malware Detected</dt>
+                                            <dd class="govuk-summary-list__value"><strong class="govuk-tag govuk-tag--red">@file.MalwareNamesDisplay</strong></dd>
+                                        </div>
+                                    }
+                                    @if (file.HasQuarantinePath)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Quarantine Path</dt>
+                                            <dd class="govuk-summary-list__value"><code class="dfe-code-badge">@file.QuarantinePathDisplay</code></dd>
+                                        </div>
+                                    }
+                                    @if (file.HasFailureDetail)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Diagnostic Detail</dt>
+                                            <dd class="govuk-summary-list__value">@file.FailureDetailDisplay</dd>
+                                        </div>
+                                    }
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Timestamps (UTC)</dt>
+                                        <dd class="govuk-summary-list__value">Created @file.CreatedAtDisplay &bull; Updated @file.UpdatedAtDisplay</dd>
+                                    </div>
+                                </dl>
+                                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details">
+                                    <summary class="govuk-details__summary">
+                                        <span class="govuk-details__summary-text">View raw file envelope JSON</span>
+                                    </summary>
+                                    <div class="govuk-details__text">
+                                        <pre class="dfe-code-pre">@file.RawEnvelopeJson</pre>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="govuk-inset-text">No file attachments have been recorded for this submission.</div>
                 }
             </GovUkTabPanel>
         </div>

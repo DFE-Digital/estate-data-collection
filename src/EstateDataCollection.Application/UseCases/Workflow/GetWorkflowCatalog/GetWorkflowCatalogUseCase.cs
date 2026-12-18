@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
@@ -25,7 +26,9 @@ public sealed class GetWorkflowCatalogUseCase(
     IContractConsistencyAnalyser consistencyAnalyser,
     ISchemaRegistry schemaRegistry,
     IOptions<ValidationOptions> options,
-    IOptions<ContractGroupOptions> contractGroupOptions
+    IOptions<ContractGroupOptions> contractGroupOptions,
+    IFileValidatorCoordinator? fileValidatorCoordinator = null,
+    IFileInspectorCoordinator? fileInspectorCoordinator = null
 ) : IUseCase<GetWorkflowCatalogResult, GetWorkflowCatalogRequest>
 {
     public async Task<Result<GetWorkflowCatalogResult>> ExecuteAsync(
@@ -251,6 +254,64 @@ public sealed class GetWorkflowCatalogUseCase(
                 IsDefaultEngine: false,
                 EffectiveEnabled: true,
                 Status: WorkflowStepActivationStatus.EnabledByDefault));
+        }
+
+        if (fileValidatorCoordinator is not null)
+        {
+            var contentValidationEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                WorkflowStepIds.FileContentValidation,
+                defaultEnabled: true,
+                policy: null,
+                validationOptions,
+                groupProfile: defaultGroupProfile,
+                governanceTier: WorkflowStepGovernanceTier.PlatformGoverned);
+
+            foreach (var validatorDescriptor in fileValidatorCoordinator.GetRegisteredDescriptors())
+            {
+                if (!seenEngineIds.Add(validatorDescriptor.EngineId))
+                {
+                    continue;
+                }
+
+                engines.Add(new WorkflowEngineStatusDescriptor(
+                    Descriptor: validatorDescriptor,
+                    Category: WorkflowEngineCategory.FileValidator,
+                    StepAddress: WorkflowStepIds.FileContentValidation,
+                    IsDefaultEngine: false,
+                    EffectiveEnabled: contentValidationEnabled,
+                    Status: contentValidationEnabled
+                        ? WorkflowStepActivationStatus.EnabledByDefault
+                        : WorkflowStepActivationStatus.DisabledByInstanceConfig));
+            }
+        }
+
+        if (fileInspectorCoordinator is not null)
+        {
+            var metadataInspectionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                WorkflowStepIds.FileMetadataInspection,
+                defaultEnabled: false,
+                policy: null,
+                validationOptions,
+                groupProfile: defaultGroupProfile,
+                governanceTier: WorkflowStepGovernanceTier.SchemaConfigurable);
+
+            foreach (var inspectorDescriptor in fileInspectorCoordinator.GetRegisteredDescriptors())
+            {
+                if (!seenEngineIds.Add(inspectorDescriptor.EngineId))
+                {
+                    continue;
+                }
+
+                engines.Add(new WorkflowEngineStatusDescriptor(
+                    Descriptor: inspectorDescriptor,
+                    Category: WorkflowEngineCategory.FileInspector,
+                    StepAddress: WorkflowStepIds.FileMetadataInspection,
+                    IsDefaultEngine: false,
+                    EffectiveEnabled: metadataInspectionEnabled,
+                    Status: metadataInspectionEnabled
+                        ? WorkflowStepActivationStatus.EnabledByInstanceConfig
+                        : WorkflowStepActivationStatus.DisabledByDefault));
+            }
         }
 
         return new GetWorkflowCatalogResult(

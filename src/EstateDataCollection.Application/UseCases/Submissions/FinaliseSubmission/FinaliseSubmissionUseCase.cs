@@ -9,6 +9,7 @@ using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
@@ -21,7 +22,8 @@ public class FinaliseSubmissionUseCase(
     IOptions<ContractGroupOptions> contractGroupOptions,
     FinaliseSubmissionUseCaseInstrumentation instrumentation,
     IPipelineDispatcher pipelineDispatcher,
-    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null
+    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
+    ISubmissionFileStore? submissionFileStore = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
@@ -241,6 +243,29 @@ public class FinaliseSubmissionUseCase(
                 SchemaGroup: session.Value.SchemaGroup,
                 ProcessedBlobUri: promotion.Value),
             cancellationToken);
+
+        if (submissionFileStore is not null)
+        {
+            var promotedEnvelopes = await submissionFileStore.ListEnvelopesAsync(session.Value.SubmissionId, cancellationToken);
+            if (promotedEnvelopes.IsSuccess)
+            {
+                foreach (var rec in promotedEnvelopes.Value)
+                {
+                    var env = rec.Envelope;
+                    if (env.Status == SubmissionFileStatus.Promoted && !string.IsNullOrWhiteSpace(env.ProcessedBlobName))
+                    {
+                        await pipelineDispatcher.DispatchEventAsync(
+                            new FilePromotedEvent(
+                                SubmissionId: session.Value.SubmissionId,
+                                FileId: env.FileId,
+                                ProcessedBlobName: env.ProcessedBlobName,
+                                Sha256: env.OriginalSha256 ?? string.Empty,
+                                ActualSizeBytes: env.EffectiveSizeBytes),
+                            cancellationToken);
+                    }
+                }
+            }
+        }
 
         return new FinaliseSubmissionResult(
             session.Value.SubmissionId,

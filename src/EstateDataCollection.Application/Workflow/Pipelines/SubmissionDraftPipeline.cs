@@ -31,6 +31,7 @@ public sealed class SubmissionDraftPipeline : IBuiltInPipeline
         new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false),
         new(WorkflowStepIds.ReferenceDataEnrichment, Required: false),
         new(WorkflowStepIds.CdeViewEnrichment, Required: false),
+        new(WorkflowStepIds.SubmissionFilesEnrichment, Required: false),
         new(WorkflowStepIds.QualityRules,
             RunCondition: WorkflowStepCondition.NoCriticalIssues,
             DependsOnSteps: [WorkflowStepIds.JsonSchema])

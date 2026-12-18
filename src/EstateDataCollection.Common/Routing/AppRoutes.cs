@@ -271,9 +271,9 @@ public static class AppRoutes
             public const string OpenApiJson = "openapi/{documentName}.json";
             public const string OpenApiYaml = "openapi/{documentName}.yaml";
             public const string ScalarDocs = "scalar/{*path}";
-            public const string Schemas = "schemas";
-            public const string SchemaByName = "schemas/{schemaName}";
-            public const string SchemaVersionDetail = "schemas/{schemaName}/versions/{version:int}";
+            public const string Schemas = "contracts";
+            public const string SchemaByName = "contracts/{schemaName}";
+            public const string SchemaVersionDetail = "contracts/{schemaName}/versions/{version:int}";
             public const string CreateSubmission = "submissions/{schemeName}";
             public const string SubmissionStatus = "submissions/{submissionId:guid}";
             public const string UpdateSubmission = "submissions/{submissionId:guid}";

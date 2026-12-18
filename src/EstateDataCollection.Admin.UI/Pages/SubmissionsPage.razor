@@ -78,6 +78,7 @@
                     <th scope="col" class="govuk-table__header">Identifier</th>
                     <th scope="col" class="govuk-table__header">State</th>
                     <th scope="col" class="govuk-table__header govuk-table__header--numeric">Draft Uploads</th>
+                    <th scope="col" class="govuk-table__header govuk-table__header--numeric">Files</th>
                     <th scope="col" class="govuk-table__header govuk-table__header--numeric">Audit Events</th>
                     <th scope="col" class="govuk-table__header">Last Audit</th>
                     <th scope="col" class="govuk-table__header">Last Activity</th>
@@ -101,6 +102,15 @@
                             <strong class="@item.LifecycleTagCssClass">@item.LifecycleStateText</strong>
                         </td>
                         <td class="govuk-table__cell govuk-table__cell--numeric">@item.DraftCount</td>
+                        <td class="govuk-table__cell govuk-table__cell--numeric">
+                            <span>@item.FileCount</span>
+                            @if (item.HasUnsafeOrFailedFiles)
+                            {
+                                <div class="govuk-!-margin-top-1">
+                                    <strong class="govuk-tag govuk-tag--red">@item.UnsafeOrFailedFileCount unsafe/failed</strong>
+                                </div>
+                            }
+                        </td>
                         <td class="govuk-table__cell govuk-table__cell--numeric">@item.AuditEventCount</td>
                         <td class="govuk-table__cell">
                             <strong class="@item.LastAuditTagCssClass">@item.LastAuditSummaryDisplay</strong>

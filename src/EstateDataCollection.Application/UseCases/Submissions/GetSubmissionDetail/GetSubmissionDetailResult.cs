@@ -1,4 +1,5 @@
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionDetail;
@@ -15,4 +16,5 @@ public sealed record GetSubmissionDetailResult(
     string? NextStepsSummary,
     string? ResolvedIdentifierType,
     string? ResolvedIdentifierValue,
-    IReadOnlyList<SubmissionAuditEntry> AuditEntries);
+    IReadOnlyList<SubmissionAuditEntry> AuditEntries,
+    IReadOnlyList<SubmissionFileEnvelope>? FileEnvelopes = null);

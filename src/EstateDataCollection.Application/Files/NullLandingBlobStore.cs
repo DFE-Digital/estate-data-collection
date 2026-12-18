@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Common.Results;
 
 namespace EstateDataCollection.Application.Files;
@@ -19,17 +20,40 @@ public sealed class NullLandingBlobStore : ILandingBlobStore
 
     public string BuildLandingBlobName(Guid submissionId, Guid fileId) => $"{submissionId}/{fileId}";
 
+    public Task<Result<LandingBlobOpenReadResult>> OpenReadWithETagAsync(
+        string landingBlobName,
+        string? expectedETag,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(
+            Result<LandingBlobOpenReadResult>.Success(
+                new LandingBlobOpenReadResult(Content: null, ContentLength: 0, ETag: null, IsNotFound: true)));
+    }
+
+    public Task<Result<string?>> CopyToQuarantineAsync(
+        string landingBlobName,
+        string orgKey,
+        Guid submissionId,
+        Guid fileId,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(
+            Result<string?>.Success(null));
+    }
+
     public Task<Result<bool>> DeleteLandingBlobAsync(
         string landingBlobName,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(Result<bool>.Success(false));
+        return Task.FromResult(
+            Result<bool>.Success(false));
     }
 
     public Task<Result<bool>> LandingBlobExistsAsync(
         string landingBlobName,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(Result<bool>.Success(false));
+        return Task.FromResult(
+            Result<bool>.Success(false));
     }
 }

@@ -172,6 +172,7 @@ public static class AdminUiMessages
     public static string SubmissionAuditTrailTabLabel(int count) => $"Audit trail ({count})";
     public const string SubmissionPayloadSessionTabLabel = "Payload & session";
     public static string SubmissionDraftUploadsTabLabel(int count) => $"Draft uploads ({count})";
+    public static string SubmissionFilesTabLabel(int count) => $"Files ({count})";
 
     public const string FilterStatusAllStates = "All states";
     public const string FilterStatusDraftAllInProgress = "Draft (all in-progress)";

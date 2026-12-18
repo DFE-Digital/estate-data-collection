@@ -11,7 +11,7 @@ This guide documents the Estate Data Collection (EDC) validation pipelines, step
 
 ## 1. Workflow Steps & Validation Engines Index
 
-### Runtime Workflow Steps (Built-In Pipelines — 7 Steps)
+### Runtime Workflow Steps (Built-In Submission Pipelines — 8 Steps)
 
 | Order | Step | Step ID (`WorkflowStepIds`) | Engine ID(s) | Kind (`ValidationEngineKinds`) | Code Default | Purpose |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -21,7 +21,17 @@ This guide documents the Estate Data Collection (EDC) validation pipelines, step
 | 4 | [Step 4: Cross-Submission Enrichment](workflow/cross-submission-enrichment.md) | `cross-submission-enrichment` | `cross-submission-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in correlation of sibling `Draft` and `Finalised` submissions sharing the extracted identifier into `ambient.cross_submission.*`, enforcing `CrossSubmissionDraftPolicy` on finalisation and gating `identifier-index` writes. |
 | 5 | [Step 5: Reference Data Enrichment](workflow/reference-data-enrichment.md) | `reference-data-enrichment` | `reference-data-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in loading of cached versioned JSON reference datasets from local disk / `reference-data` blob container (or dry-run fixtures) into `ambient.reference.*`. |
 | 6 | [Step 6: CDE View Enrichment](workflow/cde-view-enrichment.md) | `cde-view-enrichment` | `cde-view-enrichment` | `context-enrichment` | **Off** (`false`) | Opt-in querying of medal-agnostic Common Data Environment (CDE) tabular views via `ICdeViewProvider` (or `ambientFixtures.cde`) into `CdeViewResultsContextItem` and `ambient.cde.<alias>`. |
-| 7 | [Step 7: Quality Rules](workflow/quality-rules.md) | `quality-rules` | `jsonlogic`, `cel`, `unique` | `quality-rule` | **On** (`true`) | Orchestrates ordered runbook evaluation (`Stage`, `Order`, `DependsOn`, `StopOnFailure`), context enrichment (`RuleTargetResolver` + `IRuleContextEnricher`), and severity gating. |
+| 7 | Step 7: Submission Files Enrichment | `submission-files-enrichment` | `submission-files-enrichment` | `context-enrichment` | **Off** *(Auto-On when `SchemaFilePolicy.Enabled`)* | Projects submission attachment envelopes (`summary`, `items[]`, `byId`, `byCategory`, plain-string `status`, and `extractedMetadata`) into `ambient.files.*` and shorthand `files.*` (or `ambientFixtures.files`). |
+| 8 | [Step 8: Quality Rules](workflow/quality-rules.md) | `quality-rules` | `jsonlogic`, `cel`, `unique` | `quality-rule` | **On** (`true`) | Orchestrates ordered runbook evaluation (`Stage`, `Order`, `DependsOn`, `StopOnFailure`), context enrichment (`RuleTargetResolver` + `IRuleContextEnricher`), and severity gating. |
+
+### File Ingestion & Triage Pipelines (ADRs 0031–0033)
+
+| Pipeline | Domain | Trigger Event | Ordered Steps (Governance Tier) |
+| :--- | :--- | :--- | :--- |
+| `file-upload-preflight` | `FileIngestion` | `FileUploadRequestedEvent` | `file-policy-validation` (`PlatformGoverned`) → `file-quota-check` (`PlatformGoverned`) → `file-await-external-scan` (`SecurityInvariant`, suspends with durable bookmark) |
+| `file-clean-triage` | `FileTriage` | `FileScanCleanEvent` | `file-stream-integrity` (`SecurityInvariant`, ETag `IfMatch` + SHA-256) → `file-content-validation` (`PlatformGoverned`, `IFileValidatorCoordinator` running `magic-byte-validator`, `ooxml-macro-validator`, `pdf-header-validator`, `csv-encoding-validator`, `cad-gis-header-validator`) → `file-metadata-inspection` (`SchemaConfigurable`, Default: Off, `IFileInspectorCoordinator` running `image-metadata-inspector` & `pdf-metadata-inspector`) |
+| `file-malicious-triage` | `FileTriage` | `FileScanMaliciousEvent` | `file-malicious-quarantine` (`PlatformGoverned`, skips unless `Blob:Landing:QuarantineContainerName` configured) → `file-landing-cleanup` (`SecurityInvariant`, `Always`) → `org-security-flag-recording` (`PlatformGoverned`, `Always`) |
+| `file-scan-failed-triage` | `FileTriage` | `FileScanFailedEvent` | `file-landing-cleanup` (`SecurityInvariant`, `Always`) |
 
 ### Quality & Static Analysis Engines
 
@@ -109,7 +119,8 @@ Each built-in pipeline lives in its own `.cs` file under `src/EstateDataCollecti
 | 4 | [`cross-submission-enrichment`](workflow/cross-submission-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
 | 5 | [`reference-data-enrichment`](workflow/reference-data-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
 | 6 | [`cde-view-enrichment`](workflow/cde-view-enrichment.md) | `false` | `false` | `Always` / — | `Always` / — |
-| 7 | [`quality-rules`](workflow/quality-rules.md) | `true` | `true` | `NoCriticalIssues` / `["json-schema"]` | `Always` / — |
+| 7 | `submission-files-enrichment` | `false` | `false` *(auto-on if `filePolicy.enabled`)* | `Always` / — | `Always` / — |
+| 8 | [`quality-rules`](workflow/quality-rules.md) | `true` | `true` | `NoCriticalIssues` / `["json-schema"]` | `Always` / — |
 
 ```mermaid
 flowchart TD

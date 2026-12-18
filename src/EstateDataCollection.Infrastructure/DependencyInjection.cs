@@ -45,6 +45,9 @@ public static class DependencyInjection
         typeof(NullPipelineQueue),
         typeof(NullWorkflowBookmarkStore),
         typeof(NullSubmissionFileStore),
+        typeof(NullOrganisationSecurityFlagStore),
+        typeof(NullFileValidatorCoordinator),
+        typeof(NullFileInspectorCoordinator),
         typeof(NullLandingBlobStore),
         typeof(NullSasTokenGenerator)
     ];
@@ -63,6 +66,7 @@ public static class DependencyInjection
     private static readonly HashSet<Type> ExplicitlyRegisteredFileProviderTypes =
     [
         typeof(BlobSubmissionFileStore),
+        typeof(BlobOrganisationSecurityFlagStore),
         typeof(BlobLandingBlobStore),
         typeof(EntraUserDelegationSasGenerator),
         typeof(AzuriteSharedKeySasGenerator)
@@ -93,7 +97,11 @@ public static class DependencyInjection
                     typeof(IQualityRuleEngine),
                     typeof(IRuleContextEnricher),
                     typeof(IOdcsContractParser),
-                    typeof(IBusinessLogicValidator)))
+                    typeof(IBusinessLogicValidator),
+                    typeof(IFileValidator),
+                    typeof(IFileValidatorCoordinator),
+                    typeof(IFileInspector),
+                    typeof(IFileInspectorCoordinator)))
                 .AsImplementedInterfaces()
                 .WithSingletonLifetime()
                 .AddClasses(classes => classes.AssignableTo<IWorkflowStep>())
@@ -109,6 +117,10 @@ public static class DependencyInjection
                         !typeof(IRuleContextEnricher).IsAssignableFrom(t) &&
                         !typeof(IOdcsContractParser).IsAssignableFrom(t) &&
                         !typeof(IBusinessLogicValidator).IsAssignableFrom(t) &&
+                        !typeof(IFileValidator).IsAssignableFrom(t) &&
+                        !typeof(IFileValidatorCoordinator).IsAssignableFrom(t) &&
+                        !typeof(IFileInspector).IsAssignableFrom(t) &&
+                        !typeof(IFileInspectorCoordinator).IsAssignableFrom(t) &&
                         !typeof(IWorkflowStep).IsAssignableFrom(t) &&
                         !typeof(ICdeViewProvider).IsAssignableFrom(t)))
                 .AsImplementedInterfaces()
@@ -136,10 +148,12 @@ public static class DependencyInjection
         if (fileOptions.Provider == FileStorageProviderKind.AzureBlob)
         {
             services.AddScoped<ISubmissionFileStore, BlobSubmissionFileStore>();
+            services.AddScoped<IOrganisationSecurityFlagStore, BlobOrganisationSecurityFlagStore>();
             return services;
         }
 
         services.AddSingleton<ISubmissionFileStore>(NullSubmissionFileStore.Instance);
+        services.AddSingleton<IOrganisationSecurityFlagStore>(NullOrganisationSecurityFlagStore.Instance);
         return services;
     }
 
@@ -229,6 +243,9 @@ public static class DependencyInjection
         services.TryAddSingleton<IPipelineQueue>(NullPipelineQueue.Instance);
         services.TryAddSingleton<IWorkflowBookmarkStore>(NullWorkflowBookmarkStore.Instance);
         services.TryAddSingleton<ISubmissionFileStore>(NullSubmissionFileStore.Instance);
+        services.TryAddSingleton<IOrganisationSecurityFlagStore>(NullOrganisationSecurityFlagStore.Instance);
+        services.TryAddSingleton<IFileValidatorCoordinator>(NullFileValidatorCoordinator.Instance);
+        services.TryAddSingleton<IFileInspectorCoordinator>(NullFileInspectorCoordinator.Instance);
         services.TryAddSingleton<ILandingBlobStore>(NullLandingBlobStore.Instance);
         services.TryAddSingleton<ISasTokenGenerator>(NullSasTokenGenerator.Instance);
         return services;
