@@ -156,6 +156,19 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
     public string ClientIdHeader { get; init; } = "X-FaUAPI-Client-Id";
 
     /// <summary>
+    /// Optional HTTP header forwarded by FaUAPI / APIM inbound policy containing a canonical
+    /// organisation identifier (e.g. DSI "Works with" organisation ID).
+    /// Only honoured when <see cref="EffectiveTrustGatewayIdentityHeaders"/> is true.
+    /// </summary>
+    public string OrganisationIdHeader { get; init; } = "X-FaUAPI-Organisation-Id";
+
+    /// <summary>
+    /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (<c>fauapi-key:{hash}</c>)
+    /// to a canonical organisation key (<c>OrgKey</c>), consolidating multiple or rotated credentials under one tenant.
+    /// </summary>
+    public Dictionary<string, string> ActorOrganisationMap { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>
     /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (<c>fauapi-key:{hash}</c>)
     /// to a friendly surveyor / organisation display name.
     /// Raw keys are never written to audit logs or telemetry.

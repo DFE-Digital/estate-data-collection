@@ -9,18 +9,36 @@ namespace EstateDataCollection.Application.Extensions;
 /// </summary>
 public static class ActorContextExtensions
 {
-    public const string AnonymousOrganisationKey = "anonymous";
-
     /// <summary>
-    /// Resolves the owner organisation key from the authenticated caller's <see cref="IActorContext"/>,
-    /// using <see cref="IActorContext.ActorId"/> (falling back to <see cref="IActorContext.SubscriptionId"/>,
-    /// or <see cref="AnonymousOrganisationKey"/> when unauthenticated).
+    /// Resolves the canonical owner organisation key from the authenticated caller's <see cref="IActorContext"/>,
+    /// prioritising <see cref="IActorContext.ActorEnvelope"/> / <see cref="IActorContext.OrganisationKey"/>,
+    /// explicit DSI / organisation metadata claims, and falling back to <see cref="IActorContext.ActorId"/>,
+    /// <see cref="IActorContext.SubscriptionId"/>, or <see cref="AnonymousOrganisationKey"/> when unauthenticated.
     /// </summary>
     public static string GetOwnerOrganisationKey(this IActorContext? actor)
     {
         if (actor is null)
         {
-            return AnonymousOrganisationKey;
+            return string.Empty;
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.ActorEnvelope?.OrgKey))
+        {
+            return actor.ActorEnvelope.OrgKey.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.OrganisationKey))
+        {
+            return actor.OrganisationKey.Trim();
+        }
+
+        if (actor.Metadata is not null)
+        {
+            if (actor.Metadata.TryGetValue("organisationId", out var orgId) &&
+                !string.IsNullOrWhiteSpace(orgId))
+            {
+                return orgId.Trim();
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(actor.ActorId))
@@ -33,7 +51,7 @@ public static class ActorContextExtensions
             return actor.SubscriptionId.Trim();
         }
 
-        return AnonymousOrganisationKey;
+        return string.Empty;
     }
 
     /// <summary>
@@ -57,7 +75,9 @@ public static class ActorContextExtensions
             SubscriptionId: actor.SubscriptionId,
             SubscriptionName: actor.SubscriptionName,
             Roles: actor.Roles.Count > 0 ? actor.Roles : null,
-            Scopes: actor.Scopes.Count > 0 ? actor.Scopes : null);
+            Scopes: actor.Scopes.Count > 0 ? actor.Scopes : null,
+            OrganisationKey: actor.ActorEnvelope?.OrgKey ?? actor.OrganisationKey,
+            OrganisationName: actor.ActorEnvelope?.DisplayName);
     }
 
     /// <summary>

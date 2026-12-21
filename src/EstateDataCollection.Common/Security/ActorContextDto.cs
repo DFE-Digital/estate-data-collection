@@ -14,6 +14,8 @@ namespace EstateDataCollection.Common.Security;
 /// <param name="SubscriptionName">FaUAPI / APIM subscription display name, when present.</param>
 /// <param name="Roles">Application roles granted to the authenticated OAuth 2.0 principal, when present.</param>
 /// <param name="Scopes">Delegated OAuth 2.0 scopes granted to the authenticated principal, when present.</param>
+/// <param name="OrganisationKey">Canonical resolved organisation key from the caller's ActorEnvelope, when present.</param>
+/// <param name="OrganisationName">Friendly organisation display name from the caller's ActorEnvelope, when present.</param>
 public sealed record ActorContextDto(
     string? ActorId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActorName,
@@ -22,4 +24,6 @@ public sealed record ActorContextDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SubscriptionId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SubscriptionName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Roles = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Scopes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Scopes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OrganisationKey = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OrganisationName = null);

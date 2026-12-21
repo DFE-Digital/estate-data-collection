@@ -1,8 +1,10 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
@@ -16,7 +18,8 @@ public sealed class GetSubmissionFileUseCase(
     ISubmissionEvaluationService evaluationService,
     ISubmissionFileStore fileStore,
     IOptions<FileManagementOptions> fileOptions,
-    GetSubmissionFileUseCaseInstrumentation instrumentation
+    GetSubmissionFileUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
 ) : IUseCase<GetSubmissionFileResult, GetSubmissionFileRequest>
 {
     public const int InFlightRetryAfterSeconds = 3;
@@ -40,6 +43,12 @@ public sealed class GetSubmissionFileUseCase(
         ExecutionScope.Current?.SetSubmissionContext(
             session,
             evaluationService.BuildAuditIdentifier(session));
+
+        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
+        if (ownershipCheck.IsFailure)
+        {
+            return ownershipCheck.Error;
+        }
 
         var recordResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.GetFileEnvelope,

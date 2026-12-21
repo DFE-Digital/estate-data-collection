@@ -1,3 +1,5 @@
+using EstateDataCollection.Domain.Organisations;
+
 namespace EstateDataCollection.Application.Abstraction;
 
 /// <summary>
@@ -54,4 +56,14 @@ public interface IActorContext
     /// Concise formatted actor string persisted to submission audit entries, or null when anonymous.
     /// </summary>
     string? AuditActorDisplay { get; }
+
+    /// <summary>
+    /// Canonical resolved organisation key (from <see cref="ActorEnvelope"/> when resolved), or null.
+    /// </summary>
+    string? OrganisationKey => ActorEnvelope?.OrgKey;
+
+    /// <summary>
+    /// Resolved organisation/surveyor envelope attached for the current request scope, when populated.
+    /// </summary>
+    ActorEnvelope? ActorEnvelope => null;
 }

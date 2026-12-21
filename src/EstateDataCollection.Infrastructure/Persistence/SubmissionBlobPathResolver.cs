@@ -248,6 +248,17 @@ internal static class SubmissionBlobPathResolver
         return $"{normalised}manifest.json";
     }
 
+    public static string ResolveOrganisationEnvelopesPrefix()
+    {
+        return "envelopes/";
+    }
+
+    public static string BuildOrganisationEnvelopeBlobName(string orgKey)
+    {
+        var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);
+        return $"envelopes/{safeOrgKey}.json";
+    }
+
     public static string ResolveOrganisationSecurityFlagsPrefix(string orgKey)
     {
         var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);

@@ -1,4 +1,5 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Domain.Organisations;
 
 namespace EstateDataCollection.Common.Security;
 
@@ -18,6 +19,8 @@ public sealed class ActorContext : IActorContext
     public string? SubscriptionId { get; private set; }
     public string? SubscriptionName { get; private set; }
     public string AuthenticationType { get; private set; } = "Anonymous";
+    public ActorEnvelope? ActorEnvelope { get; private set; }
+    public string? OrganisationKey => ActorEnvelope?.OrgKey;
 
     public IReadOnlyList<string> Roles
     {
@@ -43,15 +46,19 @@ public sealed class ActorContext : IActorContext
                 return null;
             }
 
-            if (!string.IsNullOrWhiteSpace(ActorName) &&
+            var displayName = !string.IsNullOrWhiteSpace(ActorName)
+                ? ActorName
+                : ActorEnvelope?.DisplayName;
+
+            if (!string.IsNullOrWhiteSpace(displayName) &&
                 !string.IsNullOrWhiteSpace(ActorId) &&
-                !string.Equals(ActorName, ActorId, StringComparison.Ordinal))
+                !string.Equals(displayName, ActorId, StringComparison.Ordinal))
             {
-                return $"{ActorName} ({ActorId})";
+                return $"{displayName} ({ActorId})";
             }
 
-            return !string.IsNullOrWhiteSpace(ActorName)
-                ? ActorName
+            return !string.IsNullOrWhiteSpace(displayName)
+                ? displayName
                 : ActorId;
         }
     }
@@ -96,6 +103,11 @@ public sealed class ActorContext : IActorContext
             : new Dictionary<string, string>(metadata, StringComparer.Ordinal);
     }
 
+    public void SetActorEnvelope(ActorEnvelope? envelope)
+    {
+        ActorEnvelope = envelope;
+    }
+
     public void Reset()
     {
         IsAuthenticated = false;
@@ -104,6 +116,7 @@ public sealed class ActorContext : IActorContext
         SubscriptionId = null;
         SubscriptionName = null;
         AuthenticationType = "Anonymous";
+        ActorEnvelope = null;
         _roles = [];
         _scopes = [];
         _metadata = new Dictionary<string, string>(StringComparer.Ordinal);

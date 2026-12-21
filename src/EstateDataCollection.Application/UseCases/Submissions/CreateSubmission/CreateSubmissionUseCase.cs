@@ -1,8 +1,11 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -16,7 +19,8 @@ public class CreateSubmissionUseCase(
     ISchemaRegistry registry,
     ISubmissionInfrastructure infrastructure,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    CreateSubmissionUseCaseInstrumentation instrumentation
+    CreateSubmissionUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
 ) : IUseCase<CreateSubmissionResult, CreateSubmissionRequest>
 {
     public async Task<Result<CreateSubmissionResult>> ExecuteAsync(CreateSubmissionRequest request,
@@ -83,6 +87,13 @@ public class CreateSubmissionUseCase(
         }
 
         var resolvedSchema = schemaResult.Value;
+
+        var schemaAuth = SubmissionOwnershipGuard.CanSchemaCreation(resolvedSchema.Metadata.Name, actorContext);
+        if (schemaAuth.IsFailure)
+        {
+            return schemaAuth.Error;
+        }
+
         var groupProfile = contractGroupOptions.Value.ResolveProfile(resolvedSchema.Metadata.Group);
         var pinningStrategy = request.Version.HasValue
             ? InFlightPinningStrategy.ExactVersion
@@ -91,12 +102,21 @@ public class CreateSubmissionUseCase(
             ? null
             : ComputePinPattern(resolvedSchema.Metadata.SemanticVersion, pinningStrategy);
 
+        var ownerOrgKey = actorContext is { IsAuthenticated: true }
+            ? actorContext.GetOwnerOrganisationKey()
+            : null;
+        var createdByActorId = actorContext is { IsAuthenticated: true }
+            ? actorContext.ActorId
+            : null;
+
         var submission = SubmissionSession.Create(
             resolvedSchema.Metadata.Name,
             resolvedSchema.Metadata.Version,
             resolvedSchema.Metadata.Group,
             resolvedSchema.Metadata.SemanticVersion,
-            pinnedPattern);
+            pinnedPattern,
+            ownerOrgKey,
+            createdByActorId);
         ExecutionScope.Current?.SetSubmissionContext(submission);
 
         var outcome = await ExecutionScope.StepAsync(

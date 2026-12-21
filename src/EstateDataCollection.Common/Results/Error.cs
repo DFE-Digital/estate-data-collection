@@ -56,12 +56,12 @@ public sealed record Error
         return new Error(code.GetName(), code.GetMessage(args), ErrorType.Conflict, details: details);
     }
 
-    public static Error Unauthorized(string code, string? description = null)
+    public static Error Unauthorised(string code, string? description = null)
     {
         return new Error(code, description, ErrorType.Unauthorized);
     }
 
-    public static Error Unauthorized(ErrorCodes code, object? args = null)
+    public static Error Unauthorised(ErrorCodes code, object? args = null)
     {
         return new Error(code.GetName(), code.GetMessage(args), ErrorType.Unauthorized);
     }

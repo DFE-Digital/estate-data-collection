@@ -1,9 +1,11 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -28,7 +30,8 @@ public sealed class DeleteSubmissionFileUseCase(
     ILandingBlobStore landingBlobStore,
     IWorkflowBookmarkStore bookmarkStore,
     IOptions<FileManagementOptions> fileOptions,
-    DeleteSubmissionFileUseCaseInstrumentation instrumentation
+    DeleteSubmissionFileUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
 ) : IUseCase<DeleteSubmissionFileResult, DeleteSubmissionFileRequest>
 {
     private const int MaxConcurrencyAttempts = 3;
@@ -52,6 +55,12 @@ public sealed class DeleteSubmissionFileUseCase(
         ExecutionScope.Current?.SetSubmissionContext(
             session,
             evaluationService.BuildAuditIdentifier(session));
+
+        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
+        if (ownershipCheck.IsFailure)
+        {
+            return ownershipCheck.Error;
+        }
 
         if (session.IsFinalised)
         {

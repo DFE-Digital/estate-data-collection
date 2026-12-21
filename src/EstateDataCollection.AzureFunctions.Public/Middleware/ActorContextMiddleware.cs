@@ -1,11 +1,16 @@
 using System.Diagnostics;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Organisations;
 using EstateDataCollection.AzureFunctions.Public.Options;
 using EstateDataCollection.AzureFunctions.Public.Security;
+using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Markers;
+using EstateDataCollection.Common.Messages;
+using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
+using EstateDataCollection.Domain.Organisations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -42,15 +47,17 @@ public sealed class ActorContextMiddleware(
         }
 
         var actorContext = context.InstanceServices.GetService<ActorContext>();
+        var envelopeResolver = context.InstanceServices.GetService<IActorEnvelopeResolver>();
         var metadata = metadataResolver?.Resolve(context);
-        await InvokeHttpAsync(httpContext, () => next(context), actorContext, metadata);
+        await InvokeHttpAsync(httpContext, () => next(context), actorContext, metadata, envelopeResolver);
     }
 
     public async Task InvokeHttpAsync(
         HttpContext httpContext,
         Func<Task> next,
         ActorContext? actorContext = null,
-        EndpointAuthMetadata? metadata = null)
+        EndpointAuthMetadata? metadata = null,
+        IActorEnvelopeResolver? envelopeResolver = null)
     {
         var authOptions = options.Value;
         var resolvedTarget = actorContext ?? httpContext.RequestServices?.GetService<ActorContext>();
@@ -89,6 +96,83 @@ public sealed class ActorContextMiddleware(
 
         if (actor.IsAuthenticated)
         {
+            var effectiveEnvelopeResolver = envelopeResolver ?? httpContext.RequestServices?.GetService<IActorEnvelopeResolver>();
+            if (effectiveEnvelopeResolver is not null)
+            {
+                var envelopeResult = await effectiveEnvelopeResolver.ResolveAsync(
+                    actor,
+                    authOptions.ActorOrganisationMap,
+                    httpContext.RequestAborted);
+
+                if (envelopeResult.IsFailure)
+                {
+                    logger.LogError(
+                        "Failed to resolve ActorEnvelope for actor {ActorId} on {Method} {Path}: {Error}",
+                        actor.ActorId,
+                        httpContext.Request.Method,
+                        httpContext.Request.Path,
+                        envelopeResult.Error.Description);
+
+                    if (!isAnonymousEndpoint)
+                    {
+                        var storeProblem = new ProblemDetails
+                        {
+                            Status = StatusCodes.Status503ServiceUnavailable,
+                            Title = "Auth.OrganisationStoreUnavailable",
+                            Detail = "Unable to verify organisation access posture at this time.",
+                            Instance = httpContext.Request.Path
+                        };
+
+                        httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        await httpContext.Response.WriteAsJsonAsync(
+                            ApiResponse<object>.Failure(storeProblem),
+                            options: null,
+                            contentType: "application/problem+json",
+                            cancellationToken: httpContext.RequestAborted);
+                        return;
+                    }
+                }
+                else
+                {
+                    actor.SetActorEnvelope(envelopeResult.Value);
+
+                    if (!isAnonymousEndpoint && !envelopeResult.Value.IsActive)
+                    {
+                        var isRevoked = envelopeResult.Value.Status == OrganisationStatus.Revoked;
+                        var title = isRevoked
+                            ? ErrorCodes.OrganisationRevoked.GetName()
+                            : ErrorCodes.OrganisationSuspended.GetName();
+                        var detail = isRevoked
+                            ? ErrorMessages.OrganisationRevoked
+                            : ErrorMessages.OrganisationSuspended;
+
+                        logger.LogWarning(
+                            "Blocked Public API request to {Method} {Path} for {Status} organisation {OrgKey} (actor={ActorId}).",
+                            httpContext.Request.Method,
+                            httpContext.Request.Path,
+                            envelopeResult.Value.Status,
+                            envelopeResult.Value.OrgKey,
+                            actor.ActorId);
+
+                        var orgProblem = new ProblemDetails
+                        {
+                            Status = StatusCodes.Status403Forbidden,
+                            Title = title,
+                            Detail = detail,
+                            Instance = httpContext.Request.Path
+                        };
+
+                        httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        await httpContext.Response.WriteAsJsonAsync(
+                            ApiResponse<object>.Failure(orgProblem),
+                            options: null,
+                            contentType: "application/problem+json",
+                            cancellationToken: httpContext.RequestAborted);
+                        return;
+                    }
+                }
+            }
+
             var activity = Activity.Current;
             if (activity is not null)
             {
@@ -102,6 +186,13 @@ public sealed class ActorContextMiddleware(
                 if (!string.IsNullOrWhiteSpace(actor.SubscriptionId))
                 {
                     activity.SetTag("actor.subscription_id", actor.SubscriptionId);
+                }
+
+                if (actor.ActorEnvelope is { } env)
+                {
+                    activity.SetTag("actor.org_key", env.OrgKey);
+                    activity.SetTag("actor.org_status", env.Status.ToString());
+                    activity.SetTag("actor.org_resolution_source", env.ResolutionSource);
                 }
             }
         }
@@ -128,7 +219,7 @@ public sealed class ActorContextMiddleware(
             var problem = new ProblemDetails
             {
                 Status = StatusCodes.Status401Unauthorized,
-                Title = "Auth.Unauthorized",
+                Title = "Auth.Unauthorised",
                 Detail = detail,
                 Instance = httpContext.Request.Path
             };
@@ -149,7 +240,9 @@ public sealed class ActorContextMiddleware(
                 ["ActorName"] = actor.ActorName,
                 ["ActorAuthType"] = actor.AuthenticationType,
                 ["ActorAuthMechanic"] = authMechanic,
-                ["FaUApiSubscriptionId"] = actor.SubscriptionId
+                ["FaUApiSubscriptionId"] = actor.SubscriptionId,
+                ["OrganisationKey"] = actor.OrganisationKey,
+                ["OrganisationName"] = actor.ActorEnvelope?.DisplayName
             })
             : null;
 

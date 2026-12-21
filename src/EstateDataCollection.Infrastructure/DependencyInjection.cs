@@ -3,12 +3,14 @@ using Azure.Storage.Blobs;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Cde;
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Abstraction.Organisations;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Files;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Bookmarks;
 using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
@@ -46,6 +48,7 @@ public static class DependencyInjection
         typeof(NullWorkflowBookmarkStore),
         typeof(NullSubmissionFileStore),
         typeof(NullOrganisationSecurityFlagStore),
+        typeof(NullOrganisationEnvelopeStore),
         typeof(NullFileValidatorCoordinator),
         typeof(NullFileInspectorCoordinator),
         typeof(NullLandingBlobStore),
@@ -244,6 +247,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IWorkflowBookmarkStore>(NullWorkflowBookmarkStore.Instance);
         services.TryAddSingleton<ISubmissionFileStore>(NullSubmissionFileStore.Instance);
         services.TryAddSingleton<IOrganisationSecurityFlagStore>(NullOrganisationSecurityFlagStore.Instance);
+        services.TryAddSingleton<IOrganisationEnvelopeStore>(NullOrganisationEnvelopeStore.Instance);
         services.TryAddSingleton<IFileValidatorCoordinator>(NullFileValidatorCoordinator.Instance);
         services.TryAddSingleton<IFileInspectorCoordinator>(NullFileInspectorCoordinator.Instance);
         services.TryAddSingleton<ILandingBlobStore>(NullLandingBlobStore.Instance);

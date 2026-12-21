@@ -229,7 +229,8 @@ public sealed class BlobSubmissionQueryRepository(
                     LastAuditAtUtc: acc.LatestAuditAtUtc,
                     FileCount: acc.FileCount,
                     UnsafeOrFailedFileCount: acc.UnsafeOrFailedFileCount,
-                    TotalFileBytes: acc.TotalFileBytes);
+                    TotalFileBytes: acc.TotalFileBytes,
+                    OwnerOrgKey: session.OwnerOrgKey);
 
                 if (!MatchesStatusFilter(summary, status))
                 {

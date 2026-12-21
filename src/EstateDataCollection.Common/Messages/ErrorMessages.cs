@@ -24,6 +24,12 @@ public static class ErrorMessages
     public const string PayloadNotFound = "Payload not found.";
     public const string SubmissionAlreadyFinalised = "This submission has already been finalised and cannot be modified.";
     public const string SubmissionNotFound = "Submission \"{SubmissionId}\" not found.";
+    public const string SubmissionAccessDenied = "The authenticated organisation is not authorised to access this submission.";
+
+    public const string OrganisationSuspended = "This organisation account is currently suspended and cannot submit or access data.";
+    public const string OrganisationRevoked = "This organisation account has been revoked and cannot submit or access data.";
+    public const string OrganisationSchemaNotAllowed = "The authenticated organisation is not authorised to submit against schema '{SchemaName}'.";
+    public const string OrganisationNotFound = "Organisation envelope '{OrgKey}' was not found.";
 
     public const string FileNotFound = "File \"{FileId}\" was not found on submission \"{SubmissionId}\".";
     public const string FileTypeNotAllowed = "File type or extension is not permitted: {Message}";

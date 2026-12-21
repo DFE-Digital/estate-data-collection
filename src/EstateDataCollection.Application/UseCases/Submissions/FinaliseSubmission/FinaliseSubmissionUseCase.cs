@@ -1,7 +1,9 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Events;
@@ -23,7 +25,8 @@ public class FinaliseSubmissionUseCase(
     FinaliseSubmissionUseCaseInstrumentation instrumentation,
     IPipelineDispatcher pipelineDispatcher,
     ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
-    ISubmissionFileStore? submissionFileStore = null
+    ISubmissionFileStore? submissionFileStore = null,
+    IActorContext? actorContext = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
@@ -46,6 +49,12 @@ public class FinaliseSubmissionUseCase(
         ExecutionScope.Current?.SetSubmissionContext(
             session.Value,
             evaluationService.BuildAuditIdentifier(session.Value));
+
+        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session.Value, actorContext);
+        if (ownershipCheck.IsFailure)
+        {
+            return ownershipCheck.Error;
+        }
 
         if (session.Value.IsFinalised)
         {

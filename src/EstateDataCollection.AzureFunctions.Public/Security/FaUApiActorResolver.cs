@@ -53,6 +53,18 @@ public static class FaUApiActorResolver
         "http://schemas.microsoft.com/identity/claims/scope"
     ];
 
+    private static readonly string[] DsiOrganisationIdClaimTypes =
+    [
+        "dsi_organisation_id",
+        "urn:dfe:organisation_id"
+    ];
+
+    private static readonly string[] OrganisationIdClaimTypes =
+    [
+        "organisation_id",
+        "org_id"
+    ];
+
     public static ActorContext Resolve(
         HttpContext httpContext,
         PublicAuthOptions options,
@@ -83,9 +95,16 @@ public static class FaUApiActorResolver
         var oauthScopes = oauthPrincipal is not null
             ? ExtractScopes(oauthPrincipal)
             : null;
+        var oauthDsiOrgId = oauthPrincipal is not null
+            ? FindFirstClaim(oauthPrincipal, DsiOrganisationIdClaimTypes)
+            : null;
+        var oauthOrgId = oauthPrincipal is not null
+            ? FindFirstClaim(oauthPrincipal, OrganisationIdClaimTypes)
+            : null;
 
         string? subscriptionId = null;
         string? subscriptionName = null;
+        string? gatewayOrgId = null;
         string? rawSubscriptionKey = null;
         string? keyFingerprint = null;
 
@@ -95,6 +114,7 @@ public static class FaUApiActorResolver
             {
                 subscriptionId = ReadHeader(request.Headers, options.SubscriptionIdHeader);
                 subscriptionName = ReadHeader(request.Headers, options.SubscriptionNameHeader);
+                gatewayOrgId = ReadHeader(request.Headers, options.OrganisationIdHeader);
             }
 
             rawSubscriptionKey = ReadSubscriptionKey(request, options, hostEnvironment);
@@ -134,6 +154,17 @@ public static class FaUApiActorResolver
         if (!string.IsNullOrWhiteSpace(oauthClientId))
         {
             metadata["oauthClientId"] = oauthClientId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(oauthDsiOrgId))
+        {
+            metadata["dsiOrganisationId"] = oauthDsiOrgId;
+        }
+
+        var resolvedOrgClaim = FirstNonEmpty(oauthDsiOrgId, oauthOrgId, gatewayOrgId);
+        if (!string.IsNullOrWhiteSpace(resolvedOrgClaim))
+        {
+            metadata["organisationId"] = resolvedOrgClaim;
         }
 
         var mappedOAuthName = LookupActorName(options, oauthClientId);

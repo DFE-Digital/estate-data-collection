@@ -11,6 +11,8 @@ public sealed class SubmissionSession
     public string SchemaGroup { get; init; } = ContractGroupNames.Default;
     public string? InitialSemanticVersion { get; init; }
     public string? PinnedVersionPattern { get; init; }
+    public string? OwnerOrgKey { get; init; }
+    public string? CreatedByActorId { get; init; }
     public DateTimeOffset CreatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
 
     [JsonInclude]
@@ -41,7 +43,9 @@ public sealed class SubmissionSession
         int schemaVersion,
         string? schemaGroup = null,
         string? initialSemanticVersion = null,
-        string? pinnedVersionPattern = null)
+        string? pinnedVersionPattern = null,
+        string? ownerOrgKey = null,
+        string? createdByActorId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(schemaName);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
@@ -60,6 +64,12 @@ public sealed class SubmissionSession
             PinnedVersionPattern = string.IsNullOrWhiteSpace(pinnedVersionPattern)
                 ? null
                 : pinnedVersionPattern.Trim(),
+            OwnerOrgKey = string.IsNullOrWhiteSpace(ownerOrgKey)
+                ? null
+                : ownerOrgKey.Trim(),
+            CreatedByActorId = string.IsNullOrWhiteSpace(createdByActorId)
+                ? null
+                : createdByActorId.Trim(),
             ResolvedSchemaVersion = schemaVersion,
             ResolvedSemanticVersion = normalisedSemVer
         };

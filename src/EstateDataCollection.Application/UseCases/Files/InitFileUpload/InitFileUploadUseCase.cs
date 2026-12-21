@@ -6,6 +6,7 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
@@ -64,6 +65,12 @@ public sealed class InitFileUploadUseCase(
         ExecutionScope.Current?.SetSubmissionContext(
             session,
             evaluationService.BuildAuditIdentifier(session));
+
+        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
+        if (ownershipCheck.IsFailure)
+        {
+            return ownershipCheck.Error;
+        }
 
         if (session.IsFinalised)
         {

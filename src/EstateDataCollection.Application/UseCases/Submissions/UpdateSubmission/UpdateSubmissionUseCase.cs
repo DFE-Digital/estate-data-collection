@@ -1,7 +1,9 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Pipelines;
@@ -20,7 +22,8 @@ public class UpdateSubmissionUseCase(
     IIdentifierIndexRepository identifierIndexRepository,
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    UpdateSubmissionUseCaseInstrumentation instrumentation
+    UpdateSubmissionUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
@@ -42,6 +45,12 @@ public class UpdateSubmissionUseCase(
         ExecutionScope.Current?.SetSubmissionContext(
             session.Value,
             evaluationService.BuildAuditIdentifier(session.Value));
+
+        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session.Value, actorContext);
+        if (ownershipCheck.IsFailure)
+        {
+            return ownershipCheck.Error;
+        }
 
         if (session.Value.IsFinalised)
         {

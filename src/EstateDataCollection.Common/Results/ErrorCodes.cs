@@ -112,6 +112,9 @@ public enum ErrorCodes
     [Display(Name = "Submission.NotFound", Description = ErrorMessages.SubmissionNotFound)]
     SubmissionNotFound = 5001,
 
+    [Display(Name = "Submission.AccessDenied", Description = ErrorMessages.SubmissionAccessDenied)]
+    SubmissionAccessDenied = 5002,
+
     #endregion
 
     #region Files
@@ -170,6 +173,22 @@ public enum ErrorCodes
 
     [Display(Name = "Workflow.StepNotFoundInPipeline", Description = ErrorMessages.MessagePlaceholder)]
     WorkflowStepNotFoundInPipeline = 7004,
+
+    #endregion
+
+    #region Organisations
+
+    [Display(Name = "Organisation.Suspended", Description = ErrorMessages.OrganisationSuspended)]
+    OrganisationSuspended = 8000,
+
+    [Display(Name = "Organisation.Revoked", Description = ErrorMessages.OrganisationRevoked)]
+    OrganisationRevoked = 8001,
+
+    [Display(Name = "Organisation.SchemaNotAllowed", Description = ErrorMessages.OrganisationSchemaNotAllowed)]
+    OrganisationSchemaNotAllowed = 8002,
+
+    [Display(Name = "Organisation.NotFound", Description = ErrorMessages.OrganisationNotFound)]
+    OrganisationNotFound = 8003,
 
     #endregion
 }
