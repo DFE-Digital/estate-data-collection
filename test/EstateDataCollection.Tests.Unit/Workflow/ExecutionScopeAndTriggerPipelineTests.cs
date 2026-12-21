@@ -201,7 +201,10 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
             PipelineNames.SchemaVerify,
-            PipelineNames.FileUploadPreflight);
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage);
 
         var registry = scope.ServiceProvider.GetRequiredService<IPipelineRegistry>();
         registry.GetAll().Select(d => d.Name).Should().BeEquivalentTo(
@@ -209,7 +212,10 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
             PipelineNames.SchemaVerify,
-            PipelineNames.FileUploadPreflight);
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage);
 
         registry.GetByName(PipelineNames.SubmissionDraft)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
         registry.GetByName(PipelineNames.SubmissionStatus)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);

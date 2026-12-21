@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-sub-status: "planned"
+status: "accepted"
+sub-status: "implemented"
 date: 2026-12-15
 decision-makers: ["Chris Kelly"]
 ---

@@ -21,7 +21,7 @@ public sealed class CcdElementalV3ContractParsingTests
         var yaml = CcdElementalV3ContractBuilder.DefaultOdcsYaml;
         var parser = new OdcsContractParser();
         var coordinator = TestValidationFactory.CreateQualityRuleCoordinator();
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var expectedIds = Enumerable.Range(1, 57)
             .Select(i => $"CCD-ELEM-V3-{i:D3}")
             .ToArray();

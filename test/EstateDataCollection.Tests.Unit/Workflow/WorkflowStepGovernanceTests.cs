@@ -233,7 +233,7 @@ public sealed class WorkflowStepGovernanceTests
     public void ContractConsistencyAnalyser_Should_Reject_Protected_Step_Disable_Operation_Narrowing_And_Unknown_Step_Even_With_Zero_Rules()
     {
         var platformStep = new GovernedTestStep("file-content-validation", WorkflowStepGovernanceTier.PlatformGoverned, () => { });
-        var analyser = new ContractConsistencyAnalyser([platformStep]);
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser([platformStep]);
 
         var allOffProfile = new ContractAnalyserProfile
         {

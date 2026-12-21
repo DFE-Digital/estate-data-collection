@@ -16,6 +16,7 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure;
 using EstateDataCollection.Infrastructure.Persistence.Files;
 using EstateDataCollection.Infrastructure.Registry;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -279,7 +280,7 @@ public class FileManagementOptionsAndPolicyTests
     [Fact]
     public void ContractConsistencyAnalyser_Should_Reject_FilePolicy_Exceeding_Platform_Ceilings_Or_Forbidden_Extensions_Even_With_Zero_Rules()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var platformOptions = new FileManagementOptions
         {
             MaxFileSizeMb = 50,
@@ -429,7 +430,7 @@ public class FileManagementOptionsAndPolicyTests
             Options.Create(new ValidationOptions()),
             Options.Create(new ContractGroupOptions()),
             new ScheduleSchemaUseCaseInstrumentation(NullLogger<ScheduleSchemaUseCase>.Instance),
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             Options.Create(new FileManagementOptions { MaxFileSizeMb = 50 }));
 
         // 1. Valid FilePolicy update succeeds without altering Active state

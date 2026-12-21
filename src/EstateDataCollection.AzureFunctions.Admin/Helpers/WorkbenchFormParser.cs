@@ -1,7 +1,11 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using EstateDataCollection.Admin.UI.Models;
+using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
 using Microsoft.AspNetCore.Http;
 
@@ -9,6 +13,184 @@ namespace EstateDataCollection.AzureFunctions.Admin.Helpers;
 
 public static class WorkbenchFormParser
 {
+    private static readonly char[] ExtensionSeparators = [',', ';', ' ', '\t', '\r', '\n'];
+
+    private static readonly JsonSerializerOptions CategoryJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public static FilePolicyFormValues ParseFilePolicyFormValues(IFormCollection form)
+    {
+        var rawMode = form["filePolicyMode"].ToString().Trim();
+        var mode = rawMode.ToLowerInvariant() switch
+        {
+            "enabled" => "enabled",
+            "disabled" => "disabled",
+            _ => "default"
+        };
+
+        var extractGpsRaw = form["filePolicyExtractGpsCoordinates"].ToString().Trim();
+        var extractGps = string.Equals(extractGpsRaw, "true", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extractGpsRaw, "on", StringComparison.OrdinalIgnoreCase);
+
+        return new FilePolicyFormValues(
+            Mode: mode,
+            AllowedExtensions: form["filePolicyAllowedExtensions"].ToString().Trim(),
+            MaxFileSizeMb: form["filePolicyMaxFileSizeMb"].ToString().Trim(),
+            MaxSubmissionTotalSizeMb: form["filePolicyMaxSubmissionTotalSizeMb"].ToString().Trim(),
+            MaxFilesPerSubmission: form["filePolicyMaxFilesPerSubmission"].ToString().Trim(),
+            UnsafeFinalisationPolicy: form["filePolicyUnsafeFinalisationPolicy"].ToString().Trim(),
+            InvalidFinalisationPolicy: form["filePolicyInvalidFinalisationPolicy"].ToString().Trim(),
+            ExtractGpsCoordinates: extractGps,
+            CategoriesJson: form["filePolicyCategoriesJson"].ToString());
+    }
+
+    public static SchemaFilePolicy? ParseFilePolicy(
+        IFormCollection form,
+        List<ValidationError>? validationErrors = null)
+    {
+        var values = ParseFilePolicyFormValues(form);
+        if (string.Equals(values.Mode, "default", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (string.Equals(values.Mode, "disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            return new SchemaFilePolicy { Enabled = false };
+        }
+
+        string[]? allowedExtensions = null;
+        if (!string.IsNullOrWhiteSpace(values.AllowedExtensions))
+        {
+            allowedExtensions = values.AllowedExtensions
+                .Split(ExtensionSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (allowedExtensions.Length == 0)
+            {
+                allowedExtensions = null;
+            }
+        }
+
+        var maxFileSizeMb = ParseOptionalPositiveInt(
+            values.MaxFileSizeMb,
+            "filePolicyMaxFileSizeMb",
+            validationErrors);
+
+        var maxSubmissionTotalSizeMb = ParseOptionalPositiveInt(
+            values.MaxSubmissionTotalSizeMb,
+            "filePolicyMaxSubmissionTotalSizeMb",
+            validationErrors);
+
+        var maxFilesPerSubmission = ParseOptionalPositiveInt(
+            values.MaxFilesPerSubmission,
+            "filePolicyMaxFilesPerSubmission",
+            validationErrors);
+
+        var unsafePolicy = ParseOptionalFinalisationPolicy(
+            values.UnsafeFinalisationPolicy,
+            "filePolicyUnsafeFinalisationPolicy",
+            validationErrors);
+
+        var invalidPolicy = ParseOptionalFinalisationPolicy(
+            values.InvalidFinalisationPolicy,
+            "filePolicyInvalidFinalisationPolicy",
+            validationErrors);
+
+        IReadOnlyList<SchemaFileCategoryPolicy>? categories = null;
+        if (!string.IsNullOrWhiteSpace(values.CategoriesJson))
+        {
+            var trimmedCategories = values.CategoriesJson.Trim();
+            try
+            {
+                using var doc = JsonDocument.Parse(trimmedCategories);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                {
+                    validationErrors?.Add(new ValidationError(
+                        "filePolicyCategoriesJson",
+                        AdminUiMessages.FilePolicyCategoriesMustBeJsonArray));
+                }
+                else
+                {
+                    categories = JsonSerializer.Deserialize<List<SchemaFileCategoryPolicy>>(
+                        trimmedCategories,
+                        CategoryJsonOptions);
+                }
+            }
+            catch (JsonException ex)
+            {
+                validationErrors?.Add(new ValidationError(
+                    "filePolicyCategoriesJson",
+                    AdminUiMessages.InvalidJsonDetail(ex.Message)));
+            }
+        }
+
+        var policy = new SchemaFilePolicy
+        {
+            Enabled = true,
+            AllowedExtensions = allowedExtensions,
+            MaxFileSizeMb = maxFileSizeMb,
+            MaxSubmissionTotalSizeMb = maxSubmissionTotalSizeMb,
+            MaxFilesPerSubmission = maxFilesPerSubmission,
+            UnsafeFileFinalisationPolicy = unsafePolicy,
+            InvalidFileFinalisationPolicy = invalidPolicy,
+            ExtractGpsCoordinates = values.ExtractGpsCoordinates,
+            Categories = categories
+        };
+
+        if (validationErrors is not null)
+        {
+            var defCheck = policy.ValidateDefinition();
+            if (defCheck.IsFailure)
+            {
+                validationErrors.AddRange(defCheck.Error.ValidationErrors);
+            }
+        }
+
+        return policy.Normalise();
+    }
+
+    private static int? ParseOptionalPositiveInt(
+        string raw,
+        string fieldName,
+        List<ValidationError>? validationErrors)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+        {
+            return parsed;
+        }
+
+        validationErrors?.Add(new ValidationError(fieldName, AdminUiMessages.FilePolicyPositiveIntegerRequired));
+        return null;
+    }
+
+    private static RejectedFileFinalisationPolicy? ParseOptionalFinalisationPolicy(
+        string raw,
+        string fieldName,
+        List<ValidationError>? validationErrors)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (Enum.TryParse<RejectedFileFinalisationPolicy>(raw, ignoreCase: true, out var parsed) &&
+            Enum.IsDefined(parsed))
+        {
+            return parsed;
+        }
+
+        validationErrors?.Add(new ValidationError(
+            fieldName,
+            AdminUiMessages.FilePolicyUnsupportedFinalisationPolicy(raw)));
+        return null;
+    }
     public static SchemaIdentifierConfig ParseIdentifierConfig(
         IFormCollection form,
         List<ValidationError>? validationErrors = null)
@@ -181,6 +363,8 @@ public static class WorkbenchFormParser
         }
 
         var identifierConfig = ParseIdentifierConfig(form, validationErrors);
+        var filePolicyForm = ParseFilePolicyFormValues(form);
+        var filePolicy = ParseFilePolicy(form, validationErrors);
 
         var parsed = new ParsedWorkbenchInput(
             InputMode: inputMode,
@@ -196,7 +380,9 @@ public static class WorkbenchFormParser
             InvalidFixtures: invalidFixturesResult.IsSuccess ? invalidFixturesResult.Value : [],
             IdentifierConfig: identifierConfig,
             RequestedPropertySelection: string.IsNullOrWhiteSpace(requestedProp) ? null : requestedProp,
-            RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel);
+            RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel,
+            FilePolicy: filePolicy,
+            FilePolicyForm: filePolicyForm);
 
         if (validationErrors.Count > 0)
         {
@@ -217,6 +403,7 @@ public static class WorkbenchFormParser
         var schemaName = form["schemaName"].ToString().Trim();
         var version = int.TryParse(form["version"].ToString().Trim(), out var v) && v >= 1 ? v : 1;
         var identifierConfig = ParseIdentifierConfig(form);
+        var filePolicyForm = ParseFilePolicyFormValues(form);
         var requestedProp = form["identifierProperty"].ToString().Trim();
         var requestedLabel = form["identifierLabel"].ToString().Trim();
 
@@ -234,7 +421,9 @@ public static class WorkbenchFormParser
             InvalidFixtures: [],
             IdentifierConfig: identifierConfig,
             RequestedPropertySelection: string.IsNullOrWhiteSpace(requestedProp) ? null : requestedProp,
-            RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel);
+            RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel,
+            FilePolicy: null,
+            FilePolicyForm: filePolicyForm);
     }
 
     public static Result<IReadOnlyList<string>> ParseFixtures(string rawJson, string fieldName)

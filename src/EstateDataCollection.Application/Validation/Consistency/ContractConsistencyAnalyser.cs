@@ -26,35 +26,13 @@ namespace EstateDataCollection.Application.Validation.Consistency;
 /// and ambient references targeting disabled workflow steps (ADR 0029).
 /// </summary>
 public sealed partial class ContractConsistencyAnalyser(
-    IEnumerable<IWorkflowStep>? registeredSteps = null
+    IEnumerable<IWorkflowStep> registeredSteps
 ) : IContractConsistencyAnalyser
 {
     private const int MaxAstDepth = 12;
     private const string EngineIdValue = "contract-consistency-analyser";
     private const string SourceTag = "Consistency";
     private const string GovernancePolicyViolationCheckKey = "governance_policy_violation";
-
-    private static readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> BuiltInStepGovernanceFallback =
-        new Dictionary<string, WorkflowStepGovernanceTier>(StringComparer.OrdinalIgnoreCase)
-        {
-            [WorkflowStepIds.JsonSchema] = WorkflowStepGovernanceTier.GroupGoverned,
-            [WorkflowStepIds.IdentifierExtraction] = WorkflowStepGovernanceTier.GroupGoverned,
-            [WorkflowStepIds.QualityRules] = WorkflowStepGovernanceTier.GroupGoverned,
-            [WorkflowStepIds.PayloadEntityEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.CrossSubmissionEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.ReferenceDataEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.CdeViewEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.FilePolicyValidation] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.FileQuotaCheck] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.FileAwaitExternalScan] = WorkflowStepGovernanceTier.SecurityInvariant,
-            [WorkflowStepIds.FileStreamIntegrity] = WorkflowStepGovernanceTier.SecurityInvariant,
-            [WorkflowStepIds.FileContentValidation] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.FileMetadataInspection] = WorkflowStepGovernanceTier.SchemaConfigurable,
-            [WorkflowStepIds.FileMaliciousQuarantine] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.FileLandingCleanup] = WorkflowStepGovernanceTier.SecurityInvariant,
-            [WorkflowStepIds.OrgSecurityFlagRecording] = WorkflowStepGovernanceTier.PlatformGoverned,
-            [WorkflowStepIds.SubmissionFilesEnrichment] = WorkflowStepGovernanceTier.SchemaConfigurable
-        };
 
     private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
         BuildStepGovernanceCatalog(registeredSteps);
@@ -670,20 +648,17 @@ public sealed partial class ContractConsistencyAnalyser(
     }
 
     private static IReadOnlyDictionary<string, WorkflowStepGovernanceTier> BuildStepGovernanceCatalog(
-        IEnumerable<IWorkflowStep>? registeredSteps)
+        IEnumerable<IWorkflowStep> registeredSteps)
     {
-        var map = new Dictionary<string, WorkflowStepGovernanceTier>(
-            BuiltInStepGovernanceFallback,
-            StringComparer.OrdinalIgnoreCase);
+        ArgumentNullException.ThrowIfNull(registeredSteps);
 
-        if (registeredSteps is not null)
+        var map = new Dictionary<string, WorkflowStepGovernanceTier>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var step in registeredSteps)
         {
-            foreach (var step in registeredSteps)
+            if (step is not null && !string.IsNullOrWhiteSpace(step.StepId))
             {
-                if (step is not null && !string.IsNullOrWhiteSpace(step.StepId))
-                {
-                    map[step.StepId.Trim()] = step.GovernanceTier;
-                }
+                map[step.StepId.Trim()] = step.GovernanceTier;
             }
         }
 

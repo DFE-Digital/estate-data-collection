@@ -645,7 +645,7 @@ public sealed class CdeViewEnrichmentTests
     public void ContractConsistencyAnalyser_Should_Allow_Cel_Comprehensions_Over_Ambient_Cde_Collections()
     {
         // Arrange
-        var analyser = new Application.Validation.Consistency.ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new QualityRulesBuilder()
             .AddCelRule(
                 "CDE-SITE-VALID",

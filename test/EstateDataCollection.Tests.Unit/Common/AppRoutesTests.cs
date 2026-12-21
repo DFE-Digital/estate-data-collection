@@ -85,10 +85,10 @@ public sealed class AppRoutesTests
         AppRoutes.PublicApi.OpenApiYaml().Should().Be("/api/openapi/v1.yaml");
         AppRoutes.PublicApi.OpenApiYaml("v2").Should().Be("/api/openapi/v2.yaml");
         AppRoutes.PublicApi.ScalarDocs.Should().Be("/api/scalar");
-        AppRoutes.PublicApi.Schemas.Should().Be("/api/schemas");
+        AppRoutes.PublicApi.Schemas.Should().Be("/api/contracts");
         AppRoutes.PublicApi.CreateSubmissionTemplate.Should().Be("/api/submissions/{schemaName}");
-        schemaByName.Should().Be("/api/schemas/edc%20payload");
-        schemaVersion.Should().Be("/api/schemas/edc%20payload/versions/2");
+        schemaByName.Should().Be("/api/contracts/edc%20payload");
+        schemaVersion.Should().Be("/api/contracts/edc%20payload/versions/2");
         createSubmission.Should().Be("/api/submissions/edc%20payload");
         createSubmissionVersioned.Should().Be("/api/submissions/edc%20payload?version=2");
         status.Should().Be($"/api/submissions/{submissionId}");

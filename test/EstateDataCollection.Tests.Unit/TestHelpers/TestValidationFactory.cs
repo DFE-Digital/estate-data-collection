@@ -170,6 +170,40 @@ internal static class TestValidationFactory
         return (WorkflowRunner)scope.ServiceProvider.GetRequiredService<IWorkflowRunner>();
     }
 
+    public static ContractConsistencyAnalyser CreateContractConsistencyAnalyser(
+        IEnumerable<IWorkflowStep>? additionalSteps = null,
+        bool includeBuiltIns = true)
+    {
+        if (!includeBuiltIns)
+        {
+            return new ContractConsistencyAnalyser(additionalSteps ?? []);
+        }
+
+        var services = new ServiceCollection();
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddApplication();
+        services.AddNullWorkflowProviders();
+        services.Replace(ServiceDescriptor.Singleton<ISchemaValidator>(CreateJsonSchemaValidator()));
+        services.Replace(ServiceDescriptor.Singleton<IBusinessLogicValidator>(CreateQualityRuleCoordinator()));
+        services.Replace(ServiceDescriptor.Singleton(TestInstrumentation.ProcessExecution));
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = false
+        });
+        using var scope = provider.CreateScope();
+
+        var steps = scope.ServiceProvider.GetServices<IWorkflowStep>().ToList();
+        if (additionalSteps is not null)
+        {
+            steps.AddRange(additionalSteps);
+        }
+
+        return new ContractConsistencyAnalyser(steps);
+    }
+
     public static PipelineDispatcher CreatePipelineDispatcher(
         IWorkflowRunner runner,
         ContractGroupOptions? groupOptions = null,
@@ -216,7 +250,7 @@ internal static class TestValidationFactory
         return new PayloadValidationService(
             effectiveLogicValidator,
             effectiveDispatcher,
-            consistencyAnalyser ?? new ContractConsistencyAnalyser(),
+            consistencyAnalyser ?? CreateContractConsistencyAnalyser(),
             effectiveOptions);
     }
 
@@ -241,7 +275,7 @@ internal static class TestValidationFactory
             effectiveLogicValidator,
             effectiveSchemaValidator,
             odcsParser ?? new OdcsContractParser(),
-            consistencyAnalyser ?? new ContractConsistencyAnalyser(),
+            consistencyAnalyser ?? CreateContractConsistencyAnalyser(),
             effectiveDispatcher,
             effectiveOptions,
             instrumentation ?? new SchemaVerificationServiceInstrumentation(

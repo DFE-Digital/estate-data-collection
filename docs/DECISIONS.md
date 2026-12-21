@@ -32,7 +32,7 @@ We use the [Michael Nygard ADR format](http://thinkrelevance.com/blog/2011/11/15
 | [**0020**](decisions/0020-schema-regression-test-suites-and-soft-warnings.md) | Stored Schema Regression Test Suites, Expected-Error Assertions & Soft Warnings | `Accepted` | 2026-11 |
 | [**0021**](decisions/0021-isolated-ephemeral-azurite-test-containers.md) | Isolated Ephemeral Azurite Containers & Automatic Test Storage Cleanup | `Accepted` | 2026-11 |
 | [**0022**](decisions/0022-authoring-schema-test-fixtures-and-expected-errors.md) | Authoring Schema Regression Test Fixtures and Expected-Error Assertions | `Accepted` | 2026-11 |
-| [**0023**](decisions/0023-dual-storage-file-management-and-defender-triage.md) | Dual-Storage File Management, Permanent File Envelopes, and Public-Owned Defender Triage | `Proposed` | 2026-12 |
+| [**0023**](decisions/0023-dual-storage-file-management-and-defender-triage.md) | Dual-Storage File Management, Permanent File Envelopes, and Public-Owned Defender Triage | `Accepted` | 2026-12 |
 | [**0024**](decisions/0024-strict-domain-enums-and-typed-node-boundaries.md) | Strict Domain Enums Internally and Typed `Node<TEnum>` at API and ViewModel Boundaries | `Accepted` | 2026-12 |
 | [**0025**](decisions/0025-authentication-hardening-easyauth-and-actor-context.md) | Fail-Closed Authentication Hardening, Entra ID / Easy Auth Boundaries, Local Emulation, and Actor Context | `Accepted` | 2026-12 |
 | [**0026**](decisions/0026-composable-validation-workflow-and-contract-consistency.md) | Composable Validation Workflow Pipeline, Ambient Enrichment, Static Contract Analysis, and Schema Sign-Off Governance | `Accepted` | 2026-12 |
@@ -40,9 +40,9 @@ We use the [Michael Nygard ADR format](http://thinkrelevance.com/blog/2011/11/15
 | [**0028**](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md) | Standardised `WorkflowStepBase`, Runner Factory, Typed Context Items, Runtime Addresses, and Layered Default-Off Switches | `Accepted` | 2026-12 |
 | [**0029**](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md) | Contract Group Namespacing, SemVer Schema Update Policies, and Profile-Driven Contract Analysis | `Accepted` | 2026-12 |
 | [**0030**](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md) | Medal-Agnostic `ICdeViewProvider` Streaming Datasets and Pure Null Object Providers | `Accepted` | 2026-12 |
-| [**0031**](decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md) | Context-Item-Driven `WorkflowContext`, Typed `IWorkflowInfoState` Outcomes, and Lightweight Durable Workflow Bookmarks | `Proposed` | 2026-12 |
-| [**0032**](decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md) | Workflow Step Governance Tiers, Monotonic Policy Ceilings, and Dual-Gate Static/Runtime Enforcement | `Proposed` | 2026-12 |
-| [**0033**](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md) | Consolidated File Configuration, Composable File Pipelines, Coordinator-Driven Inspection, and Zero-License OSS Libraries | `Proposed` | 2026-12 |
+| [**0031**](decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md) | Context-Item-Driven `WorkflowContext`, Typed `IWorkflowInfoState` Outcomes, and Lightweight Durable Workflow Bookmarks | `Accepted` | 2026-12 |
+| [**0032**](decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md) | Workflow Step Governance Tiers, Monotonic Policy Ceilings, and Dual-Gate Static/Runtime Enforcement | `Accepted` | 2026-12 |
+| [**0033**](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md) | Consolidated File Configuration, Composable File Pipelines, Coordinator-Driven Inspection, and Zero-License OSS Libraries | `Accepted` | 2026-12 |
 
 ---
 

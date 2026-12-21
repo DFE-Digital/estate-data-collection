@@ -2,13 +2,14 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Validation.Consistency;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Validation;
 
 public sealed class ContractConsistencyCrossRuleTests
 {
-    private readonly ContractConsistencyAnalyser _sut = new();
+    private readonly ContractConsistencyAnalyser _sut = TestValidationFactory.CreateContractConsistencyAnalyser();
 
     [Fact]
     public void Analyze_Should_Flag_DependsOn_Missing_Rule_Later_Stage_And_Cycles()

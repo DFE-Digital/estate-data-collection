@@ -193,4 +193,12 @@ public static class AdminUiMessages
     public const string ResolutionRunInParallelLabel = "Run in parallel alongside active version(s)";
     public const string ResolutionScheduleInsteadLabel = "Schedule for a future date instead";
     public const string ConfirmMissingEffectiveDateLabel = "Confirm immediate activation (use current UTC time as EffectiveFromUtc)";
+
+    public const string FilePolicyInheritDefaultLabel = "Inherit environment default";
+    public const string FilePolicyAllowAutoDeletedLabel = "AllowAutoDeleted (allow finalise once unsafe/invalid binary is deleted)";
+    public const string FilePolicyBlockUntilDismissedLabel = "BlockUntilDismissed (require explicit dismissal before finalise)";
+    public const string FilePolicyPositiveIntegerRequired = "Must be a positive whole number greater than 0.";
+    public static string FilePolicyUnsupportedFinalisationPolicy(string rawValue) =>
+        $"Unsupported rejected-file finalisation policy '{rawValue}'. Allowed values: AllowAutoDeleted, BlockUntilDismissed.";
+    public const string FilePolicyCategoriesMustBeJsonArray = "File categories must be a JSON array of category objects.";
 }

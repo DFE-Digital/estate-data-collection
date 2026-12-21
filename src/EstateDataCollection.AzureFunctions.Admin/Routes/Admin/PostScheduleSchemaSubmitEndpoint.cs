@@ -86,6 +86,8 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
         }
 
         var identifierConfig = WorkbenchFormParser.ParseIdentifierConfig(form, validationErrors);
+        var filePolicyForm = WorkbenchFormParser.ParseFilePolicyFormValues(form);
+        var filePolicy = WorkbenchFormParser.ParseFilePolicy(form, validationErrors);
 
         DateTimeOffset? effectiveFromUtc = null;
         DateTimeOffset? effectiveToUtc = null;
@@ -142,7 +144,8 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 LifecycleAction: lifecycleAction,
                 IdentifierConfig: identifierConfig,
                 ConflictResolution: conflictResolution,
-                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate),
+                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate,
+                FilePolicy: filePolicy),
             cancellationToken);
 
         if (result.IsFailure)
@@ -193,7 +196,8 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 AvailableIdentifierProperties: availableProperties,
                 PageError: error,
                 SelectedConflictResolution: conflictResolution,
-                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate);
+                ConfirmMissingEffectiveDate: confirmMissingEffectiveDate,
+                FilePolicyForm: filePolicyForm);
 
             return await RenderPageAsync<ScheduleSchemaPage, ScheduleSchemaViewModel>(
                 EndpointName,

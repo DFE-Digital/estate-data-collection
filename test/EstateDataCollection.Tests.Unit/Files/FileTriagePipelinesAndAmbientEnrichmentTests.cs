@@ -39,6 +39,7 @@ using EstateDataCollection.Infrastructure.Files;
 using EstateDataCollection.Infrastructure.Files.Inspectors;
 using EstateDataCollection.Infrastructure.Files.Validators;
 using EstateDataCollection.Infrastructure.Workflow.Pipelines;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Json.Schema;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -478,7 +479,7 @@ public sealed class FileTriagePipelinesAndAmbientEnrichmentTests
     [Fact]
     public void ContractConsistencyAnalyser_Should_Flag_ExtractedMetadata_When_MetadataInspection_Is_Disabled()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
