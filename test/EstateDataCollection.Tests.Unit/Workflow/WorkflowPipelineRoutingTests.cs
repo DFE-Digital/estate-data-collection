@@ -37,7 +37,7 @@ public sealed class WorkflowPipelineRoutingTests
             ],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
 
-        var registry = PipelineRegistry.CreateDefault([customDef]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([customDef]);
         var runner = new WorkflowRunner(
             [
                 new JsonSchemaWorkflowStep(TestValidationFactory.CreateJsonSchemaValidator()),
@@ -122,7 +122,7 @@ public sealed class WorkflowPipelineRoutingTests
             Triggers: [],
             Steps: [new WorkflowStepBinding("spy-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
-        var runner = new WorkflowRunner([spyStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);
+        var runner = new WorkflowRunner([spyStep], TestValidationFactory.CreatePipelineRegistry([customDef], includeBuiltIns: false), TestInstrumentation.ProcessExecution);
         var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
@@ -156,7 +156,7 @@ public sealed class WorkflowPipelineRoutingTests
             Triggers: [],
             Steps: [new WorkflowStepBinding("failing-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
-        var runner = new WorkflowRunner([failingStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);
+        var runner = new WorkflowRunner([failingStep], TestValidationFactory.CreatePipelineRegistry([customDef], includeBuiltIns: false), TestInstrumentation.ProcessExecution);
         var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
@@ -189,7 +189,7 @@ public sealed class WorkflowPipelineRoutingTests
             Triggers: [],
             Steps: [new WorkflowStepBinding("throwing-step")],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
-        var runner = new WorkflowRunner([throwingStep], PipelineRegistry.CreateDefault([customDef]), TestInstrumentation.ProcessExecution);
+        var runner = new WorkflowRunner([throwingStep], TestValidationFactory.CreatePipelineRegistry([customDef], includeBuiltIns: false), TestInstrumentation.ProcessExecution);
         var schema = new ResolvedSchemaBuilder().WithSchemaJson(SchemaJson).Build();
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,

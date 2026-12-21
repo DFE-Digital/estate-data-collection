@@ -192,8 +192,8 @@ public sealed class FinaliseSubmissionUseCaseTests
             OperationKind: WorkflowOperationKind.SubmissionFinalise,
             ErrorPolicy: WorkflowErrorPolicy.Soft);
 
-        var registry = PipelineRegistry.CreateDefault([softFinaliseDef]);
-        var runner = WorkflowRunner.CreateDefault(
+        var registry = TestValidationFactory.CreatePipelineRegistry([softFinaliseDef]);
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             _validator,
             TestValidationFactory.CreateQualityRuleCoordinator(),
             additionalDefinitions: [softFinaliseDef]);

@@ -286,7 +286,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
         // Arrange
         var schemaValidator = TestValidationFactory.CreateJsonSchemaValidator();
         var logicCoordinator = TestValidationFactory.CreateQualityRuleCoordinator();
-        var runner = WorkflowRunner.CreateDefault(schemaValidator, logicCoordinator);
+        var runner = TestValidationFactory.CreateWorkflowRunner(schemaValidator, logicCoordinator);
         var dispatcher = TestValidationFactory.CreatePipelineDispatcher(runner);
 
         var sut = TestValidationFactory.CreateSchemaVerificationService(
@@ -353,10 +353,9 @@ public sealed class ContractAnalyserProfileAndVerificationTests
         // Arrange
         var schemaValidator = TestValidationFactory.CreateJsonSchemaValidator();
         var logicCoordinator = TestValidationFactory.CreateQualityRuleCoordinator();
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             schemaValidator,
-            logicCoordinator,
-            referenceDataProvider: new EstateDataCollection.Infrastructure.Workflow.ReferenceData.NullReferenceDataProvider());
+            logicCoordinator);
         var dispatcher = TestValidationFactory.CreatePipelineDispatcher(runner);
 
         var sut = TestValidationFactory.CreateSchemaVerificationService(

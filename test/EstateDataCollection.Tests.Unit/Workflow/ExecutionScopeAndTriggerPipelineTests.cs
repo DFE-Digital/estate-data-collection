@@ -238,7 +238,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
-        var registry = PipelineRegistry.CreateDefault([queuedDef]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([queuedDef]);
         var runner = new WorkflowRunner(
             [
                 new JsonSchemaWorkflowStep(TestValidationFactory.CreateJsonSchemaValidator()),
@@ -308,8 +308,8 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
-        var registry = PipelineRegistry.CreateDefault([queuedA, queuedB]);
-        var runner = WorkflowRunner.CreateDefault(
+        var registry = TestValidationFactory.CreatePipelineRegistry([queuedA, queuedB]);
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
 
@@ -364,8 +364,8 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
     [Fact]
     public async Task PipelineDispatcher_Should_Propagate_Soft_And_Hard_ErrorPolicy_Onto_Report()
     {
-        var registry = PipelineRegistry.CreateDefault();
-        var runner = WorkflowRunner.CreateDefault(
+        var registry = TestValidationFactory.CreatePipelineRegistry();
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
         var dispatcher = new PipelineDispatcher(

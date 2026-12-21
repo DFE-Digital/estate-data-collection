@@ -49,7 +49,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
         var indexRepo = Substitute.For<IIdentifierIndexRepository>();
         var refProvider = Substitute.For<IReferenceDataProvider>();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             identifierIndexRepository: indexRepo,
@@ -149,7 +149,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
             }
         };
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             referenceDataProvider: refProvider);
@@ -184,7 +184,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
             .Returns(Result<IReadOnlyDictionary<string, JsonNode?>>.Success(
                 new Dictionary<string, JsonNode?> { ["codes"] = JsonNode.Parse("""["A"]""") }));
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             referenceDataProvider: refProvider);
@@ -243,7 +243,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
             ],
             OperationKind: WorkflowOperationKind.SubmissionFinalise);
 
-        var registry = PipelineRegistry.CreateDefault([customDef]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([customDef], includeBuiltIns: false);
         var runner = new WorkflowRunner(
             [
                 new JsonSchemaWorkflowStep(TestValidationFactory.CreateJsonSchemaValidator()),
@@ -281,7 +281,7 @@ public sealed class WorkflowStepActivationAndFactoryTests
         new WorkflowStepAddress("custom-pipeline", "quality-rules", Version: "v2", Runtime: "cel")
             .ToString().Should().Be("custom-pipeline.quality-rules@v2cel");
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
         var dispatcher = TestValidationFactory.CreatePipelineDispatcher(runner);

@@ -171,7 +171,7 @@ public sealed class WorkflowBookmarkAndResumeTests
 
         var bookmarkStore = new InMemoryWorkflowBookmarkStore();
         var rehydrator = new TestJobRehydrator();
-        var registry = PipelineRegistry.CreateDefault([definition]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false);
         var runner = new WorkflowRunner([step1, step2, step3], registry, TestInstrumentation.ProcessExecution);
         var dispatcher = new PipelineDispatcher(
             registry,
@@ -249,7 +249,7 @@ public sealed class WorkflowBookmarkAndResumeTests
             UpdatedAtUtc = DateTimeOffset.UtcNow.AddHours(-2)
         });
 
-        var registry = PipelineRegistry.CreateDefault([definition]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false);
         var runner = new WorkflowRunner([], registry, TestInstrumentation.ProcessExecution);
         var dispatcher = new PipelineDispatcher(
             registry,

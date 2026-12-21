@@ -212,7 +212,7 @@ public sealed class WorkflowStepGovernanceTests
 
         var runner = new WorkflowRunner(
             [invariantStep, platformStep],
-            PipelineRegistry.CreateDefault([definition]),
+            TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false),
             TestInstrumentation.ProcessExecution);
 
         var context = new WorkflowContext(
@@ -297,7 +297,7 @@ public sealed class WorkflowStepGovernanceTests
     [Fact]
     public void WorkflowDefinitionIntegrityValidator_Should_Pass_For_All_BuiltIn_Pipelines_And_Steps()
     {
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
 

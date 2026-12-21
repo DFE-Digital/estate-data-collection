@@ -75,7 +75,7 @@ public sealed class ValidationEnrichmentIsolationTests
         var coordinator = TestValidationFactory.CreateQualityRuleCoordinator(
             engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
             contextEnrichers: [new SurveyAnswerContextEnricher()]);
-        var runner = WorkflowRunner.CreateDefault(TestValidationFactory.CreateJsonSchemaValidator(), coordinator);
+        var runner = TestValidationFactory.CreateWorkflowRunner(TestValidationFactory.CreateJsonSchemaValidator(), coordinator);
 
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(PermissiveSchemaJson)
@@ -91,7 +91,11 @@ public sealed class ValidationEnrichmentIsolationTests
             .WithRules(rules)
             .Build();
 
-        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, EnrichmentTestPayload);
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            EnrichmentTestPayload,
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -117,7 +121,7 @@ public sealed class ValidationEnrichmentIsolationTests
         var coordinator = TestValidationFactory.CreateQualityRuleCoordinator(
             engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
             contextEnrichers: [new SurveyAnswerContextEnricher()]);
-        var runner = WorkflowRunner.CreateDefault(TestValidationFactory.CreateJsonSchemaValidator(), coordinator);
+        var runner = TestValidationFactory.CreateWorkflowRunner(TestValidationFactory.CreateJsonSchemaValidator(), coordinator);
 
         var schema = new ResolvedSchemaBuilder()
             .WithSchemaJson(PermissiveSchemaJson)
@@ -133,7 +137,11 @@ public sealed class ValidationEnrichmentIsolationTests
             .WithRules(rules)
             .Build();
 
-        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, spoofedPayload);
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            spoofedPayload,
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();

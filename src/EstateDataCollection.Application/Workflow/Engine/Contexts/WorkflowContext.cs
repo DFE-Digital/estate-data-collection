@@ -40,15 +40,7 @@ public sealed class WorkflowContext : IAsyncDisposable
         IReadOnlyDictionary<string, string>? scopeContext = null,
         WorkflowErrorPolicy errorPolicy = WorkflowErrorPolicy.Hard)
         : this(
-            pipelineName: !string.IsNullOrWhiteSpace(pipelineName)
-                ? pipelineName.Trim()
-                : operationKind switch
-                {
-                    WorkflowOperationKind.SubmissionDraft => PipelineNames.SubmissionDraft,
-                    WorkflowOperationKind.SubmissionStatus => PipelineNames.SubmissionStatus,
-                    WorkflowOperationKind.SchemaVerify => PipelineNames.SchemaVerify,
-                    _ => PipelineNames.SubmissionFinalise
-                },
+            pipelineName: pipelineName,
             operationKind: operationKind,
             options: options,
             groupProfile: groupProfile,
@@ -65,7 +57,7 @@ public sealed class WorkflowContext : IAsyncDisposable
     }
 
     private WorkflowContext(
-        string pipelineName,
+        string? pipelineName,
         WorkflowOperationKind operationKind,
         ValidationOptions? options,
         ContractGroupProfile? groupProfile,
@@ -73,9 +65,16 @@ public sealed class WorkflowContext : IAsyncDisposable
         WorkflowErrorPolicy errorPolicy,
         RuleSeverity failOnMinimumSeverity)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(pipelineName);
+        if (string.IsNullOrWhiteSpace(pipelineName))
+        {
+            PipelineName = string.Empty;
+            SetItem(NullPipelineContextItem.Instance);
+        }
+        else
+        {
+            PipelineName = pipelineName.Trim();
+        }
 
-        PipelineName = pipelineName.Trim();
         OperationKind = operationKind;
         Options = options ?? new ValidationOptions();
         GroupProfile = groupProfile;
@@ -87,9 +86,11 @@ public sealed class WorkflowContext : IAsyncDisposable
     /// <summary>
     /// Creates a pipeline-agnostic <see cref="WorkflowContext"/> seeded purely with typed
     /// <see cref="IWorkflowContextItem"/> instances (ADR 0031).
+    /// When <paramref name="pipelineName"/> is omitted or blank, <see cref="NullPipelineContextItem.Instance"/>
+    /// is attached so downstream consumers can fail deterministically or continue when given an explicit definition.
     /// </summary>
     public static WorkflowContext Create(
-        string pipelineName,
+        string? pipelineName,
         WorkflowOperationKind operationKind,
         ValidationOptions? options = null,
         ContractGroupProfile? groupProfile = null,
@@ -336,16 +337,20 @@ public sealed class WorkflowContext : IAsyncDisposable
         IWorkflowInfoState state,
         IReadOnlyList<SubmissionProcessExecution> processesExecuted,
         WorkflowErrorPolicy? errorPolicyOverride = null,
-        Domain.Workflow.WorkflowSuspensionBookmark? persistedBookmark = null)
+        Domain.Workflow.WorkflowSuspensionBookmark? persistedBookmark = null,
+        string? pipelineNameOverride = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
         var allIssuesSnapshot = AllIssues.ToArray();
         var engineTracesSnapshot = EngineTraces.ToArray();
         var blockingIssues = ValidationIssuesHelper.GetBlockingIssues(allIssuesSnapshot, EffectiveFailOnMinimumSeverity);
+        var effectivePipelineName = !string.IsNullOrWhiteSpace(pipelineNameOverride)
+            ? pipelineNameOverride.Trim()
+            : PipelineName;
 
         return new WorkflowExecutionResult(
-            PipelineName: PipelineName,
+            PipelineName: effectivePipelineName,
             State: state,
             Context: this,
             ProcessesExecuted: processesExecuted,

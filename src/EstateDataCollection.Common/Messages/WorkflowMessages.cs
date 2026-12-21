@@ -4,6 +4,8 @@ public static class WorkflowMessages
 {
     public static string WorkflowPipelineNotRegistered(string pipelineName) =>
         $"Workflow pipeline '{pipelineName}' is not registered.";
+    public const string WorkflowPipelineNotSpecified =
+        "No workflow pipeline name was specified on WorkflowContext (NullPipelineContextItem).";
     public static string WorkflowPipelineNotRegistered(string pipelineKey, object operationKind) =>
         $"Workflow pipeline '{pipelineKey}' is not registered for operation '{operationKind}'.";
     public static string WorkflowEventNotRegistered(string eventName) =>

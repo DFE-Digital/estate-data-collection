@@ -106,7 +106,7 @@ public sealed class ReferenceDataEnrichmentTests
             Options.Create(new BlobSubmissionRepositoryOptions()),
             Options.Create(new ValidationOptions { ReferenceDataLocalPath = referenceRoot }));
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             referenceDataProvider: provider);

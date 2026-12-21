@@ -274,7 +274,7 @@ public sealed class CdeViewProviderHardeningTests
 
         // Act & Assert 2 — Workflow step catches IOException and routes cleanly via HandleUnavailable
         var schema = BuildSchemaWithCdeView("oversized_sites", "oversized", onUnavailable);
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             cdeViewProvider: provider);
@@ -282,7 +282,8 @@ public sealed class CdeViewProviderHardeningTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-A"}""");
+            """{"urn":"012345","siteCode":"SITE-A"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         var report = (await runner.RunAsync(context)).ShouldSucceed();
         report.IsSuccessful().Should().Be(expectedIsSuccessful);
@@ -329,7 +330,7 @@ public sealed class CdeViewProviderHardeningTests
 
         // Act & Assert 2 — Workflow step catches JsonException and honours Skip/Warn/Fail
         var schema = BuildSchemaWithCdeView("bad_json_view", viewAddress, onUnavailable);
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             cdeViewProvider: provider);
@@ -337,7 +338,8 @@ public sealed class CdeViewProviderHardeningTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-A"}""");
+            """{"urn":"012345","siteCode":"SITE-A"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         var report = (await runner.RunAsync(context)).ShouldSucceed();
         report.IsSuccessful().Should().Be(expectedIsSuccessful);
@@ -393,7 +395,7 @@ public sealed class CdeViewProviderHardeningTests
                 .WithValidationPolicy(validationPolicy))
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             cdeViewProvider: provider);
@@ -402,7 +404,8 @@ public sealed class CdeViewProviderHardeningTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-A"}""");
+            """{"urn":"012345","siteCode":"SITE-A"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         var report = (await runner.RunAsync(context)).ShouldSucceed();
 
@@ -491,7 +494,7 @@ public sealed class CdeViewProviderHardeningTests
                 }))
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             cdeViewProvider: provider);
@@ -499,7 +502,8 @@ public sealed class CdeViewProviderHardeningTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-1"}""");
+            """{"urn":"012345","siteCode":"SITE-1"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act 1 — Workflow enrichment populates inferred columns and handles whitespace mapping target
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -670,7 +674,7 @@ public sealed class CdeViewProviderHardeningTests
             .WithRules(rules)
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             referenceDataProvider: refProvider);
@@ -684,7 +688,8 @@ public sealed class CdeViewProviderHardeningTests
             WorkflowOperationKind.SchemaVerify,
             schema,
             """{"urn":"012345","siteCode":"SITE-A"}""",
-            ambientFixtures: ambientFixtures);
+            ambientFixtures: ambientFixtures,
+            pipelineName: PipelineNames.SchemaVerify);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -717,11 +722,15 @@ public sealed class CdeViewProviderHardeningTests
                 }))
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
 
-        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, payloadJson);
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            payloadJson,
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();

@@ -64,7 +64,7 @@ public sealed class CrossSubmissionEnrichmentTests
         indexRepo.ReadSiblingPayloadAsync(finalisedSibling, Arg.Any<CancellationToken>())
             .Returns(Result<string?>.Success("""{"blocks":[{"id":"BLK-B"}]}"""));
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             identifierIndexRepository: indexRepo);

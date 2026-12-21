@@ -9,7 +9,9 @@ using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Runners;
+using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Domain.Workflow;
@@ -113,7 +115,7 @@ public sealed class WorkflowContextAndInfoStateTests
 
         var runner = new WorkflowRunner(
             [stepA, stepB],
-            PipelineRegistry.CreateDefault([definition]),
+            TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false),
             TestInstrumentation.ProcessExecution);
 
         var context = WorkflowContext.Create(
@@ -162,7 +164,7 @@ public sealed class WorkflowContextAndInfoStateTests
 
         var runner = new WorkflowRunner(
             [failingStep],
-            PipelineRegistry.CreateDefault([definition]),
+            TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false),
             TestInstrumentation.ProcessExecution);
 
         var context = WorkflowContext.Create("test-failed", WorkflowOperationKind.SubmissionFinalise);
@@ -217,7 +219,7 @@ public sealed class WorkflowContextAndInfoStateTests
 
         var runner = new WorkflowRunner(
             [suspendStep, afterSuspendStep],
-            PipelineRegistry.CreateDefault([definition]),
+            TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false),
             TestInstrumentation.ProcessExecution);
 
         var context = WorkflowContext.Create("file-pipeline", WorkflowOperationKind.SubmissionFinalise);
@@ -242,6 +244,79 @@ public sealed class WorkflowContextAndInfoStateTests
             t.RuntimeAddress == "file-pipeline.await-scan");
         execution.ProcessesExecuted.Should().ContainSingle(p =>
             p.Outcome == SubmissionProcessOutcome.AwaitingExternal);
+    }
+
+    [Fact]
+    public async Task WorkflowContext_When_PipelineName_Omitted_Should_Attach_NullPipelineContextItem_And_Fail_Registry_Lookup_While_Allowing_Explicit_Definition()
+    {
+        var resolved = new ResolvedSchemaBuilder()
+            .WithSchemaJson(MinimalSchemaJson)
+            .Build();
+
+        // 1. Payload constructor without pipelineName attaches NullPipelineContextItem (no operationKind fallback)
+        await using var unboundPayloadCtx = new WorkflowContext(
+            WorkflowOperationKind.SubmissionDraft,
+            resolved,
+            """{"urn":100001}""");
+
+        unboundPayloadCtx.PipelineName.Should().BeEmpty();
+        unboundPayloadCtx.TryGetItem<NullPipelineContextItem>(out var nullItem).Should().BeTrue();
+        nullItem.Should().BeSameAs(NullPipelineContextItem.Instance);
+
+        // 2. WorkflowContext.Create without pipelineName behaves identically
+        await using var unboundCreateCtx = WorkflowContext.Create(
+            pipelineName: null,
+            operationKind: WorkflowOperationKind.SubmissionFinalise);
+
+        unboundCreateCtx.PipelineName.Should().BeEmpty();
+        unboundCreateCtx.TryGetItem<NullPipelineContextItem>(out var createNullItem).Should().BeTrue();
+        createNullItem.Should().BeSameAs(NullPipelineContextItem.Instance);
+
+        // 3. Registry-based execution fails deterministically instead of guessing a pipeline
+        var runner = TestValidationFactory.CreateWorkflowRunner();
+        var lookupFailure = await runner.ExecuteAsync(unboundPayloadCtx);
+        lookupFailure.IsFailure.Should().BeTrue();
+        lookupFailure.Error.Description.Should().Be(WorkflowMessages.WorkflowPipelineNotSpecified);
+
+        // 4. Explicit-definition execution continues cleanly and stamps definition.Name onto result
+        var stepRan = false;
+        var explicitStep = new DelegateStep("explicit-step", (_, _, _) =>
+        {
+            stepRan = true;
+            return Task.FromResult(Result<WorkflowStepOutcome>.Success(new WorkflowStepOutcome(Succeeded: true)));
+        });
+        var definition = new WorkflowDefinition(
+            Name: "explicit-pipeline",
+            Mode: WorkflowExecutionMode.Direct,
+            Triggers: [],
+            Steps: [new WorkflowStepBinding("explicit-step")],
+            OperationKind: WorkflowOperationKind.SubmissionFinalise);
+        var explicitRunner = new WorkflowRunner(
+            [explicitStep],
+            TestValidationFactory.CreatePipelineRegistry([definition], includeBuiltIns: false),
+            TestInstrumentation.ProcessExecution);
+
+        await using var explicitExecution = (await explicitRunner.ExecuteAsync(definition, unboundCreateCtx)).ShouldSucceed();
+        stepRan.Should().BeTrue();
+        explicitExecution.IsCompleted.Should().BeTrue();
+        explicitExecution.PipelineName.Should().Be("explicit-pipeline");
+        explicitExecution.EngineTraces.Should().ContainSingle(t => t.RuntimeAddress == "explicit-pipeline.explicit-step");
+    }
+
+    [Fact]
+    public void TestValidationFactory_CreateWorkflowRunner_Should_AutoDiscover_All_BuiltInPipelines_And_WorkflowSteps()
+    {
+        var applicationAssembly = typeof(IBuiltInPipeline).Assembly;
+        var expectedPipelineCount = applicationAssembly.GetTypes()
+            .Count(t => t is { IsClass: true, IsAbstract: false } && typeof(IBuiltInPipeline).IsAssignableFrom(t));
+        var expectedStepTypes = applicationAssembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IWorkflowStep).IsAssignableFrom(t))
+            .ToArray();
+
+        var runner = TestValidationFactory.CreateWorkflowRunner();
+
+        runner.GetRegisteredDefinitions().Should().HaveCount(expectedPipelineCount);
+        runner.GetRegisteredSteps().Select(s => s.GetType()).Should().BeEquivalentTo(expectedStepTypes);
     }
 
     private sealed record CustomWorkItem(string DocumentId) : IWorkflowContextItem;

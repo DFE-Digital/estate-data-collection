@@ -1,28 +1,18 @@
 using System.Diagnostics;
-using EstateDataCollection.Application.Abstraction.Files;
-using EstateDataCollection.Application.Abstraction.Schemas;
-using EstateDataCollection.Application.Abstraction.Submissions;
-using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Execution;
-using EstateDataCollection.Application.Files;
-using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Workflow.ContextItems;
-using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
-using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Domain.Workflow;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.Workflow.Engine.Runners;
 
@@ -52,58 +42,6 @@ public sealed class WorkflowRunner : IWorkflowRunner
         }
 
         _engineDescriptors = BuildEngineDescriptors(_stepsById.Values);
-    }
-
-    public static WorkflowRunner CreateDefault(
-        ISchemaValidator schemaValidator,
-        IBusinessLogicValidator logicValidator,
-        ProcessExecutionInstrumentation? processInstrumentation = null,
-        IIdentifierIndexRepository? identifierIndexRepository = null,
-        IReferenceDataProvider? referenceDataProvider = null,
-        Abstraction.Cde.ICdeViewProvider? cdeViewProvider = null,
-        IEnumerable<WorkflowDefinition>? additionalDefinitions = null,
-        ISubmissionFileStore? submissionFileStore = null)
-    {
-        var steps = new List<IWorkflowStep>
-        {
-            new JsonSchemaWorkflowStep(schemaValidator),
-            new IdentifierExtractionWorkflowStep(),
-            new PayloadEntityEnrichmentWorkflowStep()
-        };
-
-        if (identifierIndexRepository is not null)
-        {
-            steps.Add(new CrossSubmissionEnrichmentWorkflowStep(identifierIndexRepository));
-        }
-
-        if (referenceDataProvider is not null)
-        {
-            steps.Add(new ReferenceDataEnrichmentWorkflowStep(referenceDataProvider));
-        }
-
-        if (cdeViewProvider is not null)
-        {
-            steps.Add(new CdeViewEnrichmentWorkflowStep(
-                cdeViewProvider,
-                Options.Create(new CdeViewOptions()),
-                new CdeViewEnrichmentInstrumentation(NullLogger<CdeViewEnrichmentWorkflowStep>.Instance)));
-        }
-
-        if (submissionFileStore is not null)
-        {
-            var defaultFileOpts = Options.Create(new FileManagementOptions());
-            steps.Add(new SubmissionFilesEnrichmentWorkflowStep(
-                submissionFileStore,
-                new SubmissionFileReadinessEvaluator(submissionFileStore, defaultFileOpts),
-                defaultFileOpts));
-        }
-
-        steps.Add(new QualityRulesWorkflowStep(logicValidator));
-
-        return new WorkflowRunner(
-            steps,
-            PipelineRegistry.CreateDefault(additionalDefinitions),
-            processInstrumentation ?? new ProcessExecutionInstrumentation(NullLogger<ProcessExecutionInstrumentation>.Instance));
     }
 
     public IReadOnlyList<WorkflowEngineDescriptor> GetRegisteredEngineDescriptors()
@@ -144,6 +82,14 @@ public sealed class WorkflowRunner : IWorkflowRunner
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        if (context.TryGetItem<NullPipelineContextItem>(out _) || string.IsNullOrWhiteSpace(context.PipelineName))
+        {
+            return Task.FromResult(Result<WorkflowExecutionResult>.Failure(
+                Error.Validation(
+                    ErrorCodes.SchemaVerificationFailed.GetName(),
+                    WorkflowMessages.WorkflowPipelineNotSpecified)));
+        }
 
         var definition = _registry.GetByName(context.PipelineName);
         if (definition is null)
@@ -273,7 +219,8 @@ public sealed class WorkflowRunner : IWorkflowRunner
                             IsTransient: false,
                             Summary: missingStepError.Description),
                         processesOnMissing,
-                        definition.ErrorPolicy);
+                        definition.ErrorPolicy,
+                        pipelineNameOverride: definition.Name);
                 }
 
                 context.Policy.TryGetStepPolicy(step.StepId, out var schemaStepPolicy);
@@ -503,7 +450,11 @@ public sealed class WorkflowRunner : IWorkflowRunner
                     ? $"Completed with blocking validation issue(s) ({stepsExecuted} executed, {stepsSkipped} skipped)."
                     : $"Completed ({stepsExecuted} executed, {stepsSkipped} skipped).");
 
-            return context.BuildExecutionResult(terminalState, processesExecuted, definition.ErrorPolicy);
+            return context.BuildExecutionResult(
+                terminalState,
+                processesExecuted,
+                definition.ErrorPolicy,
+                pipelineNameOverride: definition.Name);
         }
         finally
         {

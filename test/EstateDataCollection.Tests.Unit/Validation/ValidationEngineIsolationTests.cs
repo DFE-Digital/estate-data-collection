@@ -4,6 +4,7 @@ using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Runners;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow.Cde;
@@ -15,6 +16,8 @@ using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
 using EstateDataCollection.Tests.Common.Fixtures;
 using EstateDataCollection.Tests.Unit.TestHelpers;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Validation;
@@ -29,12 +32,21 @@ public sealed class ValidationEngineIsolationTests
         var coordinator = TestValidationFactory.CreateQualityRuleCoordinator(
             engines: [TestValidationFactory.CreateJsonLogicEngine(), TestValidationFactory.CreateCelEngine()],
             contextEnrichers: [new SurveyAnswerContextEnricher()]);
-        var runner = WorkflowRunner.CreateDefault(
-            schemaValidator,
-            coordinator,
-            identifierIndexRepository: NullIdentifierIndexRepository.Instance,
-            referenceDataProvider: NullReferenceDataProvider.Instance,
-            cdeViewProvider: NullCdeViewProvider.Instance);
+        var runner = new WorkflowRunner(
+            [
+                new JsonSchemaWorkflowStep(schemaValidator),
+                new IdentifierExtractionWorkflowStep(),
+                new PayloadEntityEnrichmentWorkflowStep(),
+                new CrossSubmissionEnrichmentWorkflowStep(NullIdentifierIndexRepository.Instance),
+                new ReferenceDataEnrichmentWorkflowStep(NullReferenceDataProvider.Instance),
+                new CdeViewEnrichmentWorkflowStep(
+                    NullCdeViewProvider.Instance,
+                    Options.Create(new CdeViewOptions()),
+                    new CdeViewEnrichmentInstrumentation(NullLogger<CdeViewEnrichmentWorkflowStep>.Instance)),
+                new QualityRulesWorkflowStep(coordinator)
+            ],
+            TestValidationFactory.CreatePipelineRegistry(),
+            TestInstrumentation.ProcessExecution);
         var service = TestValidationFactory.CreatePayloadValidationService(
             schemaValidator: schemaValidator,
             logicValidator: coordinator,
