@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction.Security;
 using EstateDataCollection.Domain.Organisations;
 
 namespace EstateDataCollection.Application.Abstraction;
@@ -63,7 +64,23 @@ public interface IActorContext
     string? OrganisationKey => ActorEnvelope?.OrgKey;
 
     /// <summary>
-    /// Resolved organisation/surveyor envelope attached for the current request scope, when populated.
+    /// Resolved organisation envelope attached for the current request scope, when populated.
     /// </summary>
     ActorEnvelope? ActorEnvelope => null;
+
+    /// <summary>
+    /// Canonical resolved actor classification for the current request scope.
+    /// </summary>
+    ActorType ActorType => ActorEnvelope?.ActorType ?? ActorType.Unknown;
+
+    /// <summary>
+    /// Resolved governing <see cref="IActorPolicy"/> for the current request scope, when populated.
+    /// </summary>
+    IActorPolicy? ActorPolicy => null;
+
+    /// <summary>
+    /// Name of the primary authentication identity provider that authenticated this actor
+    /// (e.g. <c>OAuth2</c>, <c>FaUApiSubscriptionKey</c>), when known.
+    /// </summary>
+    string? AuthProvider => Metadata is not null && Metadata.TryGetValue("authProvider", out var p) ? p : null;
 }

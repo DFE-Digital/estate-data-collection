@@ -6,5 +6,6 @@ namespace EstateDataCollection.Domain.Cde;
 public enum CdeViewProviderKind
 {
     Null,
-    BlobStatic
+    BlobStatic,
+    Composite
 }

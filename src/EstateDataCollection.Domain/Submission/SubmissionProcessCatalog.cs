@@ -39,6 +39,12 @@ public static class SubmissionProcessCatalog
     public static readonly SubmissionProcessDescriptor IdentifierExtractor =
         new("IdentifierExtractor", "identifier-extractor");
 
+    public static readonly SubmissionProcessDescriptor IdentifierAccessCheck =
+        new("IdentifierAccessCheck", "identifier-access-check");
+
+    public static readonly SubmissionProcessDescriptor SecurityGuard =
+        new("SecurityGuard", "security-guard");
+
     public static readonly SubmissionProcessDescriptor CrossSubmissionEnrichment =
         new("CrossSubmissionEnrichment", "cross-submission-enrichment");
 

@@ -6,7 +6,6 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Dispatch.Models;
@@ -50,11 +49,11 @@ public sealed class InitFileUploadUseCase(
             request.ContentType ?? string.Empty,
             request.SizeBytes);
 
-        var sessionResult = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => submissionInfrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionAlreadyFinalised : SubmissionMessages.DraftSessionLoaded));
+        var sessionResult = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            submissionInfrastructure,
+            evaluationService,
+            cancellationToken);
 
         if (sessionResult.IsFailure)
         {
@@ -62,15 +61,6 @@ public sealed class InitFileUploadUseCase(
         }
 
         var session = sessionResult.Value;
-        ExecutionScope.Current?.SetSubmissionContext(
-            session,
-            evaluationService.BuildAuditIdentifier(session));
-
-        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
-        if (ownershipCheck.IsFailure)
-        {
-            return ownershipCheck.Error;
-        }
 
         if (session.IsFinalised)
         {

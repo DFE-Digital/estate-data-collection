@@ -1,9 +1,7 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
@@ -21,8 +19,7 @@ public sealed class DownloadSubmissionFileContentUseCase(
     ISubmissionEvaluationService evaluationService,
     ISubmissionFileStore fileStore,
     IOptions<FileManagementOptions> fileOptions,
-    DownloadSubmissionFileContentUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    DownloadSubmissionFileContentUseCaseInstrumentation instrumentation
 ) : IUseCase<DownloadSubmissionFileContentResult, DownloadSubmissionFileContentRequest>
 {
     public async Task<Result<DownloadSubmissionFileContentResult>> ExecuteAsync(
@@ -35,11 +32,12 @@ public sealed class DownloadSubmissionFileContentUseCase(
             return Error.Forbidden(ErrorCodes.FileDownloadDisabled);
         }
 
-        var sessionResult = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => submissionInfrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionFinalised : SubmissionMessages.DraftSessionLoaded));
+        var sessionResult = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            submissionInfrastructure,
+            evaluationService,
+            cancellationToken,
+            useFinalisedLabel: true);
 
         if (sessionResult.IsFailure)
         {
@@ -47,15 +45,6 @@ public sealed class DownloadSubmissionFileContentUseCase(
         }
 
         var session = sessionResult.Value;
-        ExecutionScope.Current?.SetSubmissionContext(
-            session,
-            evaluationService.BuildAuditIdentifier(session));
-
-        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
-        if (ownershipCheck.IsFailure)
-        {
-            return ownershipCheck.Error;
-        }
 
         if (opts.Download.DraftOnly && session.IsFinalised)
         {

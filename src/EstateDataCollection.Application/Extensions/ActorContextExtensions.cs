@@ -1,5 +1,6 @@
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Common.Security;
+using EstateDataCollection.Domain.Organisations;
 
 namespace EstateDataCollection.Application.Extensions;
 
@@ -9,17 +10,19 @@ namespace EstateDataCollection.Application.Extensions;
 /// </summary>
 public static class ActorContextExtensions
 {
+    public const string AnonymousOrganisationKey = "anonymous";
+
     /// <summary>
     /// Resolves the canonical owner organisation key from the authenticated caller's <see cref="IActorContext"/>,
     /// prioritising <see cref="IActorContext.ActorEnvelope"/> / <see cref="IActorContext.OrganisationKey"/>,
-    /// explicit DSI / organisation metadata claims, and falling back to <see cref="IActorContext.ActorId"/>,
+    /// explicit organisation metadata claims, and falling back to <see cref="IActorContext.ActorId"/>,
     /// <see cref="IActorContext.SubscriptionId"/>, or <see cref="AnonymousOrganisationKey"/> when unauthenticated.
     /// </summary>
     public static string GetOwnerOrganisationKey(this IActorContext? actor)
     {
         if (actor is null)
         {
-            return string.Empty;
+            return AnonymousOrganisationKey;
         }
 
         if (!string.IsNullOrWhiteSpace(actor.ActorEnvelope?.OrgKey))
@@ -51,7 +54,7 @@ public static class ActorContextExtensions
             return actor.SubscriptionId.Trim();
         }
 
-        return string.Empty;
+        return AnonymousOrganisationKey;
     }
 
     /// <summary>
@@ -66,6 +69,9 @@ public static class ActorContextExtensions
         }
 
         actor.Metadata.TryGetValue("authMechanic", out var authMechanic);
+        var actorTypeName = actor.ActorType != ActorType.Unknown
+            ? actor.ActorType.ToString()
+            : null;
 
         return new ActorContextDto(
             ActorId: actor.ActorId,
@@ -77,7 +83,10 @@ public static class ActorContextExtensions
             Roles: actor.Roles.Count > 0 ? actor.Roles : null,
             Scopes: actor.Scopes.Count > 0 ? actor.Scopes : null,
             OrganisationKey: actor.ActorEnvelope?.OrgKey ?? actor.OrganisationKey,
-            OrganisationName: actor.ActorEnvelope?.DisplayName);
+            OrganisationName: actor.ActorEnvelope?.DisplayName,
+            ActorType: actorTypeName,
+            ActorPolicy: actor.ActorPolicy?.PolicyName,
+            AuthProvider: string.IsNullOrWhiteSpace(actor.AuthProvider) ? null : actor.AuthProvider);
     }
 
     /// <summary>

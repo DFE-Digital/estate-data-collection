@@ -12,4 +12,5 @@ public static class ValidationEngineKinds
     public const string FileValidator = "file-validator";
     public const string FileInspector = "file-inspector";
     public const string FileTriage = "file-triage";
+    public const string SecurityGuard = "security-guard";
 }

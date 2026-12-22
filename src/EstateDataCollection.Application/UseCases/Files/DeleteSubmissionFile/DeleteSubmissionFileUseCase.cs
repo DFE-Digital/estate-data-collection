@@ -1,11 +1,9 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -30,8 +28,7 @@ public sealed class DeleteSubmissionFileUseCase(
     ILandingBlobStore landingBlobStore,
     IWorkflowBookmarkStore bookmarkStore,
     IOptions<FileManagementOptions> fileOptions,
-    DeleteSubmissionFileUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    DeleteSubmissionFileUseCaseInstrumentation instrumentation
 ) : IUseCase<DeleteSubmissionFileResult, DeleteSubmissionFileRequest>
 {
     private const int MaxConcurrencyAttempts = 3;
@@ -40,11 +37,11 @@ public sealed class DeleteSubmissionFileUseCase(
         DeleteSubmissionFileRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessionResult = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => submissionInfrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionAlreadyFinalised : SubmissionMessages.DraftSessionLoaded));
+        var sessionResult = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            submissionInfrastructure,
+            evaluationService,
+            cancellationToken);
 
         if (sessionResult.IsFailure)
         {
@@ -52,15 +49,6 @@ public sealed class DeleteSubmissionFileUseCase(
         }
 
         var session = sessionResult.Value;
-        ExecutionScope.Current?.SetSubmissionContext(
-            session,
-            evaluationService.BuildAuditIdentifier(session));
-
-        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
-        if (ownershipCheck.IsFailure)
-        {
-            return ownershipCheck.Error;
-        }
 
         if (session.IsFinalised)
         {

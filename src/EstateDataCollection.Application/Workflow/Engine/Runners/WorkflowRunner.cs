@@ -21,12 +21,14 @@ public sealed class WorkflowRunner : IWorkflowRunner
     private readonly Dictionary<string, IWorkflowStep> _stepsById;
     private readonly IPipelineRegistry _registry;
     private readonly ProcessExecutionInstrumentation _processInstrumentation;
+    private readonly IWorkflowSecurityEvaluator _securityEvaluator;
     private readonly IReadOnlyList<WorkflowEngineDescriptor> _engineDescriptors;
 
     public WorkflowRunner(
         IEnumerable<IWorkflowStep> steps,
         IPipelineRegistry registry,
-        ProcessExecutionInstrumentation processInstrumentation)
+        ProcessExecutionInstrumentation processInstrumentation,
+        IWorkflowSecurityEvaluator? securityEvaluator = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(registry);
@@ -34,6 +36,7 @@ public sealed class WorkflowRunner : IWorkflowRunner
 
         _registry = registry;
         _processInstrumentation = processInstrumentation;
+        _securityEvaluator = securityEvaluator ?? new WorkflowSecurityEvaluator();
         _stepsById = new Dictionary<string, IWorkflowStep>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var step in steps)
@@ -166,7 +169,29 @@ public sealed class WorkflowRunner : IWorkflowRunner
             var stepsSkipped = 0;
             IWorkflowInfoState? terminalState = null;
 
-            for (var i = 0; i < definition.Steps.Count; i++)
+            var pipelineSecurityDecision = await _securityEvaluator.EvaluatePipelineAsync(
+                definition,
+                context,
+                cancellationToken);
+            if (pipelineSecurityDecision.IsDenied)
+            {
+                var deniedError = pipelineSecurityDecision.DenialError
+                                  ?? Error.Forbidden(ErrorCodes.ActorPolicyNotPermitted);
+                var deniedSummary = pipelineSecurityDecision.SkipReason ?? deniedError.Description ?? deniedError.Code;
+                scope.SetAuditOutcome(
+                    outcomeStatus: SubmissionAuditOutcomeStatus.Rejected,
+                    httpStatus: 403,
+                    message: deniedSummary);
+                terminalState = new WorkflowFailedInfo(
+                    FailedAtUtc: DateTimeOffset.UtcNow,
+                    Error: deniedError,
+                    FailedStepId: definition.Name,
+                    RuntimeAddress: definition.Name,
+                    IsTransient: false,
+                    Summary: deniedSummary);
+            }
+
+            for (var i = 0; terminalState is null && i < definition.Steps.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var binding = definition.Steps[i];
@@ -259,6 +284,53 @@ public sealed class WorkflowRunner : IWorkflowRunner
                     AllowSchemaOperationNarrowing: allowSchemaOperationNarrowing);
 
                 var runDecision = step.CanRun(context, stepContext);
+                if (runDecision.Allowed)
+                {
+                    runDecision = await _securityEvaluator.EvaluateStepAsync(
+                        step,
+                        context,
+                        stepContext,
+                        cancellationToken);
+                }
+
+                if (runDecision.IsDenied)
+                {
+                    var deniedError = runDecision.DenialError
+                                      ?? Error.Forbidden(ErrorCodes.ActorPolicyNotPermitted);
+                    var deniedSummary = string.IsNullOrWhiteSpace(runDecision.SkipReason)
+                        ? deniedError.Description ?? deniedError.Code
+                        : runDecision.SkipReason;
+
+                    scope.SetAuditOutcome(
+                        outcomeStatus: SubmissionAuditOutcomeStatus.Rejected,
+                        httpStatus: 403,
+                        message: deniedSummary);
+
+                    context.StepOutcomes[step.StepId] = new WorkflowStepOutcome(
+                        Succeeded: false,
+                        Summary: deniedSummary,
+                        TraceOutcome: SubmissionProcessOutcome.Failed,
+                        ViolationCount: 1);
+
+                    context.EngineTraces.Add(new ValidationEngineTrace(
+                        Descriptor: step.EngineDescriptor,
+                        Outcome: SubmissionProcessOutcome.Failed,
+                        ItemsEvaluated: 0,
+                        ViolationCount: 1,
+                        DurationMs: 0,
+                        Summary: deniedSummary,
+                        RuntimeAddress: stepContext.RuntimeAddress));
+
+                    terminalState = new WorkflowFailedInfo(
+                        FailedAtUtc: DateTimeOffset.UtcNow,
+                        Error: deniedError,
+                        FailedStepId: step.StepId,
+                        RuntimeAddress: stepContext.RuntimeAddress,
+                        IsTransient: false,
+                        Summary: deniedSummary);
+                    break;
+                }
+
                 if (!runDecision.Allowed)
                 {
                     var skipReason = string.IsNullOrWhiteSpace(runDecision.SkipReason)

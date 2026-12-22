@@ -125,7 +125,8 @@ public static class DependencyInjection
                         !typeof(IFileInspector).IsAssignableFrom(t) &&
                         !typeof(IFileInspectorCoordinator).IsAssignableFrom(t) &&
                         !typeof(IWorkflowStep).IsAssignableFrom(t) &&
-                        !typeof(ICdeViewProvider).IsAssignableFrom(t)))
+                        !typeof(ICdeViewProvider).IsAssignableFrom(t) &&
+                        !typeof(ICdeViewConnector).IsAssignableFrom(t)))
                 .AsImplementedInterfaces()
                 .WithScopedLifetime()
                 .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
@@ -223,9 +224,19 @@ public static class DependencyInjection
     {
         var cdeOptions = configuration.GetSection(CdeViewOptions.SectionName).Get<CdeViewOptions>() ?? new CdeViewOptions();
 
+        if (cdeOptions.Provider == CdeViewProviderKind.Composite || cdeOptions.ViewRoutes.Count > 0)
+        {
+            services.AddScoped<BlobStaticCdeViewProvider>();
+            services.AddScoped<ICdeViewConnector>(sp => sp.GetRequiredService<BlobStaticCdeViewProvider>());
+            services.AddScoped<ICdeViewProvider, CompositeCdeViewProvider>();
+            return services;
+        }
+
         if (cdeOptions.Provider == CdeViewProviderKind.BlobStatic)
         {
-            services.AddScoped<ICdeViewProvider, BlobStaticCdeViewProvider>();
+            services.AddScoped<BlobStaticCdeViewProvider>();
+            services.AddScoped<ICdeViewProvider>(sp => sp.GetRequiredService<BlobStaticCdeViewProvider>());
+            services.AddScoped<ICdeViewConnector>(sp => sp.GetRequiredService<BlobStaticCdeViewProvider>());
             return services;
         }
         

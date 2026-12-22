@@ -4,6 +4,7 @@ using System.Globalization;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.UseCases.Submissions.Audit;
+using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Telemetry;
@@ -170,6 +171,66 @@ public sealed class ExecutionScope : IDisposable
         return Current is { } scope
             ? scope.ExecuteAsync(descriptor, operation, describeSuccess, describeFailure, engineOverride, runtimeAddress)
             : operation();
+    }
+
+    /// <summary>
+    /// Returns a cached extension of type <typeparamref name="T"/> from the active
+    /// <see cref="ExecutionScope"/> when present (and matching <paramref name="matches"/>),
+    /// or runs <paramref name="loader"/> once via <see cref="StepAsync{T}"/>, caches it on the
+    /// active scope, and invokes <paramref name="onLoaded"/>.
+    /// </summary>
+    public static async Task<Result<T>> GetOrLoadAsync<T>(
+        SubmissionProcessDescriptor descriptor,
+        Func<Task<Result<T>>> loader,
+        Func<T, bool>? matches = null,
+        Func<T, ProcessStepDetails>? describeSuccess = null,
+        Action<ExecutionScope, T>? onLoaded = null)
+        where T : class
+    {
+        if (Current is { } scope &&
+            scope.TryGetExtension<T>(out var cached) &&
+            (matches is null || matches(cached)))
+        {
+            return Result<T>.Success(cached);
+        }
+
+        var result = await StepAsync(descriptor, loader, describeSuccess);
+        if (result.IsFailure)
+        {
+            return result.Error;
+        }
+
+        if (Current is { } currentScope)
+        {
+            currentScope.SetExtension(result.Value);
+            onLoaded?.Invoke(currentScope, result.Value);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Loads, caches, and attaches audit context for a <see cref="SubmissionSession"/> once
+    /// across pre-execution security guards and the inner use case.
+    /// </summary>
+    public static Task<Result<SubmissionSession>> GetOrLoadAsync(
+        Guid submissionId,
+        ISubmissionInfrastructure infrastructure,
+        ISubmissionEvaluationService evaluationService,
+        CancellationToken cancellationToken,
+        bool useFinalisedLabel = false)
+    {
+        return GetOrLoadAsync(
+            SubmissionProcessCatalog.GetSession,
+            () => infrastructure.GetSessionAsync(submissionId, cancellationToken),
+            matches: cached => cached.SubmissionId == submissionId,
+            describeSuccess: loaded => new ProcessStepDetails(
+                Summary: loaded.IsFinalised
+                    ? (useFinalisedLabel ? SubmissionMessages.SessionFinalised : SubmissionMessages.SessionAlreadyFinalised)
+                    : SubmissionMessages.DraftSessionLoaded),
+            onLoaded: (scope, session) => scope.SetSubmissionContext(
+                session,
+                evaluationService.BuildAuditIdentifier(session)));
     }
 
     public static Task<Result> StepAsync(

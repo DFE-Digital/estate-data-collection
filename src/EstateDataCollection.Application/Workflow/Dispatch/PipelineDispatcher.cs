@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Security;
 using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Security.Policies;
 using EstateDataCollection.Application.Workflow.Bookmarks;
 using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
@@ -17,6 +19,7 @@ using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Domain.Workflow;
 using Microsoft.Extensions.Options;
 
@@ -35,7 +38,8 @@ public sealed class PipelineDispatcher(
     ProcessExecutionInstrumentation processInstrumentation,
     IActorContext? actorContext = null,
     IWorkflowBookmarkStore? bookmarkStore = null,
-    IEnumerable<IWorkflowContextRehydrator>? rehydrators = null
+    IEnumerable<IWorkflowContextRehydrator>? rehydrators = null,
+    IActorPolicyResolver? actorPolicyResolver = null
 ) : IPipelineDispatcher
 {
     private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
@@ -403,6 +407,8 @@ public sealed class PipelineDispatcher(
             }
         }
 
+        AttachAmbientSecurityContextItems(context);
+
         return await _runner.RunAsync(definition, context, cancellationToken);
     }
 
@@ -464,6 +470,8 @@ public sealed class PipelineDispatcher(
             errorPolicy: definition.ErrorPolicy,
             items: input.ContextItems,
             submissionId: input.SubmissionId ?? (activeScope.SubmissionId != Guid.Empty ? activeScope.SubmissionId : null));
+
+        AttachAmbientSecurityContextItems(context);
 
         var executionResult = await _runner.ExecuteAsync(
             definition,
@@ -560,6 +568,23 @@ public sealed class PipelineDispatcher(
         }
 
         return execution;
+    }
+
+    private void AttachAmbientSecurityContextItems(WorkflowContext context)
+    {
+        if (actorContext is not null && !context.TryGetItem<ActorContextItem>(out _))
+        {
+            var policy = actorPolicyResolver is not null
+                ? actorPolicyResolver.Resolve(actorContext)
+                : actorContext.ActorPolicy ?? NullActorPolicy.Instance;
+            context.SetItem(new ActorContextItem(actorContext, policy));
+        }
+
+        if (!context.TryGetItem<SubmissionSessionContextItem>(out _) &&
+            ExecutionScope.Current?.TryGetExtension<SubmissionSession>(out var cachedSession) == true)
+        {
+            context.SetItem(new SubmissionSessionContextItem(cachedSession));
+        }
     }
 
     private static Dictionary<string, string> MergeEventScopeContext(

@@ -1,10 +1,8 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
@@ -20,19 +18,19 @@ public sealed class ListSubmissionFilesUseCase(
     ISubmissionFileStore fileStore,
     ISubmissionFileReadinessEvaluator readinessEvaluator,
     IOptions<FileManagementOptions> fileOptions,
-    ListSubmissionFilesUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    ListSubmissionFilesUseCaseInstrumentation instrumentation
 ) : IUseCase<ListSubmissionFilesResult, ListSubmissionFilesRequest>
 {
     public async Task<Result<ListSubmissionFilesResult>> ExecuteAsync(
         ListSubmissionFilesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessionResult = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => submissionInfrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionFinalised : SubmissionMessages.DraftSessionLoaded));
+        var sessionResult = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            submissionInfrastructure,
+            evaluationService,
+            cancellationToken,
+            useFinalisedLabel: true);
 
         if (sessionResult.IsFailure)
         {
@@ -40,15 +38,6 @@ public sealed class ListSubmissionFilesUseCase(
         }
 
         var session = sessionResult.Value;
-        ExecutionScope.Current?.SetSubmissionContext(
-            session,
-            evaluationService.BuildAuditIdentifier(session));
-
-        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session, actorContext);
-        if (ownershipCheck.IsFailure)
-        {
-            return ownershipCheck.Error;
-        }
 
         SchemaFilePolicy? schemaFilePolicy = null;
         var resolvedSchema = await evaluationService.ResolveSchemaForSessionAsync(session, cancellationToken);

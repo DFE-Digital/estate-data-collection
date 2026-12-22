@@ -27,6 +27,7 @@ public sealed class SubmissionDraftPipeline : IBuiltInPipeline
     [
         new(WorkflowStepIds.JsonSchema),
         new(WorkflowStepIds.IdentifierExtraction),
+        new(WorkflowStepIds.IdentifierAccessCheck, Required: false, DependsOnSteps: [WorkflowStepIds.IdentifierExtraction]),
         new(WorkflowStepIds.PayloadEntityEnrichment, Required: false),
         new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false),
         new(WorkflowStepIds.ReferenceDataEnrichment, Required: false),

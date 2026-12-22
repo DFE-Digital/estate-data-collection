@@ -190,5 +190,17 @@ public enum ErrorCodes
     [Display(Name = "Organisation.NotFound", Description = ErrorMessages.OrganisationNotFound)]
     OrganisationNotFound = 8003,
 
+    [Display(Name = "Organisation.ActorPolicyUnrecognised", Description = ErrorMessages.ActorPolicyUnrecognised)]
+    ActorPolicyUnrecognised = 8004,
+
+    [Display(Name = "Organisation.ActorPolicyNotPermitted", Description = ErrorMessages.ActorPolicyNotPermitted)]
+    ActorPolicyNotPermitted = 8005,
+
+    [Display(Name = "Organisation.ContractGroupNotAllowed", Description = ErrorMessages.OrganisationContractGroupNotAllowed)]
+    OrganisationContractGroupNotAllowed = 8006,
+
+    [Display(Name = "Organisation.EstablishmentNotAllowed", Description = ErrorMessages.OrganisationEstablishmentNotAllowed)]
+    OrganisationEstablishmentNotAllowed = 8007,
+
     #endregion
 }

@@ -9,8 +9,8 @@ namespace EstateDataCollection.Domain.Organisations;
 /// Permanent per-organisation (Surveyor Organisation / M2M consumer) envelope stored under
 /// Core <c>organisations/envelopes/{orgKey}.json</c>.
 /// Decouples canonical organisation identity (<see cref="OrgKey"/>) from rotating OAuth 2.0 client IDs
-/// and FaUAPI subscription keys, aligns with DfE Sign-In ("Works with") organisation identifiers,
-/// and provides central suspension/revocation, schema scoping, and future Phase 3 webhook anchoring.
+/// and FaUAPI subscription keys, declares the organisation's <see cref="ActorType"/>, and provides
+/// central suspension/revocation, schema/contract-group scoping, establishment scoping, and future webhook anchoring.
 /// </summary>
 public sealed record OrganisationEnvelope
 {
@@ -29,16 +29,22 @@ public sealed record OrganisationEnvelope
     /// </summary>
     public required string DisplayName { get; init; }
 
+    /// <summary>
+    /// Canonical actor classification used to resolve the governing <c>IActorPolicy</c>
+    /// (e.g. <see cref="ActorType.Surveyor"/>).
+    /// </summary>
+    [JsonConverter(typeof(FallbackStringEnumJsonConverter<ActorType>))]
+    public ActorType ActorType { get; init; } = ActorType.Unknown;
+
     [JsonConverter(typeof(FallbackStringEnumJsonConverter<OrganisationStatus>))]
     public OrganisationStatus Status { get; init; } = OrganisationStatus.Active;
 
     public string? StatusReason { get; init; }
 
     /// <summary>
-    /// Optional canonical DfE Sign-In ("Works with") organisation identifier (GUID/URN) once populated
-    /// by gateway or OAuth claims.
+    /// Optional external canonical organisation identifier (e.g. forwarded by an API gateway or identity provider).
     /// </summary>
-    public string? DsiOrganisationId { get; init; }
+    public string? ExternalOrganisationId { get; init; }
 
     /// <summary>
     /// Bound external credential identifiers mapped to this canonical organisation — OAuth 2.0 <c>azp</c>/<c>appid</c>/<c>oid</c>,
@@ -54,8 +60,14 @@ public sealed record OrganisationEnvelope
     public IReadOnlyList<string>? AllowedSchemas { get; init; }
 
     /// <summary>
-    /// Optional allowlist of establishment identifiers (e.g. URN / LAEstab from DSI "Works with")
-    /// scoping which establishments this organisation may submit on behalf of.
+    /// Optional allowlist of contract group names (e.g. <c>submission</c>) this organisation is permitted to submit against.
+    /// When null or empty, all public contract groups are permitted.
+    /// </summary>
+    public IReadOnlyList<string>? AllowedContractGroups { get; init; }
+
+    /// <summary>
+    /// Optional allowlist of establishment identifiers (e.g. URN / LAEstab) scoping which establishments
+    /// this organisation may submit on behalf of when no external CDE allocation view overrides it.
     /// </summary>
     public IReadOnlyList<string>? AllowedEstablishmentIdentifiers { get; init; }
 
@@ -75,11 +87,13 @@ public sealed record OrganisationEnvelope
         string displayName,
         DateTimeOffset utcNow,
         IEnumerable<string>? boundActorIds = null,
-        string? dsiOrganisationId = null,
+        string? externalOrganisationId = null,
         IEnumerable<string>? allowedSchemas = null,
         IEnumerable<string>? allowedEstablishmentIdentifiers = null,
         IReadOnlyDictionary<string, string>? metadata = null,
-        string? updatedBy = null)
+        string? updatedBy = null,
+        ActorType actorType = ActorType.Surveyor,
+        IEnumerable<string>? allowedContractGroups = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(orgKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -89,10 +103,12 @@ public sealed record OrganisationEnvelope
             EnvelopeVersion = CurrentEnvelopeVersion,
             OrgKey = NormaliseOrgKey(orgKey),
             DisplayName = displayName.Trim(),
+            ActorType = actorType,
             Status = OrganisationStatus.Active,
-            DsiOrganisationId = string.IsNullOrWhiteSpace(dsiOrganisationId) ? null : dsiOrganisationId.Trim(),
+            ExternalOrganisationId = string.IsNullOrWhiteSpace(externalOrganisationId) ? null : externalOrganisationId.Trim(),
             BoundActorIds = NormaliseDistinctList(boundActorIds) ?? [],
             AllowedSchemas = NormaliseDistinctList(allowedSchemas),
+            AllowedContractGroups = NormaliseDistinctList(allowedContractGroups),
             AllowedEstablishmentIdentifiers = NormaliseDistinctList(allowedEstablishmentIdentifiers),
             Metadata = metadata is { Count: > 0 }
                 ? new Dictionary<string, string>(metadata, StringComparer.Ordinal)
@@ -118,8 +134,8 @@ public sealed record OrganisationEnvelope
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(DsiOrganisationId) &&
-            string.Equals(DsiOrganisationId, trimmed, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(ExternalOrganisationId) &&
+            string.Equals(ExternalOrganisationId, trimmed, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -141,6 +157,38 @@ public sealed record OrganisationEnvelope
 
         var trimmed = schemaName.Trim();
         return AllowedSchemas.Any(s => string.Equals(s, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool IsContractGroupAllowed(string? contractGroup)
+    {
+        if (AllowedContractGroups is null || AllowedContractGroups.Count == 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(contractGroup))
+        {
+            return false;
+        }
+
+        var trimmed = contractGroup.Trim();
+        return AllowedContractGroups.Any(g => string.Equals(g, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool IsEstablishmentAllowed(string? identifierValue)
+    {
+        if (AllowedEstablishmentIdentifiers is null || AllowedEstablishmentIdentifiers.Count == 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(identifierValue))
+        {
+            return false;
+        }
+
+        var trimmed = identifierValue.Trim();
+        return AllowedEstablishmentIdentifiers.Any(id => string.Equals(id, trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
     public OrganisationEnvelope Suspend(string? reason, DateTimeOffset utcNow, string? updatedBy = null) =>
@@ -176,9 +224,10 @@ public sealed record OrganisationEnvelope
             OrgKey = NormaliseOrgKey(OrgKey),
             DisplayName = DisplayName.Trim(),
             StatusReason = string.IsNullOrWhiteSpace(StatusReason) ? null : StatusReason.Trim(),
-            DsiOrganisationId = string.IsNullOrWhiteSpace(DsiOrganisationId) ? null : DsiOrganisationId.Trim(),
+            ExternalOrganisationId = string.IsNullOrWhiteSpace(ExternalOrganisationId) ? null : ExternalOrganisationId.Trim(),
             BoundActorIds = NormaliseDistinctList(BoundActorIds) ?? [],
             AllowedSchemas = NormaliseDistinctList(AllowedSchemas),
+            AllowedContractGroups = NormaliseDistinctList(AllowedContractGroups),
             AllowedEstablishmentIdentifiers = NormaliseDistinctList(AllowedEstablishmentIdentifiers),
             UpdatedBy = string.IsNullOrWhiteSpace(UpdatedBy) ? null : UpdatedBy.Trim()
         };
@@ -200,6 +249,11 @@ public sealed record OrganisationEnvelope
         if (!Enum.IsDefined(Status))
         {
             errors.Add(new ValidationError("status", $"Unknown organisation status '{Status}'."));
+        }
+
+        if (!Enum.IsDefined(ActorType))
+        {
+            errors.Add(new ValidationError("actorType", $"Unknown actor type '{ActorType}'."));
         }
 
         return errors.Count > 0

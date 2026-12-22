@@ -49,7 +49,7 @@ public sealed class BlobOrganisationEnvelopeStoreAndIsolationIntegrationTests(Az
                 displayName: "Acme Estates",
                 utcNow: now,
                 boundActorIds: ["oauth-client-1", "fauapi-key:abcdef012345"],
-                dsiOrganisationId: "dsi-org-001",
+                externalOrganisationId: "ext-org-001",
                 allowedSchemas: ["school-condition"]);
 
             // 1. Create succeeds & duplicate create without ETag conflicts
@@ -68,9 +68,9 @@ public sealed class BlobOrganisationEnvelopeStoreAndIsolationIntegrationTests(Az
             byOAuth.Value!.Envelope.OrgKey.Should().Be("so-acme");
             byOAuth.Value.Envelope.Status.Should().Be(OrganisationStatus.Active);
 
-            var byDsi = await store.FindByActorIdAsync(["dsi-org-001"]);
-            byDsi.IsSuccess.Should().BeTrue();
-            byDsi.Value!.Envelope.OrgKey.Should().Be("so-acme");
+            var byExternalOrg = await store.FindByActorIdAsync(["ext-org-001"]);
+            byExternalOrg.IsSuccess.Should().BeTrue();
+            byExternalOrg.Value!.Envelope.OrgKey.Should().Be("so-acme");
 
             // 3. Stale ETag update conflicts; valid ETag update suspends org & invalidates cache immediately
             var suspended = saved.Value.Envelope.Suspend("Malware alerts", now.AddMinutes(5), "ops@education.gov.uk");

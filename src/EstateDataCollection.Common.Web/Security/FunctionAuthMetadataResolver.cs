@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Reflection;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Domain.Organisations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Azure.Functions.Worker;
 
@@ -119,7 +120,9 @@ public sealed class FunctionAuthMetadataResolver : IFunctionAuthMetadataResolver
                 entryPoint,
                 AllowAnonymous: true,
                 RoleRequirements: [],
-                ScopeRequirements: []);
+                ScopeRequirements: [],
+                ActorTypeRequirements: [],
+                ActorPolicyRequirements: []);
         }
 
         var roleRequirements = new List<IReadOnlyList<string>>();
@@ -158,11 +161,49 @@ public sealed class FunctionAuthMetadataResolver : IFunctionAuthMetadataResolver
             }
         }
 
+        var actorTypeRequirements = new List<IReadOnlyList<ActorType>>();
+
+        foreach (var attr in endpointType.GetCustomAttributes<RequireActorTypesAttribute>(inherit: true))
+        {
+            if (attr.ActorTypes.Count > 0)
+            {
+                actorTypeRequirements.Add(attr.ActorTypes);
+            }
+        }
+
+        foreach (var attr in method.GetCustomAttributes<RequireActorTypesAttribute>(inherit: false))
+        {
+            if (attr.ActorTypes.Count > 0)
+            {
+                actorTypeRequirements.Add(attr.ActorTypes);
+            }
+        }
+
+        var actorPolicyRequirements = new List<IReadOnlyList<Type>>();
+
+        foreach (var attr in endpointType.GetCustomAttributes<RequireActorPoliciesAttribute>(inherit: true))
+        {
+            if (attr.PolicyTypes.Count > 0)
+            {
+                actorPolicyRequirements.Add(attr.PolicyTypes);
+            }
+        }
+
+        foreach (var attr in method.GetCustomAttributes<RequireActorPoliciesAttribute>(inherit: false))
+        {
+            if (attr.PolicyTypes.Count > 0)
+            {
+                actorPolicyRequirements.Add(attr.PolicyTypes);
+            }
+        }
+
         return new EndpointAuthMetadata(
             functionName,
             entryPoint,
             AllowAnonymous: false,
             RoleRequirements: roleRequirements,
-            ScopeRequirements: scopeRequirements);
+            ScopeRequirements: scopeRequirements,
+            ActorTypeRequirements: actorTypeRequirements,
+            ActorPolicyRequirements: actorPolicyRequirements);
     }
 }

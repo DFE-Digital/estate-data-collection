@@ -5,7 +5,6 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -87,12 +86,6 @@ public class CreateSubmissionUseCase(
         }
 
         var resolvedSchema = schemaResult.Value;
-
-        var schemaAuth = SubmissionOwnershipGuard.CanSchemaCreation(resolvedSchema.Metadata.Name, actorContext);
-        if (schemaAuth.IsFailure)
-        {
-            return schemaAuth.Error;
-        }
 
         var groupProfile = contractGroupOptions.Value.ResolveProfile(resolvedSchema.Metadata.Group);
         var pinningStrategy = request.Version.HasValue

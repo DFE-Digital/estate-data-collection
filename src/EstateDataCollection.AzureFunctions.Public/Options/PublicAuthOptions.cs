@@ -1,4 +1,5 @@
 using EstateDataCollection.Common.Markers;
+using EstateDataCollection.Domain.Organisations;
 using Microsoft.Extensions.Hosting;
 
 namespace EstateDataCollection.AzureFunctions.Public.Options;
@@ -157,16 +158,37 @@ public sealed class PublicAuthOptions : IOption<PublicAuthOptions>
 
     /// <summary>
     /// Optional HTTP header forwarded by FaUAPI / APIM inbound policy containing a canonical
-    /// organisation identifier (e.g. DSI "Works with" organisation ID).
+    /// organisation identifier (e.g. <c>so-acme-estates</c>).
     /// Only honoured when <see cref="EffectiveTrustGatewayIdentityHeaders"/> is true.
     /// </summary>
     public string OrganisationIdHeader { get; init; } = "X-FaUAPI-Organisation-Id";
+
+    /// <summary>
+    /// Optional HTTP header forwarded by FaUAPI / APIM inbound policy declaring the caller's
+    /// <see cref="ActorType"/> (e.g. <c>Surveyor</c>).
+    /// Only honoured when <see cref="EffectiveTrustGatewayIdentityHeaders"/> is true.
+    /// </summary>
+    public string ActorTypeHeader { get; init; } = "X-FaUAPI-Actor-Type";
+
+    /// <summary>
+    /// Default <see cref="ActorType"/> assigned to authenticated Public API callers when neither a persisted
+    /// <see cref="OrganisationEnvelope"/>, <see cref="ActorTypeMap"/>, nor identity-provider claim/role specifies one.
+    /// Defaults to <see cref="ActorType.Surveyor"/> for smooth migration; set to <see cref="ActorType.Unknown"/>
+    /// to require explicit actor-type declarations and fail closed via <c>NullActorPolicy</c>.
+    /// </summary>
+    public ActorType DefaultActorType { get; init; } = ActorType.Surveyor;
 
     /// <summary>
     /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (<c>fauapi-key:{hash}</c>)
     /// to a canonical organisation key (<c>OrgKey</c>), consolidating multiple or rotated credentials under one tenant.
     /// </summary>
     public Dictionary<string, string> ActorOrganisationMap { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Optional lookup mapping a canonical <c>OrgKey</c>, OAuth client ID, FaUAPI subscription ID,
+    /// or key fingerprint to an <see cref="ActorType"/> name (e.g. <c>Surveyor</c>).
+    /// </summary>
+    public Dictionary<string, string> ActorTypeMap { get; init; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Optional lookup mapping an OAuth client ID, FaUAPI subscription ID, or key fingerprint (<c>fauapi-key:{hash}</c>)

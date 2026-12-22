@@ -6,6 +6,7 @@ public static class WorkflowStepIds
 {
     public const string JsonSchema = JsonSchemaWorkflowStep.Address;
     public const string IdentifierExtraction = IdentifierExtractionWorkflowStep.Address;
+    public const string IdentifierAccessCheck = IdentifierAccessCheckWorkflowStep.Address;
     public const string PayloadEntityEnrichment = PayloadEntityEnrichmentWorkflowStep.Address;
     public const string CrossSubmissionEnrichment = CrossSubmissionEnrichmentWorkflowStep.Address;
     public const string ReferenceDataEnrichment = ReferenceDataEnrichmentWorkflowStep.Address;

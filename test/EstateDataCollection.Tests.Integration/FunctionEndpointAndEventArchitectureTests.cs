@@ -228,11 +228,12 @@ public class FunctionEndpointAndEventArchitectureTests
         scope.ServiceProvider.GetRequiredService<IPipelineQueue>().Should().BeOfType<NullPipelineQueue>();
 
         var workflowSteps = scope.ServiceProvider.GetServices<IWorkflowStep>().ToList();
-        workflowSteps.Should().HaveCount(17);
+        workflowSteps.Should().HaveCount(18);
         workflowSteps.Select(step => step.StepId).Should().BeEquivalentTo(
         [
             WorkflowStepIds.JsonSchema,
             WorkflowStepIds.IdentifierExtraction,
+            WorkflowStepIds.IdentifierAccessCheck,
             WorkflowStepIds.PayloadEntityEnrichment,
             WorkflowStepIds.CrossSubmissionEnrichment,
             WorkflowStepIds.ReferenceDataEnrichment,

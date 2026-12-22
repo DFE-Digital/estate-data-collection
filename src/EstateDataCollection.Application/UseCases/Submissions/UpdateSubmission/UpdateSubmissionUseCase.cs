@@ -1,9 +1,7 @@
-using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
-using EstateDataCollection.Application.Organisations;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Pipelines;
@@ -22,34 +20,23 @@ public class UpdateSubmissionUseCase(
     IIdentifierIndexRepository identifierIndexRepository,
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    UpdateSubmissionUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    UpdateSubmissionUseCaseInstrumentation instrumentation
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
         instrumentation.UpdatingDraftPayload(request.SubmissionId);
 
-        var session = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => infrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionAlreadyFinalised : SubmissionMessages.DraftSessionLoaded));
+        var session = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            infrastructure,
+            evaluationService,
+            cancellationToken);
 
         if (session.IsFailure)
         {
             instrumentation.SubmissionNotFound(request.SubmissionId);
             return session.Error;
-        }
-
-        ExecutionScope.Current?.SetSubmissionContext(
-            session.Value,
-            evaluationService.BuildAuditIdentifier(session.Value));
-
-        var ownershipCheck = SubmissionOwnershipGuard.Authorise(session.Value, actorContext);
-        if (ownershipCheck.IsFailure)
-        {
-            return ownershipCheck.Error;
         }
 
         if (session.Value.IsFinalised)
