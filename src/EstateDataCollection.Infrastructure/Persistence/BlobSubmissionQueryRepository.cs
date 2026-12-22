@@ -39,7 +39,8 @@ public sealed class BlobSubmissionQueryRepository(
         int? schemaVersion = null,
         SubmissionStatusFilter? status = null,
         string? searchQuery = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerOrgKey = null)
     {
         try
         {
@@ -237,6 +238,11 @@ public sealed class BlobSubmissionQueryRepository(
                     continue;
                 }
 
+                if (!MatchesOwnerOrgFilter(summary, ownerOrgKey))
+                {
+                    continue;
+                }
+
                 if (!MatchesSearchQuery(summary, searchQuery))
                 {
                     continue;
@@ -394,6 +400,17 @@ public sealed class BlobSubmissionQueryRepository(
         };
     }
 
+    private static bool MatchesOwnerOrgFilter(SubmissionSummary summary, string? ownerOrgKey)
+    {
+        if (string.IsNullOrWhiteSpace(ownerOrgKey))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(summary.OwnerOrgKey) &&
+               string.Equals(summary.OwnerOrgKey.Trim(), ownerOrgKey.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool MatchesSearchQuery(SubmissionSummary summary, string? searchQuery)
     {
         if (string.IsNullOrWhiteSpace(searchQuery))
@@ -406,6 +423,7 @@ public sealed class BlobSubmissionQueryRepository(
                summary.SchemaName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                (summary.IdentifierValue?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.IdentifierType?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (summary.OwnerOrgKey?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.LastAuditOutcome?.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.LastAuditAction?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
     }

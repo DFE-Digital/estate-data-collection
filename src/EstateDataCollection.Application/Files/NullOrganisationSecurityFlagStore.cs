@@ -29,4 +29,19 @@ public sealed class NullOrganisationSecurityFlagStore : IOrganisationSecurityFla
         return Task.FromResult(
             Result<OrganisationSecurityFlagSummary?>.Success(null));
     }
+
+    public Task<Result<IReadOnlyList<OrganisationSecurityFlagSummary>>> ListSummariesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(
+            Result<IReadOnlyList<OrganisationSecurityFlagSummary>>.Success([]));
+    }
+
+    public Task<Result<IReadOnlyList<OrganisationSecurityFlag>>> ListFlagsAsync(
+        string orgKey,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(
+            Result<IReadOnlyList<OrganisationSecurityFlag>>.Success([]));
+    }
 }

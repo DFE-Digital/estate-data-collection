@@ -26,10 +26,16 @@ public sealed record SubmissionListItemViewModel(
     string LastActivityDisplay,
     int FileCount = 0,
     int UnsafeOrFailedFileCount = 0,
-    string TotalFileSizeDisplay = "—")
+    string TotalFileSizeDisplay = "—",
+    string? OwnerOrgKey = null)
 {
     public bool HasFiles => FileCount > 0;
     public bool HasUnsafeOrFailedFiles => UnsafeOrFailedFileCount > 0;
+    public bool HasOwnerOrgKey => !string.IsNullOrWhiteSpace(OwnerOrgKey);
+    public string OwnerOrgDisplay => HasOwnerOrgKey ? OwnerOrgKey! : "—";
+    public string OwnerOrgFilterUrl => HasOwnerOrgKey
+        ? AppRoutes.AdminUi.SubmissionsFiltered(orgKey: OwnerOrgKey)
+        : AppRoutes.AdminUi.Submissions;
     public static string MapAuditOutcomeTagCss(SubmissionAuditOutcomeStatus? status)
     {
         return status switch
@@ -96,6 +102,7 @@ public sealed record SubmissionListItemViewModel(
             LastActivityDisplay: summary.LastActivityAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
             FileCount: summary.FileCount,
             UnsafeOrFailedFileCount: summary.UnsafeOrFailedFileCount,
-            TotalFileSizeDisplay: summary.TotalFileBytes > 0 ? SubmissionDetailViewModel.FormatBytes(summary.TotalFileBytes) : "—");
+            TotalFileSizeDisplay: summary.TotalFileBytes > 0 ? SubmissionDetailViewModel.FormatBytes(summary.TotalFileBytes) : "—",
+            OwnerOrgKey: summary.OwnerOrgKey);
     }
 }

@@ -62,3 +62,13 @@ Each Functions host layers its authentication and security middleware on top of 
 
 - **`ExecutionScopeDecorator<TResult, TRequest>` → `SecurityGuardDecorator<TResult, TRequest>` → UseCase:** Scrutor wraps every `IUseCase<TResult, TRequest>` in `SecurityGuardDecorator` (inner) and `ExecutionScopeDecorator` (outer) so pre-execution security rejections (`403`) on any `IGuardedRequest` are automatically captured in OpenTelemetry spans and persisted as `Rejected` submission audit entries.
 - **Single-Read Scope Caching (`ExecutionScope.GetOrLoadAsync`):** `SubmissionAccessSecurityGuard` loads and caches `SubmissionSession` onto `ExecutionScope.Current` via `ExecutionScope.GetOrLoadAsync(...)` (recording a single `GetSession` trace step and Blob read), which the inner UseCase reuses without duplicating storage reads or audit trace entries.
+
+---
+
+## 5. Read-Only Admin Operational Dashboards (`AzureFunctions.Admin`)
+
+All operational monitoring pages require `[RequireRoles(AdminRoleKeys.Operator)]` and read exclusively from Core Storage (zero Landing Storage configuration, RBAC, or binary downloads):
+
+- **Security Alerts (`GET /manage/alerts`, `GET /manage/alerts/{orgKey}`):** Backed by `GetSecurityAlertsUseCase` (`IOrganisationSecurityFlagStore.ListSummariesAsync` / `ListFlagsAsync` joined with `IOrganisationEnvelopeStore`). Surfaces flagged organisation KPIs, O(1) `summary.json` rollups, per-organisation malware incident drill-downs with copyable Defender correlation IDs, links into `/manage/submissions/{id}#submission-files`, and non-clickable quarantine blob path references.
+- **Workflow Bookmarks (`GET /manage/workflow/bookmarks`):** Backed by `GetWorkflowBookmarksUseCase` (`IWorkflowBookmarkStore.ListAsync`). Surfaces KPI status counts (`Suspended`, `Overdue`, `TimedOut`, `Failed`, `Cancelled`, `Resumed`), pipeline/status/overdue/search filtering, elapsed wait durations, `FailureSummary`, links into `/manage/submissions/{id}#submission-files`, and copyable W3C `OriginTraceId` / `ResumedTraceId` values for Application Insights trace correlation.
+- **Submissions Organisation Visibility (`GET /manage/submissions`, `GET /manage/submissions/{id}`):** Supports filtering by `?orgKey=...` and cross-linking between submissions and `/manage/alerts/{orgKey}`.

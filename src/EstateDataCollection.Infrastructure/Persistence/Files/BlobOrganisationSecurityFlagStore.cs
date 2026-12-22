@@ -123,6 +123,138 @@ public sealed class BlobOrganisationSecurityFlagStore(
         }
     }
 
+    public async Task<Result<IReadOnlyList<OrganisationSecurityFlagSummary>>> ListSummariesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var container = blobServiceClient.GetBlobContainerClient(options.Value.OrganisationsContainerName);
+            var exists = await container.ExistsAsync(cancellationToken);
+            if (exists?.Value != true)
+            {
+                return Array.Empty<OrganisationSecurityFlagSummary>();
+            }
+
+            var prefix = SubmissionBlobPathResolver.ResolveAllOrganisationSecurityFlagsPrefix();
+            var summaries = new List<OrganisationSecurityFlagSummary>();
+
+            await foreach (var blobItem in container.GetBlobsAsync(
+                traits: BlobTraits.None,
+                states: BlobStates.None,
+                prefix: prefix,
+                cancellationToken: cancellationToken))
+            {
+                if (!blobItem.Name.EndsWith("/summary.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var blob = container.GetBlobClient(blobItem.Name);
+                    var download = await blob.DownloadContentAsync(cancellationToken);
+                    if (download?.Value is null)
+                    {
+                        continue;
+                    }
+
+                    var summary = JsonSerializer.Deserialize<OrganisationSecurityFlagSummary>(
+                        download.Value.Content.ToString(),
+                        JsonOptions);
+
+                    if (summary is not null)
+                    {
+                        summaries.Add(summary);
+                    }
+                }
+                catch (RequestFailedException ex) when (ex.Status == 404)
+                {
+                    // Concurrent removal during enumeration.
+                }
+            }
+
+            return summaries
+                .OrderByDescending(s => s.LastIncidentAtUtc)
+                .ThenByDescending(s => s.TotalIncidents)
+                .ThenBy(s => s.OrgKey, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        catch (Exception ex)
+        {
+            instrumentation.SecurityFlagsListFailed("summaries", ex.Message);
+            return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<OrganisationSecurityFlag>>> ListFlagsAsync(
+        string orgKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(orgKey))
+        {
+            return Array.Empty<OrganisationSecurityFlag>();
+        }
+
+        try
+        {
+            var container = blobServiceClient.GetBlobContainerClient(options.Value.OrganisationsContainerName);
+            var exists = await container.ExistsAsync(cancellationToken);
+            if (exists?.Value != true)
+            {
+                return Array.Empty<OrganisationSecurityFlag>();
+            }
+
+            var prefix = SubmissionBlobPathResolver.ResolveOrganisationSecurityFlagsPrefix(orgKey);
+            var flags = new List<OrganisationSecurityFlag>();
+
+            await foreach (var blobItem in container.GetBlobsAsync(
+                traits: BlobTraits.None,
+                states: BlobStates.None,
+                prefix: prefix,
+                cancellationToken: cancellationToken))
+            {
+                if (!blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+                    blobItem.Name.EndsWith("/summary.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var blob = container.GetBlobClient(blobItem.Name);
+                    var download = await blob.DownloadContentAsync(cancellationToken);
+                    if (download?.Value is null)
+                    {
+                        continue;
+                    }
+
+                    var flag = JsonSerializer.Deserialize<OrganisationSecurityFlag>(
+                        download.Value.Content.ToString(),
+                        JsonOptions);
+
+                    if (flag is not null)
+                    {
+                        flags.Add(flag);
+                    }
+                }
+                catch (RequestFailedException ex) when (ex.Status == 404)
+                {
+                    // Concurrent removal during enumeration.
+                }
+            }
+
+            return flags
+                .OrderByDescending(f => f.OccurredAtUtc)
+                .ThenByDescending(f => f.EventId)
+                .ToArray();
+        }
+        catch (Exception ex)
+        {
+            instrumentation.SecurityFlagsListFailed(orgKey, ex.Message);
+            return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
+        }
+    }
+
     private async Task UpdateSummaryWithRetryAsync(
         BlobContainerClient container,
         OrganisationSecurityFlag flag,

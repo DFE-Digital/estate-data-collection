@@ -71,7 +71,7 @@ func start --script-root src/EstateDataCollection.AzureFunctions.Public --port 7
 func start --script-root src/EstateDataCollection.AzureFunctions.Admin --port 7072
 ```
 
-Once running, inspect registered validation pipelines, step defaults, live engine status, and per-schema workflow overrides in the Admin Portal at **`http://localhost:7072/manage/workflows`** or via the Admin API at **`GET http://localhost:7072/api/workflows`**.
+Once running, inspect registered validation pipelines, step defaults, live engine status, and per-schema workflow overrides in the Admin Portal at **`http://localhost:7072/manage/workflows`** (or via **`GET http://localhost:7072/api/workflows`**), monitor suspended/overdue asynchronous runs at **`http://localhost:7072/manage/workflow/bookmarks`**, and review organisation malware security flags at **`http://localhost:7072/manage/alerts`**.
 
 ### Emulating Azure Easy Auth Locally (`docker-compose.yml`)
 

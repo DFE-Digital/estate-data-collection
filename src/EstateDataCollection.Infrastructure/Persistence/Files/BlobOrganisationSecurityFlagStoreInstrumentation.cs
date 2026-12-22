@@ -24,4 +24,10 @@ public sealed partial class BlobOrganisationSecurityFlagStoreInstrumentation(
         Message = "Failed to update organisation security summary for org {OrgKey} after {Attempts} attempts: {Error}"
     )]
     public partial void SecuritySummaryUpdateFailed(string orgKey, int attempts, string error);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Failed to list organisation security flags for scope {Scope}: {Error}"
+    )]
+    public partial void SecurityFlagsListFailed(string scope, string error);
 }

@@ -185,6 +185,8 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Admin API** | `GET /api/workflows` | `GetWorkflowCatalogUseCase` | Returns registered pipelines (`Name`, `Mode`, `ErrorPolicy`, `Triggers`), ordered step bindings (`<pipeline>.<step>`), layered activation defaults, live engine statuses, and per-schema step overrides (optional `?pipelineName=`). |
 | **Admin UI** | `GET /manage/workflows` | `GetWorkflowCatalogUseCase` | Interactive Workflows & Engines inspector page. |
+| **Admin UI** | `GET /manage/workflow/bookmarks` | `GetWorkflowBookmarksUseCase` | Read-only Async Workflow Bookmarks diagnostics (`Suspended`, overdue, `TimedOut`, `Failed`, `Cancelled`, `Resumed`) with submission links and copyable W3C Trace IDs. |
+| **Admin UI** | `GET /manage/alerts` & `GET /manage/alerts/{orgKey}` | `GetSecurityAlertsUseCase` | Read-only Security Alerts dashboard over Core `organisations/security-flags/**` joined with `OrganisationEnvelope` metadata (zero Landing Storage access). |
 | **Admin API** | `GET /api/schemas/engines` | `GetValidationEnginesUseCase` | Returns flat list of registered validation engine descriptors. |
 | **Admin API** | `POST /api/schemas/verify` | `VerifySchemaUseCase` | Always-200 dry-run verification: schema compile, group-profile identifier alignment, rule syntax, `ContractConsistencyAnalyser`, and unified workflow fixture evaluation (with optional `ambientFixtures`, `validationPolicy`, and `group`). |
 | **Admin UI** | `POST /manage/workbench/verify` | `VerifySchemaUseCase` | Workbench dry-run verification form submission. |

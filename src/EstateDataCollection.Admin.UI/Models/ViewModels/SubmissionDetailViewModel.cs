@@ -110,6 +110,18 @@ public sealed record SubmissionDetailViewModel(
         }
     }
 
+    public bool HasOwnerOrgKey => !string.IsNullOrWhiteSpace(Detail?.Session.OwnerOrgKey);
+
+    public string OwnerOrgKeyDisplay => HasOwnerOrgKey ? Detail!.Session.OwnerOrgKey! : "—";
+
+    public string OwnerOrgSubmissionsUrl => HasOwnerOrgKey
+        ? AppRoutes.AdminUi.SubmissionsFiltered(orgKey: Detail!.Session.OwnerOrgKey)
+        : AppRoutes.AdminUi.Submissions;
+
+    public string OwnerOrgAlertsUrl => HasOwnerOrgKey
+        ? AppRoutes.AdminUi.AlertOrganisationDetail(Detail!.Session.OwnerOrgKey!)
+        : AppRoutes.AdminUi.Alerts;
+
     public int DraftCount => Detail?.DraftItems.Count ?? 0;
 
     public int AuditCount => Detail?.AuditEntries.Count ?? 0;

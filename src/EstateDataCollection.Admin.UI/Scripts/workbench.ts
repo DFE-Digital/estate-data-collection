@@ -175,6 +175,49 @@
       });
   }
 
+  function wireCopyButtons(): void {
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-copy-text]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const text = button.getAttribute("data-copy-text");
+          if (!text) {
+            return;
+          }
+
+          const originalLabel =
+            button.getAttribute("data-copy-label") ?? button.textContent ?? "Copy";
+          button.setAttribute("data-copy-label", originalLabel);
+
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              await navigator.clipboard.writeText(text);
+            } else {
+              const temp = document.createElement("textarea");
+              temp.value = text;
+              temp.setAttribute("readonly", "");
+              temp.style.position = "absolute";
+              temp.style.left = "-9999px";
+              document.body.appendChild(temp);
+              temp.select();
+              document.execCommand("copy");
+              document.body.removeChild(temp);
+            }
+
+            button.textContent = "Copied";
+            window.setTimeout(() => {
+              button.textContent = originalLabel;
+            }, 1500);
+          } catch {
+            button.textContent = "Copy failed";
+            window.setTimeout(() => {
+              button.textContent = originalLabel;
+            }, 1500);
+          }
+        });
+      });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     document
       .querySelectorAll<HTMLInputElement>('input[name="inputMode"]')
@@ -202,5 +245,6 @@
     syncIdentifierControls();
     wireFileInputs();
     syncDefaultTabs();
+    wireCopyButtons();
   });
 })();

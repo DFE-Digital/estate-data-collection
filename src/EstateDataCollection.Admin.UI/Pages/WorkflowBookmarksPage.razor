@@ -1,0 +1,276 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Pages
+
+<DfeAdminLayout Model="Model.Page">
+    <ErrorSummary Model="Model.ErrorSummary" />
+
+    <div class="govuk-grid-row">
+        <div class="govuk-grid-column-two-thirds">
+            <h1 class="govuk-heading-xl govuk-!-margin-bottom-3">Workflow Bookmarks</h1>
+            <p class="govuk-body-l">
+                Inspect suspended, overdue, failed, cancelled, and resumed asynchronous workflow bookmarks with W3C Trace IDs for Application Insights correlation.
+            </p>
+        </div>
+        <div class="govuk-grid-column-one-third" style="text-align: right;">
+            <a href="@AppRoutes.AdminUi.Workflows" class="govuk-button govuk-button--secondary" data-module="govuk-button">
+                Workflows &amp; Engines
+            </a>
+        </div>
+    </div>
+
+    @if (Model.ShowStorageDisabledNotice)
+    {
+        <div class="govuk-warning-text govuk-!-margin-bottom-6" id="bookmarks-storage-disabled-notice">
+            <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+            <strong class="govuk-warning-text__text">
+                <span class="govuk-visually-hidden">Warning</span>
+                Workflow bookmark storage is currently using the Null provider. Configure Azure Blob Storage to inspect persisted bookmarks.
+            </strong>
+        </div>
+    }
+
+    @if (Model.HasResult)
+    {
+        <div class="dfe-stats-grid" aria-label="Workflow bookmark status summary">
+            <div class="dfe-stat-card dfe-stat-card--accent">
+                <span class="dfe-stat-card__value">@Model.SuspendedCount</span>
+                <span class="dfe-stat-card__label">
+                    <a href="@Model.SuspendedFilterUrl" class="govuk-link">Suspended (in-flight)</a>
+                </span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--danger">
+                <span class="dfe-stat-card__value">@Model.OverdueCount</span>
+                <span class="dfe-stat-card__label">
+                    <a href="@Model.OverdueFilterUrl" class="govuk-link">Overdue past expiry</a>
+                </span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--warning">
+                <span class="dfe-stat-card__value">@Model.TimedOutCount</span>
+                <span class="dfe-stat-card__label">
+                    <a href="@Model.TimedOutFilterUrl" class="govuk-link">Timed out</a>
+                </span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--danger">
+                <span class="dfe-stat-card__value">@Model.FailedCount</span>
+                <span class="dfe-stat-card__label">
+                    <a href="@Model.FailedFilterUrl" class="govuk-link">Failed</a>
+                </span>
+            </div>
+            <div class="dfe-stat-card">
+                <span class="dfe-stat-card__value">@Model.CancelledCount</span>
+                <span class="dfe-stat-card__label">Cancelled</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--success">
+                <span class="dfe-stat-card__value">@Model.ResumedCount</span>
+                <span class="dfe-stat-card__label">Resumed (retained)</span>
+            </div>
+        </div>
+
+        <form method="get" action="@AppRoutes.AdminUi.WorkflowBookmarks" class="dfe-pane govuk-!-margin-bottom-6">
+            <div class="govuk-grid-row">
+                <div class="govuk-grid-column-one-third">
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="pipelineName">Pipeline</label>
+                        <select class="govuk-select" id="pipelineName" name="pipelineName" style="width: 100%;">
+                            <option value="">All pipelines</option>
+                            @foreach (var opt in Model.PipelineOptions)
+                            {
+                                <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="govuk-grid-column-one-third">
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="status">Bookmark state</label>
+                        <select class="govuk-select" id="status" name="status" style="width: 100%;">
+                            @foreach (var opt in Model.StatusOptions)
+                            {
+                                <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="govuk-grid-column-one-third">
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="q">Search (Correlation, Submission ID, Trace ID, Org, Error)</label>
+                        <input class="govuk-input" id="q" name="q" type="text" value="@Model.SearchQuery" />
+                    </div>
+                </div>
+            </div>
+            <div class="govuk-form-group govuk-!-margin-bottom-3">
+                <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                    <div class="govuk-checkboxes__item">
+                        <input class="govuk-checkboxes__input" id="overdueOnly" name="overdueOnly" type="checkbox" value="true" checked="@Model.OverdueOnly" />
+                        <label class="govuk-label govuk-checkboxes__label" for="overdueOnly">
+                            Show overdue suspended bookmarks only (past <code class="dfe-code-badge">ExpiresAtUtc</code>)
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="dfe-actions-inline">
+                <button type="submit" class="govuk-button govuk-!-margin-bottom-0" data-module="govuk-button">
+                    Filter Bookmarks
+                </button>
+                @if (Model.HasActiveFilters)
+                {
+                    <a href="@AppRoutes.AdminUi.WorkflowBookmarks" class="govuk-link">Clear all filters</a>
+                }
+                <span class="govuk-hint govuk-!-margin-bottom-0 govuk-!-margin-left-2">
+                    Evaluated @Model.EvaluatedAtDisplay &bull; Showing <strong>@Model.FilteredCount</strong> of <strong>@Model.TotalCount</strong> bookmark(s)
+                </span>
+            </div>
+        </form>
+
+        @if (Model.HasItems)
+        {
+            <table class="govuk-table" id="workflow-bookmarks-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Pipeline &amp; Event</th>
+                        <th scope="col" class="govuk-table__header">State</th>
+                        <th scope="col" class="govuk-table__header">Entity &amp; Submission</th>
+                        <th scope="col" class="govuk-table__header">Timing &amp; Elapsed</th>
+                        <th scope="col" class="govuk-table__header">W3C Trace Correlation</th>
+                        <th scope="col" class="govuk-table__header">Diagnostics</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr class="govuk-table__row" data-bookmark-key="@item.CorrelationKey">
+                            <td class="govuk-table__cell govuk-body-s">
+                                <div>
+                                    <code class="dfe-code-badge">@item.PipelineName</code>
+                                </div>
+                                <div class="govuk-!-margin-top-1">
+                                    Step: <code class="dfe-code-badge">@item.SuspendedAtStepId</code>
+                                </div>
+                                <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0 govuk-!-margin-top-1">
+                                    Awaiting: @item.WaitingForEvent
+                                </div>
+                                @if (item.HasResumedPipeline)
+                                {
+                                    <div class="govuk-!-margin-top-1">
+                                        Resumed: <code class="dfe-code-badge">@item.ResumedPipelineName</code>
+                                    </div>
+                                }
+                            </td>
+                            <td class="govuk-table__cell">
+                                <div>
+                                    <strong class="@item.StatusTagCssClass">@item.Status.Name</strong>
+                                </div>
+                                @if (item.IsOverdue)
+                                {
+                                    <div class="govuk-!-margin-top-1">
+                                        <strong class="govuk-tag govuk-tag--red">Overdue</strong>
+                                    </div>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">
+                                @if (item.HasSubmission)
+                                {
+                                    <div>
+                                        <a href="@item.SubmissionFilesUrl" class="govuk-link">
+                                            <code class="dfe-code-badge">@item.ShortSubmissionId</code>
+                                        </a>
+                                    </div>
+                                }
+                                @if (item.HasFile)
+                                {
+                                    <div class="govuk-!-margin-top-1">
+                                        File: <strong>@item.FileDisplay</strong>
+                                    </div>
+                                }
+                                <div class="govuk-!-margin-top-1">
+                                    Key: <code class="dfe-code-badge">@item.ShortCorrelationKey</code>
+                                </div>
+                                @if (item.HasOrgKey)
+                                {
+                                    <div class="govuk-!-margin-top-1">
+                                        Org: <a href="@item.OrgSubmissionsUrl" class="govuk-link"><code class="dfe-code-badge">@item.OrgKey</code></a>
+                                    </div>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">
+                                <div><strong>@item.ElapsedDisplay</strong></div>
+                                <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">
+                                    Suspended: @item.SuspendedAtDisplay
+                                </div>
+                                @if (item.HasExpiresAt)
+                                {
+                                    <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">
+                                        Expires: @item.ExpiresAtDisplay
+                                    </div>
+                                }
+                                @if (item.HasCompletedAt)
+                                {
+                                    <div class="govuk-hint govuk-!-font-size-14 govuk-!-margin-bottom-0">
+                                        Completed: @item.CompletedAtDisplay
+                                    </div>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">
+                                @if (item.HasOriginTraceId)
+                                {
+                                    <div class="dfe-actions-inline govuk-!-margin-bottom-1">
+                                        <span>Origin:</span>
+                                        <code class="dfe-code-badge" title="@item.OriginTraceId">@item.ShortOriginTraceId</code>
+                                        <button type="button" class="dfe-copy-button" data-copy-text="@item.OriginTraceId">
+                                            Copy
+                                        </button>
+                                    </div>
+                                }
+                                @if (item.HasResumedTraceId)
+                                {
+                                    <div class="dfe-actions-inline">
+                                        <span>Resumed:</span>
+                                        <code class="dfe-code-badge" title="@item.ResumedTraceId">@item.ShortResumedTraceId</code>
+                                        <button type="button" class="dfe-copy-button" data-copy-text="@item.ResumedTraceId">
+                                            Copy
+                                        </button>
+                                    </div>
+                                }
+                                @if (item.HasNoTraceIds)
+                                {
+                                    <span class="govuk-hint">&mdash;</span>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">
+                                @if (item.HasFailureSummary)
+                                {
+                                    <div class="govuk-!-margin-bottom-2">
+                                        <strong class="govuk-tag govuk-tag--red">Failure</strong>
+                                        <span>@item.FailureSummary</span>
+                                    </div>
+                                }
+                                else if (item.HasReason)
+                                {
+                                    <div class="govuk-!-margin-bottom-2">@item.Reason</div>
+                                }
+                                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details">
+                                    <summary class="govuk-details__summary">
+                                        <span class="govuk-details__summary-text">Raw JSON</span>
+                                    </summary>
+                                    <div class="govuk-details__text">
+                                        <pre class="dfe-code-pre">@item.RawBookmarkJson</pre>
+                                    </div>
+                                </details>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text">
+                No workflow bookmarks matched your filter criteria.
+            </div>
+        }
+    }
+</DfeAdminLayout>
+
+@code {
+    [Parameter, EditorRequired] public WorkflowBookmarksViewModel Model { get; set; } = default!;
+}

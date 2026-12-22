@@ -20,7 +20,7 @@
 
     <form method="get" action="@AppRoutes.AdminUi.Submissions" class="dfe-pane govuk-!-margin-bottom-6">
         <div class="govuk-grid-row">
-            <div class="govuk-grid-column-one-third">
+            <div class="govuk-grid-column-one-quarter">
                 <div class="govuk-form-group">
                     <label class="govuk-label" for="schemaName">Schema family</label>
                     <select class="govuk-select" id="schemaName" name="schemaName" style="width: 100%;">
@@ -43,9 +43,21 @@
                     </select>
                 </div>
             </div>
-            <div class="govuk-grid-column-one-third">
+            <div class="govuk-grid-column-one-quarter">
                 <div class="govuk-form-group">
-                    <label class="govuk-label" for="q">Search (Submission ID, Establishment Identifier)</label>
+                    <label class="govuk-label" for="orgKey">Organisation</label>
+                    <select class="govuk-select" id="orgKey" name="orgKey" style="width: 100%;">
+                        <option value="">All organisations</option>
+                        @foreach (var opt in Model.OrgOptions)
+                        {
+                            <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="govuk-grid-column-one-quarter">
+                <div class="govuk-form-group">
+                    <label class="govuk-label" for="q">Search (ID, Identifier, Org)</label>
                     <input class="govuk-input" id="q" name="q" type="text" value="@Model.SearchQuery" />
                 </div>
             </div>
@@ -75,6 +87,7 @@
                 <tr class="govuk-table__row">
                     <th scope="col" class="govuk-table__header">Submission ID</th>
                     <th scope="col" class="govuk-table__header">Schema</th>
+                    <th scope="col" class="govuk-table__header">Organisation</th>
                     <th scope="col" class="govuk-table__header">Identifier</th>
                     <th scope="col" class="govuk-table__header">State</th>
                     <th scope="col" class="govuk-table__header govuk-table__header--numeric">Draft Uploads</th>
@@ -96,6 +109,18 @@
                         </td>
                         <td class="govuk-table__cell">
                             <a href="@item.SchemaDetailUrl" class="govuk-link">@item.SchemaVersionDisplay</a>
+                        </td>
+                        <td class="govuk-table__cell">
+                            @if (item.HasOwnerOrgKey)
+                            {
+                                <a href="@item.OwnerOrgFilterUrl" class="govuk-link">
+                                    <code class="dfe-code-badge">@item.OwnerOrgDisplay</code>
+                                </a>
+                            }
+                            else
+                            {
+                                <span class="govuk-hint">&mdash;</span>
+                            }
                         </td>
                         <td class="govuk-table__cell govuk-body-s">@item.IdentifierDisplay</td>
                         <td class="govuk-table__cell">

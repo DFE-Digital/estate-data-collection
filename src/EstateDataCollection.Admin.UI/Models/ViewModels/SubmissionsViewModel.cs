@@ -21,11 +21,29 @@ public sealed record SubmissionsViewModel(
 
     public string SearchQuery => Result?.Query ?? string.Empty;
 
+    public string SelectedOwnerOrgKey => Result?.OwnerOrgKey ?? string.Empty;
+
     public bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(SelectedSchemaName) ||
         Result?.SchemaVersion is not null ||
         SelectedStatus != SubmissionStatusFilter.All ||
-        !string.IsNullOrWhiteSpace(SearchQuery);
+        !string.IsNullOrWhiteSpace(SearchQuery) ||
+        !string.IsNullOrWhiteSpace(SelectedOwnerOrgKey);
+
+    public IReadOnlyList<SelectSchemaFilterOptionViewModel> OrgOptions
+    {
+        get
+        {
+            return _orgOptions ??= (Result?.AvailableOrgKeys ?? [])
+                .Select(org => new SelectSchemaFilterOptionViewModel(
+                    Value: org,
+                    Label: org,
+                    IsSelected: string.Equals(org, SelectedOwnerOrgKey, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+    }
+
+    private IReadOnlyList<SelectSchemaFilterOptionViewModel>? _orgOptions;
 
     public IReadOnlyList<SelectSchemaFilterOptionViewModel> SchemaOptions
     {

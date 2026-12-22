@@ -9,4 +9,6 @@ public sealed record GetSubmissionsResult(
     string? SchemaName,
     int? SchemaVersion,
     Node<SubmissionStatusFilter>? Status,
-    string? Query);
+    string? Query,
+    string? OwnerOrgKey = null,
+    IReadOnlyList<string>? AvailableOrgKeys = null);

@@ -17,4 +17,11 @@ public interface IOrganisationSecurityFlagStore : IInfrastructure
     Task<Result<OrganisationSecurityFlagSummary?>> GetSummaryAsync(
         string orgKey,
         CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<OrganisationSecurityFlagSummary>>> ListSummariesAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<OrganisationSecurityFlag>>> ListFlagsAsync(
+        string orgKey,
+        CancellationToken cancellationToken = default);
 }

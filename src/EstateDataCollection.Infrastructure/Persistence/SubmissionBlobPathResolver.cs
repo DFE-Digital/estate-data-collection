@@ -259,6 +259,11 @@ internal static class SubmissionBlobPathResolver
         return $"envelopes/{safeOrgKey}.json";
     }
 
+    public static string ResolveAllOrganisationSecurityFlagsPrefix()
+    {
+        return "security-flags/";
+    }
+
     public static string ResolveOrganisationSecurityFlagsPrefix(string orgKey)
     {
         var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);
