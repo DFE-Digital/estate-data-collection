@@ -16,7 +16,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// <summary>
 /// Lists active schemas by default, with optional query filtering for upcoming and/or retired versions.
 /// Never exposes unscheduled (Draft / Validated) schemas.
-/// Route: GET /api/schemas
+/// Route: GET /api/contracts
 /// </summary>
 [OpenApiOrder(10)]
 [OpenApiWiki("Schema-Discovery#list-schemas", "Listing active and scheduled schemas")]

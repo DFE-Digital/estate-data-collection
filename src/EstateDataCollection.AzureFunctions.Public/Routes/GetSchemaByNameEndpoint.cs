@@ -17,7 +17,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// <summary>
 /// Retrieves a specific schema's catalogue entry (active versions by default, with optional upcoming/retired filters).
 /// Never exposes unscheduled (Draft / Validated) schemas.
-/// Route: GET /api/schemas/{schemaName}
+/// Route: GET /api/contracts/{schemaName}
 /// </summary>
 [OpenApiOrder(20)]
 [OpenApiWiki("Schema-Discovery#get-schema-by-name", "Retrieving a named schema catalogue entry")]

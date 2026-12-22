@@ -17,7 +17,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// <summary>
 /// Retrieves full detail for a specific active schema version (or upcoming/retired when explicitly requested).
 /// Never exposes unscheduled (Draft / Validated) schemas.
-/// Route: GET /api/schemas/{schemaName}/versions/{version:int}
+/// Route: GET /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [OpenApiOrder(30)]
 [OpenApiWiki("Schema-Discovery#get-schema-version-detail", "Inspecting a specific schema version contract")]

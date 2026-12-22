@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
@@ -45,7 +46,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
     [Fact]
     public async Task ExecutionScope_Should_Propagate_SubmissionId_And_Custom_Context_To_Spans_And_Execution_Metrics()
     {
-        var recordedActivities = new List<Activity>();
+        var recordedActivities = new ConcurrentBag<Activity>();
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == EstateDataCollectionTelemetry.ApplicationSourceName,
@@ -54,7 +55,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         };
         ActivitySource.AddActivityListener(activityListener);
 
-        var executionTags = new List<Dictionary<string, object?>>();
+        var executionTags = new ConcurrentBag<Dictionary<string, object?>>();
         using var meterListener = new MeterListener();
         meterListener.InstrumentPublished = (instrument, listener) =>
         {
@@ -118,15 +119,15 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         stepActivity.GetTagItem("batch.id").Should().Be("BATCH-42");
 
         executionTags.Should().Contain(t =>
-            Equals(t["workflow.pipeline"], "custom-pipeline") &&
-            Equals(t["execution.trigger_kind"], "Pipeline") &&
-            Equals(t["workflow.step.address"], "custom-pipeline.json-schema"));
+            Equals(t.GetValueOrDefault("workflow.pipeline"), "custom-pipeline") &&
+            Equals(t.GetValueOrDefault("execution.trigger_kind"), "Pipeline") &&
+            Equals(t.GetValueOrDefault("workflow.step.address"), "custom-pipeline.json-schema"));
     }
 
     [Fact]
     public void ExecutionScope_When_NonSubmission_Run_Should_Not_Tag_Empty_SubmissionId()
     {
-        var recordedActivities = new List<Activity>();
+        var recordedActivities = new ConcurrentBag<Activity>();
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == EstateDataCollectionTelemetry.ApplicationSourceName,
