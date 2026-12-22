@@ -1,13 +1,13 @@
-# Step 3: Payload Entity Enrichment (`payload-entity-enrichment`)
+# Step 4: Payload Entity Enrichment (`payload-entity-enrichment`)
 
-[← Step 2: Identifier Extraction](identifier-extraction.md) | [Overview](../VALIDATION-WORKFLOW.md) | [Next: Step 4 — Cross-Submission Enrichment →](cross-submission-enrichment.md)
+[← Step 3: Identifier Access Check](identifier-access-check.md) | [Overview](../VALIDATION-WORKFLOW.md) | [Next: Step 5 — Cross-Submission Enrichment →](cross-submission-enrichment.md)
 
 | Attribute | Value |
 | :--- | :--- |
 | **Step ID** | `payload-entity-enrichment` (`WorkflowStepIds.PayloadEntityEnrichment`) |
 | **Engine ID** | `payload-entity-enrichment` |
 | **Engine Kind** | `context-enrichment` (`ValidationEngineKinds.ContextEnrichment`) |
-| **Pipeline Position** | Step 3 of 7 (`WorkflowDefinition.DefaultSubmissionSteps` & `DefaultVerificationSteps`) |
+| **Pipeline Position** | Step 4 of 9 (`SubmissionDraftPipeline`, `SubmissionStatusPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`) |
 | **Default Binding** | `Required: false`, `DefaultEnabled: false` (**opt-in**), `RunCondition: Always`, `DependsOnSteps: none` |
 | **Implementation** | `PayloadEntityEnrichmentWorkflowStep` (`WorkflowStepBase`), `PayloadEntitiesContextItem` |
 | **Source Files** | `src/EstateDataCollection.Application/Workflow/Steps/PayloadEntityEnrichmentWorkflowStep.cs`<br/>`src/EstateDataCollection.Application/Workflow/ContextItems/PayloadEntitiesContextItem.cs` |

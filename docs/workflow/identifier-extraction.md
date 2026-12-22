@@ -1,13 +1,13 @@
 # Step 2: Identifier Extraction (`identifier-extraction`)
 
-[← Step 1: JSON Schema](json-schema.md) | [Overview](../VALIDATION-WORKFLOW.md) | [Next: Step 3 — Payload Entity Enrichment →](payload-entity-enrichment.md)
+[← Step 1: JSON Schema](json-schema.md) | [Overview](../VALIDATION-WORKFLOW.md) | [Next: Step 3 — Identifier Access Check →](identifier-access-check.md)
 
 | Attribute | Value |
 | :--- | :--- |
 | **Step ID** | `identifier-extraction` (`WorkflowStepIds.IdentifierExtraction`) |
 | **Engine ID** | `identifier-extractor` |
 | **Engine Kind** | `identifier-extraction` (`ValidationEngineKinds.IdentifierExtraction`) |
-| **Pipeline Position** | Step 2 of 7 (`WorkflowDefinition.DefaultSubmissionSteps` & `DefaultVerificationSteps`) |
+| **Pipeline Position** | Step 2 of 9 (`SubmissionDraftPipeline`, `SubmissionStatusPipeline`, `SubmissionFinalisePipeline`, `SchemaVerifyPipeline`) |
 | **Default Binding** | `Required: true`, `DefaultEnabled: true` *(overridden to `false` by `qa-ingest` & `qa-results` group defaults)*, `RunCondition: Always`, `DependsOnSteps: none` |
 | **Implementation** | `IdentifierExtractionWorkflowStep` (`WorkflowStepBase`), `PayloadIdentifierExtractor`, `IdentifierSchemaValidator` |
 | **Source Files** | `src/EstateDataCollection.Application/Workflow/Steps/IdentifierExtractionWorkflowStep.cs`<br/>`src/EstateDataCollection.Application/Validation/Identifiers/PayloadIdentifierExtractor.cs`<br/>`src/EstateDataCollection.Application/Validation/Identifiers/IdentifierSchemaValidator.cs` |
@@ -16,7 +16,7 @@
 
 ## What It Is For
 
-Extracts and validates the submission's configured **establishment identifier** (such as `URN`, `LAEstab`, `UKPRN`, or a custom scalar field). It runs **before** the opt-in enrichment steps (`payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`) so sibling correlation, CDE `$identifier.value` query filters, audit trails, and `processed/` blob folder partitioning all know which establishment the payload belongs to.
+Extracts and validates the submission's configured **establishment identifier** (such as `URN`, `LAEstab`, `UKPRN`, or a custom scalar field). It runs **before** [Step 3: Identifier Access Check](identifier-access-check.md) and the opt-in enrichment steps (`payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`) so organisation allocation checks, sibling correlation, CDE `$identifier.value` query filters, audit trails, and `processed/` blob folder partitioning all know which establishment the payload belongs to.
 
 Schemas that do not belong to an establishment can opt out via `SchemaIdentifierConfig.Type = "None"` (routing finalised bundles to `unidentified/`) or belong to a contract group (such as `qa-ingest` or `qa-results`) whose `ContractGroupProfile.StepDefaults` disables `identifier-extraction` by default.
 

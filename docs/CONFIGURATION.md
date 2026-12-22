@@ -185,15 +185,25 @@ Platform-owned contract group profiles ([ADR 0029](decisions/0029-contract-group
 
 ### CDE View Providers (`CdeView` — [`CdeViewOptions`](../src/EstateDataCollection.Application/Models/Options/CdeViewOptions.cs))
 
-Medal-agnostic Common Data Environment (CDE) tabular view configuration ([ADR 0030](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md)). When `CdeView:Provider` is unconfigured or set to an unsupported value, DI falls back to `NullCdeViewProvider`.
+Medal-agnostic Common Data Environment (CDE) tabular view configuration ([ADR 0030](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md), [ADR 0034](decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md)). When `CdeView:Provider` is unconfigured or set to an unsupported value (and `ViewRoutes` is empty), DI falls back to `NullCdeViewProvider`.
 
 | Key | Consuming App | Initial / Default Value | Constraints & Notes |
 | :--- | :--- | :--- | :--- |
-| `CdeView:Provider` | `Shared` | `Null` | Selects the active `ICdeViewProvider`: `Null` (`NullCdeViewProvider`, default fail-safe) or `BlobStatic` (`BlobStaticCdeViewProvider`). Falls back to `NullCdeViewProvider` when unconfigured or unsupported |
-| `CdeView:ContainerName` | `Shared` | `cde-views` | Non-empty Blob Storage container name hosting static `.csv` / `.ndjson` / `.jsonl` / `.json` view tables when `Provider = BlobStatic` |
+| `CdeView:Provider` | `Shared` | `Null` | Selects the active `ICdeViewProvider`: `Null` (`NullCdeViewProvider`, default fail-safe), `BlobStatic` (`BlobStaticCdeViewProvider`), or `Composite` (`CompositeCdeViewProvider`, also activated automatically whenever `ViewRoutes` is non-empty) |
+| `CdeView:DefaultConnector` | `Shared` | *(null)* | Default `ICdeViewConnector` name (e.g. `blob-static`) used by `CompositeCdeViewProvider` when a query has no explicit connector/prefix or matching `ViewRoutes` entry |
+| `CdeView:ViewRoutes:<pattern>` | `Shared` | `{}` | Exact or prefix wildcard (`cde.gold.*`) map from view address to connector name (longest match wins; e.g. `"so-allocations": "blob-static"`) |
+| `CdeView:ContainerName` | `Shared` | `cde-views` | Non-empty Blob Storage container name hosting static `.csv` / `.ndjson` / `.jsonl` / `.json` view tables when `Provider = BlobStatic` or `blob-static` connector is active |
 | `CdeView:LocalPath` | `Shared` | *(null)* | Optional local filesystem directory searched as fallback for static view files during local development or offline testing |
 | `CdeView:DefaultCacheSeconds` | `Shared` | `300` | Integer between `0` and `86400`; `BlobStaticCdeViewProvider` caches resolved static view path/blob locations in `IMemoryCache` for `CacheSeconds ?? DefaultCacheSeconds` (bypassed when `<= 0`, evicting stale entries if a cached file disappears; rows are streamed on demand without a configured `SizeLimit`) |
 | `CdeView:MaxMaterializedRows` | `Shared` | `10000` | Integer between `1` and `1000000`; cap on rows materialised per view into `ambient.cde.<alias>` (emits structured warning and truncates when exceeded) |
+| `CdeView:IdentifierAccessCheck:ViewAddress` | `Shared` | *(null)* | Platform default CDE view or hosted CSV address checked by [`identifier-access-check`](workflow/identifier-access-check.md) (e.g. `so-allocations`) |
+| `CdeView:IdentifierAccessCheck:Connector` | `Shared` | *(null)* | Optional explicit `ICdeViewConnector` name for `identifier-access-check` |
+| `CdeView:IdentifierAccessCheck:IdentifierColumn` | `Shared` | `urn` | Column name matched against `$identifier.value` |
+| `CdeView:IdentifierAccessCheck:ActorOrgColumn` | `Shared` | `org_key` | Column name matched against caller's canonical `$actor.orgKey` |
+| `CdeView:IdentifierAccessCheck:IdentifierTypeColumn` | `Shared` | *(null)* | Optional column name matched against `$identifier.type` |
+| `CdeView:IdentifierAccessCheck:Filters:<column>` | `Shared` | *(null)* | Optional extra column predicates supporting literals and `$identifier.*` / `$actor.*` tokens |
+| `CdeView:IdentifierAccessCheck:CacheSeconds` | `Shared` | *(null)* | Optional static path cache TTL override in seconds |
+| `CdeView:IdentifierAccessCheck:OnUnavailable` | `Shared` | `Fail` | Unavailable view handling (`Skip`, `Warn`, or `Fail` → HTTP `503` fail-closed default) |
 
 ### Public API Authentication (`Security:PublicAuth` — [`PublicAuthOptions`](../src/EstateDataCollection.AzureFunctions.Public/Options/PublicAuthOptions.cs))
 
@@ -217,6 +227,11 @@ Medal-agnostic Common Data Environment (CDE) tabular view configuration ([ADR 00
 | `Security:PublicAuth:SubscriptionIdHeader` | `Public` | `X-FaUAPI-Subscription-Id` | APIM-forwarded subscription ID header |
 | `Security:PublicAuth:SubscriptionNameHeader` | `Public` | `X-FaUAPI-Subscription-Name` | APIM-forwarded subscription/surveyor display name header |
 | `Security:PublicAuth:ClientIdHeader` | `Public` | `X-FaUAPI-Client-Id` | APIM-forwarded OAuth client/consumer ID header |
+| `Security:PublicAuth:OrganisationIdHeader` | `Public` | `X-FaUAPI-Organisation-Id` | Optional APIM-forwarded canonical organisation identifier header (honoured only when `TrustGatewayIdentityHeaders` is effectively `true`) |
+| `Security:PublicAuth:ActorTypeHeader` | `Public` | `X-FaUAPI-Actor-Type` | Optional APIM-forwarded `ActorType` header (e.g. `Surveyor`; honoured only when `TrustGatewayIdentityHeaders` is effectively `true`) |
+| `Security:PublicAuth:DefaultActorType` | `Public` | `Surveyor` | Fallback `ActorType` (`Unknown` or `Surveyor`) when neither a persisted `OrganisationEnvelope`, `ActorTypeMap`, nor identity claims declare one; set to `Unknown` for strict fail-closed onboarding via `NullActorPolicy` |
+| `Security:PublicAuth:ActorOrganisationMap:<id-or-fingerprint>` | `Public` | `{}` | Optional map from OAuth client ID, APIM subscription ID, or `fauapi-key:<12hex>` fingerprint to a canonical `OrgKey` across credential rotations |
+| `Security:PublicAuth:ActorTypeMap:<org-or-actor-id>` | `Public` | `{}` | Optional map from canonical `OrgKey`, OAuth client ID, APIM subscription ID, or fingerprint to an `ActorType` name (e.g. `Surveyor`) |
 | `Security:PublicAuth:ActorNameMap:<id-or-fingerprint>` | `Public` | `{}` | Optional map from OAuth client ID, APIM subscription ID, or key fingerprint (`fauapi-key:<12hex>`) to a friendly display name *(legacy alias `SubscriptionKeySurveyorMap` is also read)* |
 
 ### Public OpenAPI & Scalar Documentation (`OpenApi:Docs` — [`OpenApiDocsOptions`](../src/EstateDataCollection.AzureFunctions.Public/Options/OpenApiDocsOptions.cs))
@@ -523,10 +538,19 @@ To seed a new Azure App Configuration store in one step (e.g. via **Configuratio
   },
   "CdeView": {
     "Provider": "Null",
+    "DefaultConnector": "blob-static",
+    "ViewRoutes": {},
     "ContainerName": "cde-views",
     "LocalPath": "",
     "DefaultCacheSeconds": 300,
-    "MaxMaterializedRows": 10000
+    "MaxMaterializedRows": 10000,
+    "IdentifierAccessCheck": {
+      "ViewAddress": "",
+      "Connector": "",
+      "IdentifierColumn": "urn",
+      "ActorOrgColumn": "org_key",
+      "OnUnavailable": "Fail"
+    }
   }
 }
 ```

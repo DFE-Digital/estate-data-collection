@@ -1,6 +1,6 @@
 # Estate Data Collection (EDC) — Configuration, ODCS Overrides & Workflow Extensions Work Manual
 
-> **Scope & Accuracy:** Verified directly against the current codebase on branch `feat/workflow-foundation-governance-bookmarks` (ADRs [0007](decisions/0007-centralised-configuration-and-strongly-typed-options.md), [0023](decisions/0023-dual-storage-file-management-and-defender-triage.md), [0025](decisions/0025-authentication-hardening-easyauth-and-actor-context.md), [0026](decisions/0026-composable-validation-workflow-and-contract-consistency.md), [0028](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md), [0029](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md), [0030](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md), [0031](decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md), [0032](decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md), and [0033](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md)).
+> **Scope & Accuracy:** Verified directly against the current codebase on branch `feat/workflow-foundation-governance-bookmarks` (ADRs [0007](decisions/0007-centralised-configuration-and-strongly-typed-options.md), [0023](decisions/0023-dual-storage-file-management-and-defender-triage.md), [0025](decisions/0025-authentication-hardening-easyauth-and-actor-context.md), [0026](decisions/0026-composable-validation-workflow-and-contract-consistency.md), [0028](decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md), [0029](decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md), [0030](decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md), [0031](decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md), [0032](decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md), [0033](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md), and [0034](decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md)).
 >
 > **Audience:** Platform / DevOps engineers configuring Azure App Configuration, Data Contract authors authoring ODCS v3.2.0 YAML contracts, and engineers designing upcoming declarative `workflow.yml` / `pipeline.yml` extensions.
 
@@ -30,7 +30,7 @@ flowchart TD
 | Contract Group `UpdatePolicy` (SemVer promotion/pinning) & `AnalyserProfile` | **App Configuration** (`ContractGroups`) | **Never** | Startup validation + ingestion/activation gates |
 | Pipeline selection, execution mode (`Direct`/`Queued`), step order, `ErrorPolicy` | **Built-in Pipelines / Upcoming `workflow.yml`** | **Never** | `WorkflowDefinitionIntegrityValidator` |
 | `SecurityInvariant` steps (`file-await-external-scan`, `file-stream-integrity`, `file-landing-cleanup`) | **Code (Immutable)** | **Never** | Static `Error` + Runtime clamp |
-| `PlatformGoverned` steps (`file-policy-validation`, `file-quota-check`, `file-content-validation`, `file-malicious-quarantine`, `org-security-flag-recording`) | **App Configuration** (`Validation:WorkflowStepDefaults` → `ContractGroups`) | **Never** | Static `Error` + Runtime clamp |
+| `PlatformGoverned` steps (`identifier-access-check`, `file-policy-validation`, `file-quota-check`, `file-content-validation`, `file-malicious-quarantine`, `org-security-flag-recording`) | **App Configuration** (`Validation:WorkflowStepDefaults` → `ContractGroups`) | **Never** *(view settings may be supplied for `identifier-access-check`, but disable/operations narrowing is blocked)* | Static `Error` + Runtime clamp |
 | `GroupGoverned` steps (`json-schema`, `identifier-extraction`, `quality-rules`) | **App Configuration** (`Validation` → `ContractGroups`) | **Only if group sets `AllowSchemaOptOut: true`** *(default `false`)* | Static `Error` + Runtime clamp |
 | `SchemaConfigurable` steps (`payload-entity-enrichment`, `cross-submission-enrichment`, `reference-data-enrichment`, `cde-view-enrichment`, `submission-files-enrichment`, `file-metadata-inspection`) | **App Configuration** → **ODCS `workflow.steps`** | **Yes** (enable/disable, `operations`, `settings`/`with`) | Layered precedence + `CanRun` |
 | File attachment limits, extensions, rejected-file finalisation policy | **App Configuration** (`Files:*`) → **ODCS `filePolicy`** | **Tighten-only** (strict subset / lower cap / stricter floor) | Static `GOVERNANCE-FILE-*` + Runtime clamp |
@@ -135,7 +135,7 @@ When Public and Admin share a single App Configuration store, host-specific sect
 | `Blob:Submission:IdentifierIndexPrefix` | `identifier-index/` | Cross-submission lookup index (only read/written when `cross-submission-enrichment` is effectively enabled). |
 | `Blob:Submission:ReferenceDataContainerName` | `reference-data` | Versioned JSON reference datasets for `reference-data-enrichment`. |
 | `Blob:Submission:WorkflowBookmarksContainerName` | `workflow-bookmarks` | Lightweight durable `WorkflowSuspensionBookmark` records (`{pipelineName}/{correlationKey}.json`, retained 14–30 days via Storage Lifecycle rule). |
-| `Blob:Submission:OrganisationsContainerName` | `organisations` | Immutable malware security flags & ETag-guarded summary rollups (`security-flags/{orgKey}/...`). |
+| `Blob:Submission:OrganisationsContainerName` | `organisations` | Canonical organisation envelopes (`envelopes/{orgKey}.json`), immutable malware security flags, and ETag-guarded summary rollups (`security-flags/{orgKey}/...`). |
 
 ---
 
@@ -267,11 +267,18 @@ When Public and Admin share a single App Configuration store, host-specific sect
 
 | Key | Type / Range | Default | Notes |
 | :--- | :--- | :--- | :--- |
-| `CdeView:Provider` | Enum (`Null`, `BlobStatic`) | `Null` | Read at DI boot. `Null` registers `NullCdeViewProvider` (graceful failover handled by each view's `onUnavailable` policy); `BlobStatic` registers `BlobStaticCdeViewProvider` (`.csv`, `.ndjson`, `.jsonl`, `.json`). |
-| `CdeView:ContainerName` | String (`MinLength(1)`) | `cde-views` | Core Blob Storage container hosting static CDE view files. |
+| `CdeView:Provider` | Enum (`Null`, `BlobStatic`, `Composite`) | `Null` | Read at DI boot. `Null` registers `NullCdeViewProvider` (graceful failover handled by each view's `onUnavailable` policy); `BlobStatic` registers `BlobStaticCdeViewProvider` (`.csv`, `.ndjson`, `.jsonl`, `.json`); `Composite` (or non-empty `ViewRoutes`) registers `CompositeCdeViewProvider` routing across named `ICdeViewConnector` backends (ADR 0034). |
+| `CdeView:DefaultConnector` | String? | `null` | Default `ICdeViewConnector` name (e.g. `blob-static`) used by `CompositeCdeViewProvider` when neither an explicit connector/prefix nor a `ViewRoutes` rule matches. |
+| `CdeView:ViewRoutes:<pattern>` | Map `<string, string>` | `{}` | Exact or prefix wildcard (`cde.gold.*`) mapping from view address to `ICdeViewConnector` name (longest match wins; e.g. `"so-allocations": "blob-static"`). |
+| `CdeView:ContainerName` | String (`MinLength(1)`) | `cde-views` | Core Blob Storage container hosting static CDE view files (`BlobStatic` or `blob-static` connector). |
 | `CdeView:LocalPath` | String? | `null` | Optional local directory fallback for static views in local dev/test. |
 | `CdeView:DefaultCacheSeconds` | Int (`0`–`86400`) | `300` | Default `IMemoryCache` TTL for resolved static view file locations (`0` bypasses caching). Overridable per view via ODCS `cacheSeconds`. |
 | `CdeView:MaxMaterializedRows` | Int (`1`–`1000000`) | `10000` | Hard cap on rows materialised per view into `ambient.cde.<alias>` (truncates + logs structured warning if exceeded). |
+| `CdeView:IdentifierAccessCheck:ViewAddress` | String? | `null` | Platform default CDE view or hosted CSV address for [`identifier-access-check`](workflow/identifier-access-check.md) (e.g. `so-allocations`). |
+| `CdeView:IdentifierAccessCheck:Connector` | String? | `null` | Optional explicit `ICdeViewConnector` name for `identifier-access-check`. |
+| `CdeView:IdentifierAccessCheck:IdentifierColumn` / `ActorOrgColumn` / `IdentifierTypeColumn` | String / String / String? | `"urn"` / `"org_key"` / `null` | Column names matched against `$identifier.value`, `$actor.orgKey`, and optionally `$identifier.type`. |
+| `CdeView:IdentifierAccessCheck:Filters:<col>` | Map `<string, string>` | `null` | Additional literal or token (`$identifier.*`, `$actor.*`) filter predicates for `identifier-access-check`. |
+| `CdeView:IdentifierAccessCheck:CacheSeconds` / `OnUnavailable` | Int? / Enum (`Skip`, `Warn`, `Fail`) | `null` / `Fail` | Optional cache TTL override and fail-closed unavailable posture (`Fail` returns HTTP `503`). |
 
 ---
 
@@ -307,6 +314,11 @@ When Public and Admin share a single App Configuration store, host-specific sect
 | `Security:PublicAuth:SubscriptionIdHeader` | String | `X-FaUAPI-Subscription-Id` | APIM-forwarded subscription ID header. |
 | `Security:PublicAuth:SubscriptionNameHeader` | String | `X-FaUAPI-Subscription-Name` | APIM-forwarded display name header. |
 | `Security:PublicAuth:ClientIdHeader` | String | `X-FaUAPI-Client-Id` | APIM-forwarded OAuth client ID header. |
+| `Security:PublicAuth:OrganisationIdHeader` | String | `X-FaUAPI-Organisation-Id` | Optional APIM-forwarded canonical organisation ID header (honoured only when `TrustGatewayIdentityHeaders` is effectively `true`). |
+| `Security:PublicAuth:ActorTypeHeader` | String | `X-FaUAPI-Actor-Type` | Optional APIM-forwarded `ActorType` header (e.g. `Surveyor`; honoured only when `TrustGatewayIdentityHeaders` is effectively `true`). |
+| `Security:PublicAuth:DefaultActorType` | Enum (`Unknown`, `Surveyor`) | `Surveyor` | Fallback `ActorType` when neither a persisted `OrganisationEnvelope`, `ActorTypeMap`, nor identity claims declare one. Set to `Unknown` to enforce strict fail-closed onboarding via `NullActorPolicy`. |
+| `Security:PublicAuth:ActorOrganisationMap:<id-or-fingerprint>` | Map `<string, string>` | `{}` | Maps OAuth client ID, subscription ID, or `fauapi-key:<12hex>` fingerprint to a canonical `OrgKey` across credential rotations. |
+| `Security:PublicAuth:ActorTypeMap:<org-or-actor-id>` | Map `<string, string>` | `{}` | Maps canonical `OrgKey`, OAuth client ID, subscription ID, or fingerprint to an `ActorType` name (e.g. `Surveyor`). |
 | `Security:PublicAuth:ActorNameMap:<id-or-fingerprint>` | Map `<string, string>` | `{}` | Maps OAuth client ID, subscription ID, or `fauapi-key:<12hex>` fingerprint to friendly display name. Legacy alias `SubscriptionKeySurveyorMap` is also checked. |
 
 ---
@@ -658,10 +670,10 @@ All 8 pipelines are auto-discovered by Scrutor and inspectable live via `GET /ap
 
 | Pipeline (`PipelineNames`) | Domain (`WorkflowPipelineDomain`) | Mode | OperationKind | ErrorPolicy | Trigger `IEvent` | Ordered Steps (Required / Condition / DependsOn) | Continuations |
 | :--- | :--- | :---: | :--- | :---: | :--- | :--- | :--- |
-| `submission-draft` | `SubmissionPayload` | `Direct` | `SubmissionDraft` | `Soft` | `SubmissionDraftValidatingEvent` | 1. `json-schema` (Req)<br>2. `identifier-extraction` (Req)<br>3. `payload-entity-enrichment` (Opt)<br>4. `cross-submission-enrichment` (Opt)<br>5. `reference-data-enrichment` (Opt)<br>6. `cde-view-enrichment` (Opt)<br>7. `submission-files-enrichment` (Opt)<br>8. `quality-rules` (Req, `NoCriticalIssues`, needs `json-schema`) | — |
-| `submission-status` | `SubmissionPayload` | `Direct` | `SubmissionStatus` | `Soft` | `SubmissionStatusCheckingEvent` | Same 8 steps as `submission-draft` | — |
-| `submission-finalise` | `SubmissionPayload` | `Direct` | `SubmissionFinalise` | `Hard` | `SubmissionFinaliseValidatingEvent` | Same 8 steps as `submission-draft` | — |
-| `schema-verify` | `SchemaGovernance` | `Direct` | `SchemaVerify` | `Soft` | `SchemaVerificationRequestedEvent` | Same 8 steps, except `quality-rules` has `RunCondition: Always` and no `DependsOnSteps` | — |
+| `submission-draft` | `SubmissionPayload` | `Direct` | `SubmissionDraft` | `Soft` | `SubmissionDraftValidatingEvent` | 1. `json-schema` (Req)<br>2. `identifier-extraction` (Req)<br>3. `identifier-access-check` (Opt, `PlatformGoverned`)<br>4. `payload-entity-enrichment` (Opt)<br>5. `cross-submission-enrichment` (Opt)<br>6. `reference-data-enrichment` (Opt)<br>7. `cde-view-enrichment` (Opt)<br>8. `submission-files-enrichment` (Opt)<br>9. `quality-rules` (Req, `NoCriticalIssues`, needs `json-schema`) | — |
+| `submission-status` | `SubmissionPayload` | `Direct` | `SubmissionStatus` | `Soft` | `SubmissionStatusCheckingEvent` | Same 9 steps as `submission-draft` | — |
+| `submission-finalise` | `SubmissionPayload` | `Direct` | `SubmissionFinalise` | `Hard` | `SubmissionFinaliseValidatingEvent` | Same 9 steps as `submission-draft` | — |
+| `schema-verify` | `SchemaGovernance` | `Direct` | `SchemaVerify` | `Soft` | `SchemaVerificationRequestedEvent` | Same 9 steps, except `quality-rules` has `RunCondition: Always` and no `DependsOnSteps` | — |
 | `file-upload-preflight` | `FileIngestion` | `Direct` | `FileUploadPreflight` | `Hard` | `FileUploadRequestedEvent` | 1. `file-policy-validation` (Req)<br>2. `file-quota-check` (Req, needs `file-policy-validation`)<br>3. `file-await-external-scan` (Req, needs `file-quota-check`, **Suspends**) | `FileScanVerdictReceived` → `file-clean-triage`, `file-malicious-triage`, `file-scan-failed-triage` |
 | `file-clean-triage` | `FileTriage` | `Direct` | `FileTriage` | `Hard` | `FileScanCleanEvent` | 1. `file-stream-integrity` (Req)<br>2. `file-content-validation` (Req, needs `file-stream-integrity`)<br>3. `file-metadata-inspection` (Opt, `NoBlockingIssues`, needs `file-content-validation`) | — |
 | `file-malicious-triage` | `FileTriage` | `Direct` | `FileTriage` | `Soft` | `FileScanMaliciousEvent` | 1. `file-malicious-quarantine` (Opt, `Always`)<br>2. `file-landing-cleanup` (Req, `Always`)<br>3. `org-security-flag-recording` (Opt, `Always`) | — |
@@ -682,6 +694,10 @@ All 8 pipelines are auto-discovered by Scrutor and inspectable live via `GET /ap
 | `FileValidatorCoordinator` (`file-content-validation`) | `IFileValidator` | `magic-byte-validator` (`Order: 10`, `*`, non-seekable), `ooxml-macro-validator` (`Order: 20`, `.docx`/`.xlsx`/`.pptx`, seekable), `pdf-header-validator` (`Order: 20`, `.pdf`, non-seekable), `csv-encoding-validator` (`Order: 20`, `.csv`, non-seekable), `cad-gis-header-validator` (`Order: 20`, `.dwg`/`.dxf`/`.ifc`/`.geojson`, non-seekable) |
 | `FileInspectorCoordinator` (`file-metadata-inspection`) | `IFileInspector` | `image-metadata-inspector` (`.jpg`/`.jpeg`/`.png`/`.webp`/`.heic`/`.heif`/`.tif`/`.tiff`, seekable), `pdf-metadata-inspector` (`.pdf`, seekable) |
 | Static Verification | `IContractConsistencyAnalyser` | `contract-consistency-analyser` |
+| Public Auth Resolution (`CompositeActorIdentityResolver`) | `IActorIdentityProvider` | `OAuth2` (`Priority: 10`), `FaUApiSubscriptionKey` (`Priority: 20`) |
+| Actor Policy Resolution (`ActorPolicyResolver`) | `IActorPolicy` | `SurveyorActorPolicy` (`Priority: 50`, `ActorType.Surveyor`) + fail-closed `NullActorPolicy.Instance` |
+| Automated Use-Case Guards (`SecurityGuardDecorator<,>`) | `ISecurityGuard` | `FileDownloadEnabledGuard` (`5`), `ActorPolicyRequirementGuard` (`10`), `SchemaAccessSecurityGuard` (`20`), `SubmissionAccessSecurityGuard` (`30`) |
+| Multi-Connector CDE Routing (`CompositeCdeViewProvider`) | `ICdeViewConnector` | `blob-static` (`BlobStaticCdeViewProvider`, `Priority: 100`) |
 
 ---
 
