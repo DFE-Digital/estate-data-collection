@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Domain.Schema;
 
@@ -206,6 +207,123 @@ internal static class SubmissionBlobPathResolver
     {
         var normalised = NormalisePrefix(bundlePrefix);
         return $"{normalised}audit/{auditFileName.TrimStart('/')}";
+    }
+
+    public static string ResolveSubmissionFileMetaPrefix(Guid submissionId)
+    {
+        return $"{submissionId}/files/meta/";
+    }
+
+    public static string BuildSubmissionFileMetaBlobName(Guid submissionId, Guid fileId)
+    {
+        return $"{submissionId}/files/meta/{fileId}.json";
+    }
+
+    public static string BuildSubmissionFileContentBlobName(Guid submissionId, Guid fileId)
+    {
+        return $"{submissionId}/files/content/{fileId}";
+    }
+
+    public static string BuildLandingBlobName(Guid submissionId, Guid fileId)
+    {
+        return $"{submissionId}/{fileId}";
+    }
+
+    public static string BuildQuarantineBlobName(string orgKey, Guid submissionId, Guid fileId)
+    {
+        var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);
+        return $"{safeOrgKey}/{submissionId}/{fileId}";
+    }
+
+    public static string BuildProcessedFileBlobName(string bundlePrefix, Guid fileId, string sanitisedFileName)
+    {
+        var normalised = NormalisePrefix(bundlePrefix);
+        var safeName = SanitiseBlobPathSegment(sanitisedFileName);
+        return $"{normalised}files/{fileId}_{safeName}";
+    }
+
+    public static string BuildProcessedManifestBlobName(string bundlePrefix)
+    {
+        var normalised = NormalisePrefix(bundlePrefix);
+        return $"{normalised}manifest.json";
+    }
+
+    public static string ResolveOrganisationEnvelopesPrefix()
+    {
+        return "envelopes/";
+    }
+
+    public static string BuildOrganisationEnvelopeBlobName(string orgKey)
+    {
+        var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);
+        return $"envelopes/{safeOrgKey}.json";
+    }
+
+    public static string ResolveAllOrganisationSecurityFlagsPrefix()
+    {
+        return "security-flags/";
+    }
+
+    public static string ResolveOrganisationSecurityFlagsPrefix(string orgKey)
+    {
+        var safeOrgKey = SanitiseOrganisationKeySegment(orgKey);
+        return $"security-flags/{safeOrgKey}/";
+    }
+
+    public static string BuildOrganisationSecurityFlagBlobName(string orgKey, DateTimeOffset timestampUtc, Guid eventId)
+    {
+        var prefix = ResolveOrganisationSecurityFlagsPrefix(orgKey);
+        var fileName = BuildAuditFileName(timestampUtc, eventId);
+        return $"{prefix}{fileName}";
+    }
+
+    public static string BuildOrganisationSecurityFlagSummaryBlobName(string orgKey)
+    {
+        var prefix = ResolveOrganisationSecurityFlagsPrefix(orgKey);
+        return $"{prefix}summary.json";
+    }
+
+    public static string ResolveWorkflowBookmarkPrefix(string? pipelineName)
+    {
+        if (string.IsNullOrWhiteSpace(pipelineName))
+        {
+            return string.Empty;
+        }
+
+        return $"{SanitiseBlobPathSegment(pipelineName)}/";
+    }
+
+    public static string BuildWorkflowBookmarkBlobName(string pipelineName, string correlationKey)
+    {
+        var safePipeline = SanitiseBlobPathSegment(pipelineName);
+        var safeCorrelation = SanitiseBlobPathSegment(correlationKey);
+        return $"{safePipeline}/{safeCorrelation}.json";
+    }
+
+    public static string SanitiseOrganisationKeySegment(string? orgKey)
+    {
+        if (string.IsNullOrWhiteSpace(orgKey))
+        {
+            return "anonymous";
+        }
+
+        var sb = new StringBuilder(orgKey.Length);
+        foreach (var ch in orgKey.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
+            {
+                sb.Append(char.ToLowerInvariant(ch));
+            }
+            else if (ch is ':' or '.' or ' ' or '/' or '\\')
+            {
+                sb.Append('-');
+            }
+        }
+
+        var cleaned = sb.ToString().Trim('-');
+        return string.IsNullOrWhiteSpace(cleaned)
+            ? "anonymous"
+            : cleaned[..Math.Min(cleaned.Length, 128)];
     }
 
     public static string SanitiseBlobPathSegment(string value)

@@ -76,7 +76,8 @@ public sealed class GetSchemasUseCase(
                         ErrorSummary: m.ErrorSummary,
                         SignedOffBy: m.SignedOffBy,
                         SignedOffAtUtc: m.SignedOffAtUtc,
-                        DeletedAtUtc: m.DeletedAtUtc))
+                        DeletedAtUtc: m.DeletedAtUtc,
+                        FilePolicy: m.FilePolicy))
                     .ToList();
 
                 var activeFields = request.IncludeActiveVersionFields && activeMeta is not null

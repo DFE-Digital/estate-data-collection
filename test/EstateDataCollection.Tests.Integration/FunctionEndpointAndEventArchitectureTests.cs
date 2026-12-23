@@ -213,27 +213,42 @@ public class FunctionEndpointAndEventArchitectureTests
         scope.ServiceProvider.GetRequiredService<IPipelineRegistry>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IPipelineDispatcher>().Should().NotBeNull();
         var builtInPipelines = scope.ServiceProvider.GetServices<IBuiltInPipeline>().ToList();
-        builtInPipelines.Should().HaveCount(4);
+        builtInPipelines.Should().HaveCount(8);
         builtInPipelines.Select(pipeline => pipeline.Name).Should().BeEquivalentTo(
         [
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage
         ]);
         scope.ServiceProvider.GetRequiredService<IPipelineQueue>().Should().BeOfType<NullPipelineQueue>();
 
         var workflowSteps = scope.ServiceProvider.GetServices<IWorkflowStep>().ToList();
-        workflowSteps.Should().HaveCount(7);
+        workflowSteps.Should().HaveCount(18);
         workflowSteps.Select(step => step.StepId).Should().BeEquivalentTo(
         [
             WorkflowStepIds.JsonSchema,
             WorkflowStepIds.IdentifierExtraction,
+            WorkflowStepIds.IdentifierAccessCheck,
             WorkflowStepIds.PayloadEntityEnrichment,
             WorkflowStepIds.CrossSubmissionEnrichment,
             WorkflowStepIds.ReferenceDataEnrichment,
             WorkflowStepIds.CdeViewEnrichment,
-            WorkflowStepIds.QualityRules
+            WorkflowStepIds.SubmissionFilesEnrichment,
+            WorkflowStepIds.QualityRules,
+            WorkflowStepIds.FilePolicyValidation,
+            WorkflowStepIds.FileQuotaCheck,
+            WorkflowStepIds.FileAwaitExternalScan,
+            WorkflowStepIds.FileStreamIntegrity,
+            WorkflowStepIds.FileContentValidation,
+            WorkflowStepIds.FileMetadataInspection,
+            WorkflowStepIds.FileMaliciousQuarantine,
+            WorkflowStepIds.FileLandingCleanup,
+            WorkflowStepIds.OrgSecurityFlagRecording
         ]);
 
         scope.ServiceProvider.GetRequiredService<ISchemaUpdatePolicyEvaluator>().Should().NotBeNull();

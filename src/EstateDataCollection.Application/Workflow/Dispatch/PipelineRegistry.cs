@@ -1,8 +1,6 @@
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
-using EstateDataCollection.Application.Workflow.Pipelines;
 using EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
-using EstateDataCollection.Application.Workflow.Pipelines.Providers;
 
 namespace EstateDataCollection.Application.Workflow.Dispatch;
 
@@ -16,9 +14,7 @@ public sealed class PipelineRegistry : IPipelineRegistry
     private readonly Dictionary<string, WorkflowDefinition> _directByEvent;
     private readonly Dictionary<string, List<WorkflowDefinition>> _queuedByEvent;
 
-    public PipelineRegistry(
-        IEnumerable<IWorkflowDefinitionProvider> providers,
-        IEnumerable<WorkflowDefinition>? explicitDefinitions = null)
+    public PipelineRegistry(IEnumerable<IWorkflowDefinitionProvider> providers)
     {
         ArgumentNullException.ThrowIfNull(providers);
 
@@ -38,27 +34,6 @@ public sealed class PipelineRegistry : IPipelineRegistry
                 Register(definition);
             }
         }
-
-        if (explicitDefinitions is not null)
-        {
-            foreach (var definition in explicitDefinitions)
-            {
-                Register(definition);
-            }
-        }
-    }
-
-    public static PipelineRegistry CreateDefault(IEnumerable<WorkflowDefinition>? additionalDefinitions = null)
-    {
-        var provider = new BuiltInWorkflowDefinitionProvider(
-        [
-            new SubmissionDraftPipeline(),
-            new SubmissionStatusPipeline(),
-            new SubmissionFinalisePipeline(),
-            new SchemaVerifyPipeline()
-        ]);
-
-        return new PipelineRegistry([provider], additionalDefinitions);
     }
 
     public WorkflowDefinition? GetByName(string pipelineName)

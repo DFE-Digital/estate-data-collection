@@ -20,11 +20,39 @@ public sealed class BlobStaticCdeViewProvider(
     BlobServiceClient blobServiceClient,
     IOptions<CdeViewOptions> options,
     IMemoryCache cache
-) : ICdeViewProvider
+) : ICdeViewProvider, ICdeViewConnector
 {
+    public const string ConnectorId = "blob-static";
+
     private static readonly string[] ExtensionPriority = [".csv", ".ndjson", ".jsonl", ".json"];
     private readonly CdeViewOptions _options = options.Value;
     private readonly IMemoryCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+
+    public string ConnectorName => ConnectorId;
+
+    public int Priority => 100;
+
+    public bool CanHandle(CdeViewQueryRequest request)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.ViewAddress))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Connector))
+        {
+            return string.Equals(request.Connector.Trim(), ConnectorId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var separatorIndex = request.ViewAddress.IndexOf("://", StringComparison.Ordinal);
+        if (separatorIndex > 0)
+        {
+            var scheme = request.ViewAddress[..separatorIndex].Trim();
+            return string.Equals(scheme, ConnectorId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
+    }
 
     public async Task<Result<CdeViewResponse>> QueryViewAsync(
         CdeViewQueryRequest request,
@@ -32,14 +60,19 @@ public sealed class BlobStaticCdeViewProvider(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (string.IsNullOrWhiteSpace(request.ViewAddress))
+        var effectiveAddress = StripSchemePrefix(request.ViewAddress);
+        if (string.IsNullOrWhiteSpace(effectiveAddress))
         {
             return CdeViewResponse.Empty("(unspecified)", message: WorkflowMessages.CdeViewAddressEmpty);
         }
 
-        var candidates = BuildCandidateRelativePaths(request.ViewAddress);
-        var cacheKey = BuildCacheKey(request.ViewAddress);
-        var ttlSeconds = request.CacheSeconds ?? _options.DefaultCacheSeconds;
+        var effectiveRequest = ReferenceEquals(effectiveAddress, request.ViewAddress)
+            ? request
+            : request with { ViewAddress = effectiveAddress };
+
+        var candidates = BuildCandidateRelativePaths(effectiveRequest.ViewAddress);
+        var cacheKey = BuildCacheKey(effectiveRequest.ViewAddress);
+        var ttlSeconds = effectiveRequest.CacheSeconds ?? _options.DefaultCacheSeconds;
 
         try
         {
@@ -49,7 +82,7 @@ public sealed class BlobStaticCdeViewProvider(
             {
                 try
                 {
-                    return await CreateFoundResponseAsync(cachedView, request, cacheKey, cancellationToken);
+                    return await CreateFoundResponseAsync(cachedView, effectiveRequest, cacheKey, cancellationToken);
                 }
                 catch (Exception ex) when (IsMissingResourceException(ex))
                 {
@@ -62,21 +95,21 @@ public sealed class BlobStaticCdeViewProvider(
             {
                 // A missing static resource is Unavailable, not Empty: Empty is reserved for an existing view with zero rows.
                 return CdeViewResponse.Unavailable(
-                    request.ViewAddress,
-                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(request.ViewAddress, _options.ContainerName));
+                    effectiveRequest.ViewAddress,
+                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
             }
 
             Result<CdeViewResponse> response;
             try
             {
-                response = await CreateFoundResponseAsync(resolvedView, request, cacheKey, cancellationToken);
+                response = await CreateFoundResponseAsync(resolvedView, effectiveRequest, cacheKey, cancellationToken);
             }
             catch (Exception ex) when (IsMissingResourceException(ex))
             {
                 _cache.Remove(cacheKey);
                 return CdeViewResponse.Unavailable(
-                    request.ViewAddress,
-                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(request.ViewAddress, _options.ContainerName));
+                    effectiveRequest.ViewAddress,
+                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
             }
 
             if (ttlSeconds > 0)
@@ -201,6 +234,20 @@ public sealed class BlobStaticCdeViewProvider(
                 (rfe.Status == 404 ||
                  string.Equals(rfe.ErrorCode, "BlobNotFound", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(rfe.ErrorCode, "ContainerNotFound", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static string StripSchemePrefix(string? viewAddress)
+    {
+        if (string.IsNullOrWhiteSpace(viewAddress))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = viewAddress.Trim();
+        var prefix = $"{ConnectorId}://";
+        return trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? trimmed[prefix.Length..]
+            : trimmed;
     }
 
     private string BuildCacheKey(string viewAddress) =>

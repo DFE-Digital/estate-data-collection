@@ -21,6 +21,13 @@ public sealed class ContractGroupProfile
     /// </summary>
     public Dictionary<string, bool> StepDefaults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether individual schemas belonging to this contract group may disable or narrow operations on
+    /// <see cref="Workflow.WorkflowStepGovernanceTier.GroupGoverned"/> steps (ADR 0032).
+    /// Defaults to <c>false</c> (fail-closed).
+    /// </summary>
+    public bool AllowSchemaOptOut { get; set; } = false;
+
     public ContractAnalyserProfile AnalyserProfile { get; set; } = ContractAnalyserProfile.CreateSubmissionDefault();
 
     public SchemaUpdatePolicy UpdatePolicy { get; set; } = SchemaUpdatePolicy.CreateSubmissionDefault();

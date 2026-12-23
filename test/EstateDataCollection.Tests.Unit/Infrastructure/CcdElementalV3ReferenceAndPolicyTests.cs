@@ -40,7 +40,7 @@ public sealed class CcdElementalV3ReferenceAndPolicyTests
         indexRepo.ReadSiblingPayloadAsync(siblingEntry, Arg.Any<CancellationToken>())
             .Returns(Result<string?>.Success("""{"sites":[{"id":"SITE-MAIN","blocks":[{"id":"BLK-A"},{"id":"BLK-B"}]}]}"""));
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(),
             identifierIndexRepository: indexRepo,

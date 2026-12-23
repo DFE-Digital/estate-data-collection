@@ -19,6 +19,12 @@ public sealed record CdeViewQuerySpec
     public required string ViewAddress { get; init; }
 
     /// <summary>
+    /// Optional explicit <c>ICdeViewConnector</c> name (e.g. <c>blob-static</c>) overriding default view routing.
+    /// When omitted, connector selection is controlled via <c>CdeView:ViewRoutes</c> or <c>CdeView:DefaultConnector</c>.
+    /// </summary>
+    public string? Connector { get; init; }
+
+    /// <summary>
     /// Optional column filter predicates where values may be literal strings or context/payload tokens
     /// such as <c>$identifier.value</c>, <c>$identifier.type</c>, or <c>$.school.urn</c>.
     /// </summary>

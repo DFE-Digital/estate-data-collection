@@ -8,6 +8,7 @@ using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Steps;
 
@@ -18,6 +19,8 @@ public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
     public override string StepName => Address;
 
     public override bool DefaultEnabled => true;
+
+    public override WorkflowStepGovernanceTier GovernanceTier => WorkflowStepGovernanceTier.GroupGoverned;
 
     public override SubmissionProcessDescriptor ProcessDescriptor => SubmissionProcessCatalog.IdentifierExtractor;
 

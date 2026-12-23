@@ -705,6 +705,7 @@ public sealed partial class SchemaVerificationService
                string.Equals(id, WorkflowStepIds.CrossSubmissionEnrichment, StringComparison.OrdinalIgnoreCase) ||
                string.Equals(id, WorkflowStepIds.ReferenceDataEnrichment, StringComparison.OrdinalIgnoreCase) ||
                string.Equals(id, WorkflowStepIds.CdeViewEnrichment, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, WorkflowStepIds.SubmissionFilesEnrichment, StringComparison.OrdinalIgnoreCase) ||
                string.Equals(trace.Descriptor.Kind, ValidationEngineKinds.ContextEnrichment, StringComparison.OrdinalIgnoreCase);
     }
 

@@ -1,11 +1,13 @@
 ---
-status: "proposed"
-sub-status: "planned"
-date: 2026-12-07
+status: "accepted"
+sub-status: "implemented"
+date: 2026-12-15
 decision-makers: ["Chris Kelly"]
 ---
 
 # 23. Dual-Storage File Management, Permanent File Envelopes, and Public-Owned Defender Triage
+
+> **Evolution Note:** Extended and refined by [ADR 0031](0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md), [ADR 0032](0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md), and [ADR 0033](0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md) for consolidated configuration (`Files` / `Blob:Landing`), composable file pipelines (`file-upload-preflight`, triage pipelines), coordinator-driven `IFileValidator`/`IFileInspector` plugins, `ambient.files.*` rule context, and event-driven lifecycle notifications.
 
 ## Context and Problem Statement
 
@@ -24,7 +26,7 @@ How should EDC pivot and extend ADR 0010 to support private-endpoint Core storag
 * **Core Network Isolation:** Untrusted external file bytes must never enter the Private-Endpoint-only Core Storage Account before passing Defender malware scanning and post-scan structural validation.
 * **Least-Privilege Host Boundary:** All file management endpoints and triage workflows reside on the Public ingestion side; Admin remains strictly read-only for monitoring file status, audit trails, and security alerts.
 * **Configurable Infrastructure & Policy:** Quarantine retention vs immediate deletion, file size/count limits, allowed file types, download availability, and audit verbosity must all be externally configurable via strongly-typed `IOption<T>` ([ADR 0007](0007-centralised-configuration-and-strongly-typed-options.md)), with schema-level overrides on `SchemaMetadata`.
-* **Opt-In by Default:** Schemas do not accept file attachments unless explicitly enabled (`Files:Upload:DefaultSchemaFilesEnabled = false` by default).
+* **Opt-In by Default:** Schemas do not accept file attachments unless explicitly enabled (`Files:DefaultSchemaFilesEnabled = false` by default).
 * **Permanent File Envelopes & Universal Auditing:** Every initiated upload creates a permanent file envelope with a unique UUIDv7 `fileId`, and every HTTP call or background event records a `SubmissionAuditEntry` in `payloads/{submissionId}/audit/`.
 * **Zero Unsafe Exposure:** Raw Defender malware names, internal blob paths, and quarantine locations are never returned by Public API endpoints.
 
@@ -51,7 +53,7 @@ Chosen option: **"Option 1: Dual Storage Accounts (Public-Ingress Landing + Priv
      - `processed/{partition}/schema={name}/v={v}/{submissionId}/files/{fileId}_{sanitisedName}`: **Clean promoted binaries only**.
      - `processed/{partition}/schema={name}/v={v}/{submissionId}/manifest.json`: Frozen submission file manifest listing promoted clean files and safe, redacted mentions/counts of rejected/unsafe files (zero sensitive Defender details).
      - `processed/{partition}/schema={name}/v={v}/{submissionId}.json`: Written **last** with attachment metadata (`has_attachments`, `attachment_count`, `manifest_blob_path`) so downstream CDE triggers never race.
-     - `organisations/security-flags/{orgKey}/{ts}_{eventId}.json`: Append-only security incident records decoupled from any Surveyor Organisation Envelope schema via `IActorOrganisationKeyResolver`.
+     - `organisations/security-flags/{orgKey}/{ts}_{eventId}.json`: Append-only security incident records keyed from `IActorContext.ActorId` (via `ActorContextExtensions.GetOwnerOrganisationKey()`, sanitised into a blob path segment inside `SubmissionBlobPathResolver`), ready to switch to DSI "Works with" / SO Envelope organisation IDs when available.
 
 2. **Host Boundary (Public Ingestion vs Read-Only Admin):**
    - `EstateDataCollection.AzureFunctions.Public` hosts all file management HTTP routes (`POST /api/submissions/{id}/files`, `GET /api/submissions/{id}/files`, `GET /api/submissions/{id}/files/{fileId}`, `DELETE /api/submissions/{id}/files/{fileId}`, plus optional config-gated `GET .../content`), enriched submission status/check/finalise flows, and the Event Grid triage triggers (`BlobCreated` → `Scanning`, `MalwareScanningResult` → validate/promote or quarantine/delete).
@@ -63,17 +65,17 @@ Chosen option: **"Option 1: Dual Storage Accounts (Public-Ingress Landing + Priv
    - Public API responses project from a safe DTO that omits raw Defender malware names, internal blob names, and quarantine paths.
 
 4. **Per-Schema File Policy (`SchemaFilePolicy`) & Workflow Engine Rule Integration:**
-   - `SchemaMetadata` gains an optional `SchemaFilePolicy? FilePolicy` (defaulting to `Files:Upload:DefaultSchemaFilesEnabled = false` when omitted).
-   - Schemas that opt in can define schema-specific allowed file extensions (validated against the platform security allowlist/deny-list), size/count limits (bounded by platform ceilings), named categories, and finalisation behaviour for auto-deleted unsafe/invalid files (defaulting to non-blocking `AllowAutoDeleted`, with optional `BlockUntilDismissed`).
-   - A new Workflow Engine enrichment step (`SubmissionFilesEnrichmentWorkflowStep`) injects a `$files` ambient projection into `WorkflowContext.AmbientContext` on both Draft and Finalise evaluations (and supports `ambientFixtures["$files"]` for schema regression testing), enabling quality rules to assert required file categories or payload-to-file references.
+   - `SchemaMetadata` gains an optional `SchemaFilePolicy? FilePolicy` (defaulting to `Files:DefaultSchemaFilesEnabled = false` when omitted), parsed from ODCS `customProperties` (`filePolicy`) or Admin API DTOs, subject to monotonic platform policy ceilings ([ADR 0032](0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md)).
+   - Schemas that opt in can define schema-specific allowed file extensions (strict subset of `Files:AllowedFileTypes`; always-denied extensions can never be permitted), size/count limits (clamped to platform ceilings), named categories, and finalisation behaviour for auto-deleted unsafe/invalid files (defaulting to non-blocking `AllowAutoDeleted`, with optional `BlockUntilDismissed`).
+   - A new Workflow Engine enrichment step (`SubmissionFilesEnrichmentWorkflowStep`) injects an `ambient.files.*` (plus shorthand `files.*`) projection into `WorkflowContext` on submission evaluations (auto-enabled when `SchemaFilePolicy.Enabled == true`, and supporting `ambientFixtures["files"]` for schema regression testing).
 
 5. **Universal Submission Auditing:**
-   - Every file HTTP request and background triage event executes through an `IAuditedSubmissionRequest` use case wrapped by `SubmissionUseCaseAuditDecorator`, recording `SubmissionAuditEntry` items into `payloads/{submissionId}/audit/`.
+   - Every file HTTP request and background triage event executes through an `IAuditedSubmissionRequest` use case wrapped by `ExecutionScopeDecorator<TResult, TRequest>`, recording `SubmissionAuditEntry` items into `payloads/{submissionId}/audit/` (and mirroring into `processed/{bundlePrefix}audit/` for finalised submissions). Read endpoints honour `Files:ReadAuditMode` (`None | ResponsesOnly | All`) via `ExecutionScope.SuppressAudit()`.
 
 6. **Future-Iteration Seams (Out of Scope for Initial Delivery):**
-   - Outbound M2M webhooks (parked behind an `IFileLifecycleNotifier` no-op seam).
-   - Non-destructive post-scan file size optimisation (parked behind the `PostProcessing` state).
-   - Public file content download (disabled by default via `Files:Download:Enabled = false`; when enabled, streams through `Public` since Core Storage is Private-Endpoint-only).
+   - Outbound M2M webhooks (dispatched as typed `IEvent`s — `FileTriagedEvent`, `FilePromotedEvent` — through `IPipelineDispatcher.DispatchEventAsync` rather than a dedicated notifier interface).
+   - Non-destructive post-scan file size optimisation (parked behind an optional `SchemaConfigurable` pipeline step).
+   - Public file content download (disabled by default via `Files:Download:Enabled = false`; when enabled, streams non-buffered bytes through `Public` since Core Storage is Private-Endpoint-only).
 
 ### Consequences
 

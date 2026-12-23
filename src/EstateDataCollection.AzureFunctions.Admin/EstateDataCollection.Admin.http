@@ -151,6 +151,69 @@ x-functions-key: {{adminFunctionKey}}
 }
 
 
+### 2.8 Update Schema Details — File Policy & Validation Policy (Without Changing Lifecycle State)
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "validationPolicy": {
+    "steps": {
+      "file-metadata-inspection": { "enabled": true },
+      "submission-files-enrichment": { "enabled": true }
+    }
+  },
+  "filePolicy": {
+    "enabled": true,
+    "allowedExtensions": [".pdf", ".jpg", ".jpeg", ".png", ".docx", ".csv"],
+    "maxFileSizeMb": 25,
+    "maxSubmissionTotalSizeMb": 200,
+    "maxFilesPerSubmission": 20,
+    "unsafeFileFinalisationPolicy": "BlockUntilDismissed",
+    "invalidFileFinalisationPolicy": "BlockUntilDismissed",
+    "extractGpsCoordinates": false,
+    "categories": [
+      {
+        "name": "supporting-evidence",
+        "description": "Supporting PDF survey reports",
+        "allowedExtensions": [".pdf"],
+        "maxFileSizeMb": 25,
+        "maxFiles": 5,
+        "minFiles": 1,
+        "required": true
+      }
+    ]
+  }
+}
+
+
+### 2.8b Reject Invalid File Policy Update (Platform Ceiling / Denied Extension -> 422)
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "filePolicy": {
+    "enabled": true,
+    "allowedExtensions": [".pdf", ".exe"],
+    "maxFileSizeMb": 999,
+    "extractGpsCoordinates": true
+  }
+}
+
+
+### 2.8c Disable File Policy on Schema Version
+PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+Content-Type: application/json
+x-functions-key: {{adminFunctionKey}}
+
+{
+  "filePolicy": {
+    "enabled": false
+  }
+}
+
+
 ### 2.8 Deprecate Schema Version
 PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
 Content-Type: application/json

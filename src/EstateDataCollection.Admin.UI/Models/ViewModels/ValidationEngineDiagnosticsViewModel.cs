@@ -208,6 +208,7 @@ public sealed record ValidationEngineDiagnosticsViewModel(
         return outcome switch
         {
             SubmissionProcessOutcome.Succeeded => "govuk-tag govuk-tag--green",
+            SubmissionProcessOutcome.AwaitingExternal => "govuk-tag govuk-tag--blue",
             SubmissionProcessOutcome.ValidationErrorsFound => "govuk-tag govuk-tag--yellow",
             SubmissionProcessOutcome.Failed => "govuk-tag govuk-tag--red",
             SubmissionProcessOutcome.Skipped

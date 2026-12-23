@@ -10,6 +10,7 @@ using EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 using EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 using EstateDataCollection.AzureFunctions.Public.Routes;
 using EstateDataCollection.Common.Security;
+using EstateDataCollection.Domain.Organisations;
 using EstateDataCollection.Domain.Submission;
 using EstateDataCollection.Tests.Common.Builders;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -239,6 +240,13 @@ public sealed class SubmissionAuditTrailIntegrationTests(AzuriteFixture fixture)
             {
                 ["surveyorOrg"] = "DfE North"
             });
+        actorContext.SetActorEnvelope(new ActorEnvelope(
+            OrgKey: "sub-surveyor-01",
+            DisplayName: "Northern Estates Survey",
+            Status: OrganisationStatus.Active,
+            IsRegisteredEnvelope: true,
+            ResolutionSource: "TestFixture",
+            ActorType: ActorType.Surveyor));
 
         Guid subId;
         try

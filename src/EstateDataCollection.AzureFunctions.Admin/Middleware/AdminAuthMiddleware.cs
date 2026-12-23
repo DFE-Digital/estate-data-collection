@@ -140,7 +140,7 @@ public sealed class AdminAuthMiddleware(
                 await WriteApiProblemAsync(
                     httpContext,
                     StatusCodes.Status401Unauthorized,
-                    "Auth.Unauthorized",
+                    "Auth.Unauthorised",
                     "A valid Microsoft Entra ID credential is required.");
             }
             else

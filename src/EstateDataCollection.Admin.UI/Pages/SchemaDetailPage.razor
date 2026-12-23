@@ -18,7 +18,7 @@
             </div>
         </div>
 
-        @if (Model.IsDeleted)
+        if (Model.IsDeleted)
         {
             <div class="govuk-warning-text govuk-!-margin-bottom-4" id="schema-deleted-tombstone">
                 <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
@@ -183,8 +183,8 @@
                             else
                             {
                                 <span>
-                                    Type: <strong>@Model.IdentifierType</strong>,
-                                    Pointer: <code class="dfe-code-badge">@Model.IdentifierPointerDisplay</code>,
+                                    Type: <strong>@Model.IdentifierType</strong> <br />
+                                    Pointer: <code class="dfe-code-badge">@Model.IdentifierPointerDisplay</code> <br />
                                     Required: <strong>@Model.IdentifierRequiredDisplay</strong>
                                 </span>
                             }
@@ -193,9 +193,19 @@
                     <div class="govuk-summary-list__row">
                         <dt class="govuk-summary-list__key">Validation policy</dt>
                         <dd class="govuk-summary-list__value">
-                            Fail-on minimum severity: <strong>@Model.FailOnMinimumSeverityDisplay</strong> &bull;
-                            Draft cross-submission policy: <strong>@Model.CrossSubmissionDraftPolicyDisplay</strong> &bull;
+                            Fail-on minimum severity: <strong>@Model.FailOnMinimumSeverityDisplay</strong> <br />
+                            Draft cross-submission policy: <strong>@Model.CrossSubmissionDraftPolicyDisplay</strong> <br />
                             Numeric tolerance override: <strong>@Model.NumericToleranceOverrideDisplay</strong>
+                        </dd>
+                    </div>
+                    <div class="govuk-summary-list__row">
+                        <dt class="govuk-summary-list__key">File attachments policy</dt>
+                        <dd class="govuk-summary-list__value">
+                            <strong class="@Model.FilePolicyTagCssClass govuk-!-margin-bottom-1">@Model.FilePolicyTagText</strong> <br />
+                            @foreach(var (key, value) in Model.FilePolicySummaryDisplay)
+                            {
+                                <text>@($"{key}:")</text> <strong>@value</strong> <br />
+                            }
                         </dd>
                     </div>
                     @if (Model.HasSignedOff)
@@ -218,8 +228,8 @@
                             <strong>@Model.ValidFixturesCount</strong> valid, <strong>@Model.InvalidFixturesCount</strong> invalid
                             @if (Model.HasLastTestRun)
                             {
-                                <span class="govuk-!-margin-left-2">
-                                    &bull; Last run:
+                                <span>
+                                    <br /> Last run:
                                     <strong class="@Model.LastTestRunTagCssClass">@Model.LastTestRunTagText</strong>
                                     <span>@Model.LastTestRunTimestampDisplay</span>
                                 </span>

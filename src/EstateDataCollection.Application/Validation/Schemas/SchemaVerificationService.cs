@@ -25,13 +25,16 @@ public sealed partial class SchemaVerificationService(
     IContractConsistencyAnalyser consistencyAnalyser,
     IPipelineDispatcher pipelineDispatcher,
     IOptions<ValidationOptions> validationOptions,
-    SchemaVerificationServiceInstrumentation instrumentation
+    SchemaVerificationServiceInstrumentation instrumentation,
+    IOptions<FileManagementOptions>? fileManagementOptions = null
 ) : ISchemaVerificationService
 {
     private static readonly JsonSerializerOptions RuleJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly ValidationOptions _validationOptions =
         (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
+    private readonly FileManagementOptions _fileManagementOptions =
+        fileManagementOptions?.Value ?? new FileManagementOptions();
     private readonly SchemaVerificationServiceInstrumentation _instrumentation =
         instrumentation ?? throw new ArgumentNullException(nameof(instrumentation));
 
@@ -51,7 +54,7 @@ public sealed partial class SchemaVerificationService(
     private readonly IPipelineDispatcher _pipelineDispatcher =
         pipelineDispatcher ?? throw new ArgumentNullException(nameof(pipelineDispatcher));
 
-    public async Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
+    public Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
         string? rawSchemaJson,
         string? rawRulesJson,
         IReadOnlyList<string> sampleValidPayloads,
@@ -61,6 +64,31 @@ public sealed partial class SchemaVerificationService(
         SchemaValidationPolicy? validationPolicy = null,
         IReadOnlyDictionary<string, JsonNode?>? ambientFixtures = null,
         ContractGroupProfile? groupProfile = null)
+    {
+        return VerifyCandidateSchemaAsync(
+            rawSchemaJson,
+            rawRulesJson,
+            sampleValidPayloads,
+            sampleInvalidPayloads,
+            identifierConfig,
+            cancellationToken,
+            validationPolicy,
+            ambientFixtures,
+            groupProfile,
+            filePolicy: null);
+    }
+
+    public async Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
+        string? rawSchemaJson,
+        string? rawRulesJson,
+        IReadOnlyList<string> sampleValidPayloads,
+        IReadOnlyList<string> sampleInvalidPayloads,
+        SchemaIdentifierConfig? identifierConfig,
+        CancellationToken cancellationToken,
+        SchemaValidationPolicy? validationPolicy,
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures,
+        ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? filePolicy)
     {
         var effectiveAnalyserProfile = groupProfile?.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault();
 
@@ -128,6 +156,7 @@ public sealed partial class SchemaVerificationService(
         }
 
         SchemaValidationPolicy? odcsValidationPolicy = null;
+        SchemaFilePolicy? odcsFilePolicy = null;
         if (!string.IsNullOrWhiteSpace(rawSchemaJson) && _odcsParser.IsOdcsYaml(rawSchemaJson))
         {
             var odcsResult = _odcsParser.Parse(rawSchemaJson);
@@ -153,6 +182,7 @@ public sealed partial class SchemaVerificationService(
 
             rawSchemaJson = odcsResult.Value.GeneratedSchemaJson;
             odcsValidationPolicy = odcsResult.Value.ValidationPolicy;
+            odcsFilePolicy = odcsResult.Value.FilePolicy;
             if (string.IsNullOrWhiteSpace(rawRulesJson) && !string.IsNullOrWhiteSpace(odcsResult.Value.GeneratedRulesJson))
             {
                 rawRulesJson = odcsResult.Value.GeneratedRulesJson;
@@ -192,6 +222,7 @@ public sealed partial class SchemaVerificationService(
         }
 
         var effectivePolicy = (validationPolicy ?? odcsValidationPolicy ?? SchemaValidationPolicy.Default).Normalise();
+        var effectiveFilePolicy = (filePolicy ?? odcsFilePolicy)?.Normalise();
 
         var alignmentInputConfig = effectiveAnalyserProfile.IdentifierAlignment == AnalyserCheckSeverity.Off && identifierConfig is null
             ? SchemaIdentifierConfig.Disabled()
@@ -237,14 +268,15 @@ public sealed partial class SchemaVerificationService(
             }
         }
 
-        if (candidateRules is { Count: > 0 })
+        if (candidateRules is { Count: > 0 } || effectivePolicy.Steps is { Count: > 0 } || effectiveFilePolicy is not null)
         {
             RunConsistencyCheck(
                 candidateSchema is not null ? rawSchemaJson : null,
-                candidateRules,
+                candidateRules ?? [],
                 effectiveAnalyserProfile,
                 effectivePolicy,
                 groupProfile,
+                effectiveFilePolicy,
                 consistencyTrace,
                 analyserFindings,
                 syntaxErrors,
@@ -485,19 +517,30 @@ public sealed partial class SchemaVerificationService(
         ContractAnalyserProfile analyserProfile,
         SchemaValidationPolicy effectivePolicy,
         ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? effectiveFilePolicy,
         EngineRunState consistencyTrace,
         List<ValidationError> analyserFindings,
         List<ValidationMessage> syntaxErrors,
         List<ValidationMessage> warnings)
     {
         var consistencyStart = Stopwatch.GetTimestamp();
-        var consistencyReport = _consistencyAnalyser.Analyse(
-            rawSchemaJson,
-            candidateRules,
-            analyserProfile,
-            effectivePolicy,
-            _validationOptions,
-            groupProfile);
+        var consistencyReport = effectiveFilePolicy is not null
+            ? _consistencyAnalyser.Analyse(new ContractConsistencyAnalysisRequest(
+                RawSchemaJson: rawSchemaJson,
+                Rules: candidateRules,
+                Profile: analyserProfile,
+                ValidationPolicy: effectivePolicy,
+                ValidationOptions: _validationOptions,
+                GroupProfile: groupProfile,
+                FilePolicy: effectiveFilePolicy,
+                FileManagementOptions: _fileManagementOptions))
+            : _consistencyAnalyser.Analyse(
+                rawSchemaJson,
+                candidateRules,
+                analyserProfile,
+                effectivePolicy,
+                _validationOptions,
+                groupProfile);
         consistencyTrace.ElapsedTicks += Stopwatch.GetTimestamp() - consistencyStart;
         consistencyTrace.ItemsEvaluated += candidateRules.Count;
 

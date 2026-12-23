@@ -56,6 +56,7 @@ public sealed class ContractGroupOptions : IOption<ContractGroupOptions>
             StepDefaults = profile.StepDefaults is { Count: > 0 }
                 ? new Dictionary<string, bool>(profile.StepDefaults, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+            AllowSchemaOptOut = profile.AllowSchemaOptOut,
             AnalyserProfile = profile.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault(),
             UpdatePolicy = profile.UpdatePolicy ?? SchemaUpdatePolicy.CreateSubmissionDefault()
         };

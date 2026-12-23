@@ -102,6 +102,152 @@ public abstract class FunctionEndpointBase(
         return actionResult;
     }
 
+    /// <summary>
+    /// Executes a use case while allowing the endpoint to apply custom HTTP response headers
+    /// (<c>Location</c>, <c>Retry-After</c>, <c>ETag</c>, <c>Cache-Control</c>) and optionally short-circuit
+    /// with <c>304 Not Modified</c> when conditional-GET caching matches.
+    /// </summary>
+    protected async Task<IActionResult> ExecuteWithHeadersAsync<TRequest, TUseCaseResult, TResponse>(
+        string endpointName,
+        HttpRequest http,
+        IUseCase<TUseCaseResult, TRequest> useCase,
+        Func<Task<Result<TRequest>>> bindRequestAsync,
+        Func<TUseCaseResult, Result<TResponse>> mapResult,
+        int successStatusCode = StatusCodes.Status200OK,
+        Action<HttpResponse, TUseCaseResult>? applyHeaders = null,
+        Func<TUseCaseResult, bool>? isNotModified = null,
+        string? context = null,
+        CancellationToken cancellationToken = default)
+    {
+        _instrumentation.EndpointInvoked(endpointName, context ?? "default");
+
+        Result<TRequest> bindResult;
+        try
+        {
+            bindResult = await bindRequestAsync();
+        }
+        catch (RequestBodyTooLargeException ex)
+        {
+            _instrumentation.EndpointBindingFailed(endpointName, "Payload.TooLarge", ex.Message);
+            var problem = HttpRequestExtensions.CreatePayloadTooLargeProblem(ex.MaxSizeBytes, PathString.Empty);
+            _instrumentation.EndpointCompleted(endpointName, StatusCodes.Status413PayloadTooLarge);
+            return new ObjectResult(ApiResponse<TResponse>.Failure(problem))
+            {
+                StatusCode = StatusCodes.Status413PayloadTooLarge
+            };
+        }
+
+        if (bindResult.IsFailure)
+        {
+            _instrumentation.EndpointBindingFailed(
+                endpointName,
+                bindResult.Error.Code,
+                bindResult.Error.Description);
+
+            var bindErrorResult = Result<TResponse>.Failure(bindResult.Error).ToActionResult(successStatusCode);
+            _instrumentation.EndpointCompleted(
+                endpointName,
+                (bindErrorResult as ObjectResult)?.StatusCode ?? StatusCodes.Status400BadRequest);
+            return bindErrorResult;
+        }
+
+        var result = await useCase.ExecuteAsync(bindResult.Value, cancellationToken);
+        if (result.IsFailure)
+        {
+            var failureResult = Result<TResponse>.Failure(result.Error).ToActionResult(successStatusCode);
+            _instrumentation.EndpointCompleted(
+                endpointName,
+                (failureResult as ObjectResult)?.StatusCode ?? StatusCodes.Status400BadRequest);
+            return failureResult;
+        }
+
+        applyHeaders?.Invoke(http.HttpContext.Response, result.Value);
+
+        if (isNotModified is not null && isNotModified(result.Value))
+        {
+            _instrumentation.EndpointCompleted(endpointName, StatusCodes.Status304NotModified);
+            return new StatusCodeResult(StatusCodes.Status304NotModified);
+        }
+
+        var mapped = mapResult(result.Value);
+        var actionResult = mapped.ToActionResult(successStatusCode);
+        _instrumentation.EndpointCompleted(
+            endpointName,
+            (actionResult as ObjectResult)?.StatusCode ?? successStatusCode);
+
+        return actionResult;
+    }
+
+    /// <summary>
+    /// Executes a use case returning a non-buffered binary stream and writes a hardened attachment
+    /// <see cref="FileStreamResult"/> (<c>Content-Disposition: attachment</c>, <c>X-Content-Type-Options: nosniff</c>,
+    /// <c>Cache-Control: no-store</c>) without buffering the payload into memory.
+    /// </summary>
+    protected async Task<IActionResult> ExecuteFileStreamAsync<TRequest, TUseCaseResult>(
+        string endpointName,
+        HttpRequest http,
+        IUseCase<TUseCaseResult, TRequest> useCase,
+        Func<Task<Result<TRequest>>> bindRequestAsync,
+        Func<TUseCaseResult, (Stream Stream, string ContentType, string FileName, long? ContentLength, string? ETag)> extractStream,
+        string? context = null,
+        CancellationToken cancellationToken = default)
+    {
+        _instrumentation.EndpointInvoked(endpointName, context ?? "default");
+
+        var bindResult = await bindRequestAsync();
+        if (bindResult.IsFailure)
+        {
+            _instrumentation.EndpointBindingFailed(
+                endpointName,
+                bindResult.Error.Code,
+                bindResult.Error.Description);
+
+            var bindErrorResult = Result<object>.Failure(bindResult.Error).ToActionResult(StatusCodes.Status200OK);
+            _instrumentation.EndpointCompleted(
+                endpointName,
+                (bindErrorResult as ObjectResult)?.StatusCode ?? StatusCodes.Status400BadRequest);
+            return bindErrorResult;
+        }
+
+        var result = await useCase.ExecuteAsync(bindResult.Value, cancellationToken);
+        if (result.IsFailure)
+        {
+            var failureResult = Result<object>.Failure(result.Error).ToActionResult(StatusCodes.Status200OK);
+            _instrumentation.EndpointCompleted(
+                endpointName,
+                (failureResult as ObjectResult)?.StatusCode ?? StatusCodes.Status400BadRequest);
+            return failureResult;
+        }
+
+        var (stream, contentType, fileName, contentLength, etag) = extractStream(result.Value);
+        var response = http.HttpContext.Response;
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+        response.Headers["Cache-Control"] = "no-store";
+        if (!string.IsNullOrWhiteSpace(etag))
+        {
+            response.Headers.ETag = etag;
+        }
+
+        if (contentLength.HasValue && contentLength.Value >= 0)
+        {
+            response.ContentLength = contentLength.Value;
+        }
+
+        _instrumentation.EndpointCompleted(endpointName, StatusCodes.Status200OK);
+        return new FileStreamResult(stream, contentType)
+        {
+            FileDownloadName = fileName,
+            EnableRangeProcessing = false
+        };
+    }
+
+    protected static string? GetIfNoneMatchHeader(HttpRequest http)
+    {
+        return http.Headers.TryGetValue("If-None-Match", out var values)
+            ? values.ToString()
+            : null;
+    }
+
     protected async Task<IActionResult> ExecuteAsync<TResponse>(
         string endpointName,
         Func<CancellationToken, Task<Result<TResponse>>> handlerAsync,

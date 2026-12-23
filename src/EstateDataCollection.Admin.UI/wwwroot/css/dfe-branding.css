@@ -171,6 +171,39 @@
   border-top-color: #4c2c92;
 }
 
+.dfe-stat-card--warning {
+  border-top-color: #f47738;
+}
+
+.dfe-stat-card--danger {
+  border-top-color: #d4351c;
+}
+
+.dfe-copy-button {
+  appearance: none;
+  background-color: #f3f2f1;
+  border: 1px solid #505a5f;
+  border-radius: 2px;
+  color: #0b0c0c;
+  cursor: pointer;
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 8px;
+}
+
+.dfe-copy-button:hover {
+  background-color: #dbdad9;
+}
+
+.dfe-copy-button:focus {
+  outline: 3px solid transparent;
+  background-color: #ffdd00;
+  border-color: #0b0c0c;
+  box-shadow: 0 -2px #ffdd00, 0 4px #0b0c0c;
+}
+
 .dfe-stat-card__value {
   display: block;
   font-family: "GDS Transport", arial, sans-serif;

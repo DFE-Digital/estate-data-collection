@@ -40,4 +40,14 @@ public sealed record AdminPageMeta(
         string.Equals(ActiveNav, "workflows", StringComparison.OrdinalIgnoreCase)
             ? "dfe-service-nav__link dfe-service-nav__link--active"
             : "dfe-service-nav__link";
+
+    public string WorkflowBookmarksNavLinkCssClass =>
+        string.Equals(ActiveNav, "bookmarks", StringComparison.OrdinalIgnoreCase)
+            ? "dfe-service-nav__link dfe-service-nav__link--active"
+            : "dfe-service-nav__link";
+
+    public string AlertsNavLinkCssClass =>
+        string.Equals(ActiveNav, "alerts", StringComparison.OrdinalIgnoreCase)
+            ? "dfe-service-nav__link dfe-service-nav__link--active"
+            : "dfe-service-nav__link";
 }

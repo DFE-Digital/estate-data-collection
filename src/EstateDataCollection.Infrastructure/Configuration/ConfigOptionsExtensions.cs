@@ -12,11 +12,21 @@ public static class ConfigOptionsExtensions
     public static IServiceCollection AddConfigOptions(
         this IServiceCollection services, params Assembly[] assemblies)
     {
+        return services.AddConfigOptions(excludedTypes: null, assemblies);
+    }
+
+    public static IServiceCollection AddConfigOptions(
+        this IServiceCollection services,
+        IReadOnlySet<Type>? excludedTypes,
+        params Assembly[] assemblies)
+    {
+        bool IsIncluded(Type type) => excludedTypes is null || !excludedTypes.Contains(type);
+
         // Use Scrutor purely as a type finder
         var found = new ServiceCollection();
         found.Scan(scan => scan
             .FromAssemblies(assemblies)
-            .AddClasses(c => c.AssignableTo(typeof(IOption<>)), publicOnly: false)
+            .AddClasses(c => c.AssignableTo(typeof(IOption<>)).Where(IsIncluded), publicOnly: false)
             .AsSelf());
 
         var register = typeof(ConfigOptionsExtensions)
@@ -30,7 +40,7 @@ public static class ConfigOptionsExtensions
         var runtimeValidators = new ServiceCollection();
         runtimeValidators.Scan(scan => scan
             .FromAssemblies(assemblies)
-            .AddClasses(c => c.AssignableTo(typeof(IRuntimeOptionsValidator<>)), publicOnly: false)
+            .AddClasses(c => c.AssignableTo(typeof(IRuntimeOptionsValidator<>)).Where(IsIncluded), publicOnly: false)
             .AsImplementedInterfaces());
 
         var registerRuntimeLogger = typeof(ConfigOptionsExtensions)
@@ -54,7 +64,7 @@ public static class ConfigOptionsExtensions
         var validators = new ServiceCollection();
         validators.Scan(scan => scan
             .FromAssemblies(assemblies)
-            .AddClasses(c => c.AssignableTo(typeof(IValidateOptions<>)), publicOnly: false)
+            .AddClasses(c => c.AssignableTo(typeof(IValidateOptions<>)).Where(IsIncluded), publicOnly: false)
             .AsImplementedInterfaces());
 
         foreach (var descriptor in validators)
@@ -68,6 +78,21 @@ public static class ConfigOptionsExtensions
             }
         }
 
+        return services;
+    }
+
+    /// <summary>
+    /// Explicitly registers a single host-specific <see cref="IOption{TSelf}"/> together with its
+    /// <see cref="IRuntimeOptionsValidator{TOptions}"/> and non-crashing startup validation logger.
+    /// </summary>
+    public static IServiceCollection AddRuntimeValidatedOption<TOptions, TValidator>(
+        this IServiceCollection services)
+        where TOptions : class, IOption<TOptions>
+        where TValidator : class, IRuntimeOptionsValidator<TOptions>
+    {
+        Register<TOptions>(services);
+        services.TryAddSingleton<IRuntimeOptionsValidator<TOptions>, TValidator>();
+        RegisterRuntimeValidationLogger<TOptions>(services);
         return services;
     }
 

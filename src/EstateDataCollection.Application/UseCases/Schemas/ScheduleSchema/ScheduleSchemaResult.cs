@@ -11,5 +11,6 @@ public sealed record ScheduleSchemaResult(
     DateTimeOffset? EffectiveToUtc,
     string Sha256Hash,
     SchemaIdentifierConfig? IdentifierConfig = null,
-    SchemaValidationPolicy? ValidationPolicy = null
+    SchemaValidationPolicy? ValidationPolicy = null,
+    SchemaFilePolicy? FilePolicy = null
 );

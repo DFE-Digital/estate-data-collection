@@ -16,9 +16,17 @@ using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.Workflow.Engine.Contexts;
 
-public sealed class WorkflowContext
+/// <summary>
+/// Pipeline-agnostic execution context holding shared orchestration state, typed <see cref="IWorkflowContextItem"/>
+/// bags, issues, step outcomes, and execution traces (ADR 0028, ADR 0031).
+/// Schema-backed payload pipelines attach <see cref="SchemaContextItem"/>, <see cref="PayloadContextItem"/>,
+/// <see cref="SubmissionFlowContextItem"/>, and <see cref="AmbientRuleContextItem"/>; non-payload pipelines
+/// construct contexts via <see cref="Create"/> with only the items they require.
+/// </summary>
+public sealed class WorkflowContext : IAsyncDisposable
 {
     private readonly Dictionary<Type, IWorkflowContextItem> _contextItems = [];
+    private bool _disposed;
 
     public WorkflowContext(
         WorkflowOperationKind operationKind,
@@ -31,42 +39,150 @@ public sealed class WorkflowContext
         ContractGroupProfile? groupProfile = null,
         IReadOnlyDictionary<string, string>? scopeContext = null,
         WorkflowErrorPolicy errorPolicy = WorkflowErrorPolicy.Hard)
+        : this(
+            pipelineName: pipelineName,
+            operationKind: operationKind,
+            options: options,
+            groupProfile: groupProfile,
+            scopeContext: scopeContext,
+            errorPolicy: errorPolicy,
+            failOnMinimumSeverity: schema.Metadata.EffectiveValidationPolicy.FailOnMinimumSeverity)
     {
-        OperationKind = operationKind;
-        Schema = schema;
-        RawPayloadJson = rawPayloadJson;
-        Options = options ?? new ValidationOptions();
-        Policy = schema.Metadata.EffectiveValidationPolicy;
-        GroupProfile = groupProfile;
-        SubmissionId = submissionId;
-        AmbientFixtures = ambientFixtures;
-        ScopeContext = scopeContext;
-        ErrorPolicy = errorPolicy;
-        PipelineName = !string.IsNullOrWhiteSpace(pipelineName)
-            ? pipelineName.Trim()
-            : operationKind switch
-            {
-                WorkflowOperationKind.SubmissionDraft => PipelineNames.SubmissionDraft,
-                WorkflowOperationKind.SubmissionStatus => PipelineNames.SubmissionStatus,
-                WorkflowOperationKind.SchemaVerify => PipelineNames.SchemaVerify,
-                _ => PipelineNames.SubmissionFinalise
-            };
+        ArgumentNullException.ThrowIfNull(schema);
 
+        SetItem(new SchemaContextItem(schema, schema.Metadata.EffectiveValidationPolicy, schema.Metadata.FilePolicy));
         SetItem(new PayloadContextItem(rawPayloadJson));
         SetItem(new SubmissionFlowContextItem(submissionId, IsDraftUpdate));
+        SetItem(new AmbientRuleContextItem(ambientFixtures: ambientFixtures));
+    }
+
+    private WorkflowContext(
+        string? pipelineName,
+        WorkflowOperationKind operationKind,
+        ValidationOptions? options,
+        ContractGroupProfile? groupProfile,
+        IReadOnlyDictionary<string, string>? scopeContext,
+        WorkflowErrorPolicy errorPolicy,
+        RuleSeverity failOnMinimumSeverity)
+    {
+        if (string.IsNullOrWhiteSpace(pipelineName))
+        {
+            PipelineName = string.Empty;
+            SetItem(NullPipelineContextItem.Instance);
+        }
+        else
+        {
+            PipelineName = pipelineName.Trim();
+        }
+
+        OperationKind = operationKind;
+        Options = options ?? new ValidationOptions();
+        GroupProfile = groupProfile;
+        ScopeContext = scopeContext;
+        ErrorPolicy = errorPolicy;
+        EffectiveFailOnMinimumSeverity = failOnMinimumSeverity;
+    }
+
+    /// <summary>
+    /// Creates a pipeline-agnostic <see cref="WorkflowContext"/> seeded purely with typed
+    /// <see cref="IWorkflowContextItem"/> instances (ADR 0031).
+    /// When <paramref name="pipelineName"/> is omitted or blank, <see cref="NullPipelineContextItem.Instance"/>
+    /// is attached so downstream consumers can fail deterministically or continue when given an explicit definition.
+    /// </summary>
+    public static WorkflowContext Create(
+        string? pipelineName,
+        WorkflowOperationKind operationKind,
+        ValidationOptions? options = null,
+        ContractGroupProfile? groupProfile = null,
+        IReadOnlyDictionary<string, string>? scopeContext = null,
+        WorkflowErrorPolicy errorPolicy = WorkflowErrorPolicy.Hard,
+        RuleSeverity failOnMinimumSeverity = RuleSeverity.Error,
+        IEnumerable<IWorkflowContextItem>? items = null,
+        Guid? submissionId = null)
+    {
+        var context = new WorkflowContext(
+            pipelineName: pipelineName,
+            operationKind: operationKind,
+            options: options,
+            groupProfile: groupProfile,
+            scopeContext: scopeContext,
+            errorPolicy: errorPolicy,
+            failOnMinimumSeverity: failOnMinimumSeverity);
+
+        if (items is not null)
+        {
+            foreach (var item in items)
+            {
+                if (item is not null)
+                {
+                    context.SetItem(item);
+                }
+            }
+        }
+
+        if (submissionId.HasValue && !context.TryGetItem<SubmissionFlowContextItem>(out _))
+        {
+            context.SetItem(new SubmissionFlowContextItem(
+                submissionId,
+                operationKind == WorkflowOperationKind.SubmissionDraft));
+        }
+
+        return context;
     }
 
     public WorkflowOperationKind OperationKind { get; }
-    public ResolvedSchema Schema { get; }
-    public string RawPayloadJson { get; }
     public ValidationOptions Options { get; }
-    public SchemaValidationPolicy Policy { get; }
     public ContractGroupProfile? GroupProfile { get; }
-    public Guid? SubmissionId { get; }
-    public IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures { get; }
     public string PipelineName { get; }
     public IReadOnlyDictionary<string, string>? ScopeContext { get; }
     public WorkflowErrorPolicy ErrorPolicy { get; }
+
+    /// <summary>
+    /// Resolved schema contract from <see cref="SchemaContextItem"/>.
+    /// Throws <see cref="InvalidOperationException"/> when accessed on a schema-less pipeline;
+    /// use <see cref="TryGetSchema"/> when schema presence is optional.
+    /// </summary>
+    public ResolvedSchema Schema => GetRequiredItem<SchemaContextItem>().Schema;
+
+    public bool TryGetSchema([NotNullWhen(true)] out ResolvedSchema? schema)
+    {
+        if (TryGetItem<SchemaContextItem>(out var schemaItem))
+        {
+            schema = schemaItem.Schema;
+            return true;
+        }
+
+        schema = null;
+        return false;
+    }
+
+    public string RawPayloadJson => GetItem<PayloadContextItem>()?.RawPayloadJson ?? string.Empty;
+
+    public SchemaValidationPolicy Policy => GetItem<SchemaContextItem>()?.Policy ?? SchemaValidationPolicy.Default;
+
+    public RuleSeverity EffectiveFailOnMinimumSeverity =>
+        TryGetItem<SchemaContextItem>(out var schemaItem)
+            ? schemaItem.Policy.FailOnMinimumSeverity
+            : field;
+
+    public Guid? SubmissionId => GetItem<SubmissionFlowContextItem>()?.SubmissionId;
+
+    public IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures =>
+        GetItem<AmbientRuleContextItem>()?.AmbientFixtures;
+
+    public Dictionary<string, JsonNode?> AmbientContext
+    {
+        get
+        {
+            if (!TryGetItem<AmbientRuleContextItem>(out var ambientItem))
+            {
+                ambientItem = new AmbientRuleContextItem();
+                SetItem(ambientItem);
+            }
+
+            return ambientItem.AmbientContext;
+        }
+    }
 
     public bool IsDraftUpdate => OperationKind == WorkflowOperationKind.SubmissionDraft;
 
@@ -105,8 +221,6 @@ public sealed class WorkflowContext
     }
 
     public SubmissionIdentifier? ExtractedIdentifier => IdentifierEvaluation?.Identifier;
-
-    public Dictionary<string, JsonNode?> AmbientContext { get; } = new(StringComparer.Ordinal);
 
     public List<ValidationError> AllIssues { get; } = [];
 
@@ -191,12 +305,9 @@ public sealed class WorkflowContext
                 $"Required workflow context item '{typeof(T).Name}' was not present on WorkflowContext.");
     }
 
-    public bool HasCriticalIssues
-    {
-        get { return AllIssues.Any(e => e.Severity == RuleSeverity.Critical); }
-    }
+    public bool HasCriticalIssues => AllIssues.Any(e => e.Severity == RuleSeverity.Critical);
 
-    public bool HasBlockingIssues => ValidationIssuesHelper.HasIssuesAtOrAbove(AllIssues, Policy.FailOnMinimumSeverity);
+    public bool HasBlockingIssues => ValidationIssuesHelper.HasIssuesAtOrAbove(AllIssues, EffectiveFailOnMinimumSeverity);
 
     public bool HasStepFailed(string stepId)
     {
@@ -210,7 +321,7 @@ public sealed class WorkflowContext
         var allIssuesSnapshot = AllIssues.ToArray();
         var engineTracesSnapshot = EngineTraces.ToArray();
         var groupedIssues = ValidationIssuesHelper.GroupBySeverity(allIssuesSnapshot);
-        var blockingIssues = ValidationIssuesHelper.GetBlockingIssues(allIssuesSnapshot, Policy.FailOnMinimumSeverity);
+        var blockingIssues = ValidationIssuesHelper.GetBlockingIssues(allIssuesSnapshot, EffectiveFailOnMinimumSeverity);
 
         return new PayloadValidationReport(
             Errors: blockingIssues,
@@ -220,5 +331,54 @@ public sealed class WorkflowContext
             Issues: groupedIssues,
             AllIssues: allIssuesSnapshot,
             ErrorPolicy: errorPolicyOverride ?? ErrorPolicy);
+    }
+
+    public WorkflowExecutionResult BuildExecutionResult(
+        IWorkflowInfoState state,
+        IReadOnlyList<SubmissionProcessExecution> processesExecuted,
+        WorkflowErrorPolicy? errorPolicyOverride = null,
+        Domain.Workflow.WorkflowSuspensionBookmark? persistedBookmark = null,
+        string? pipelineNameOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        var allIssuesSnapshot = AllIssues.ToArray();
+        var engineTracesSnapshot = EngineTraces.ToArray();
+        var blockingIssues = ValidationIssuesHelper.GetBlockingIssues(allIssuesSnapshot, EffectiveFailOnMinimumSeverity);
+        var effectivePipelineName = !string.IsNullOrWhiteSpace(pipelineNameOverride)
+            ? pipelineNameOverride.Trim()
+            : PipelineName;
+
+        return new WorkflowExecutionResult(
+            PipelineName: effectivePipelineName,
+            State: state,
+            Context: this,
+            ProcessesExecuted: processesExecuted,
+            AllIssues: allIssuesSnapshot,
+            BlockingIssues: blockingIssues,
+            EngineTraces: engineTracesSnapshot,
+            ErrorPolicy: errorPolicyOverride ?? ErrorPolicy,
+            PersistedBookmark: persistedBookmark);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (var item in _contextItems.Values)
+        {
+            if (item is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync();
+            }
+            else if (item is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
     }
 }

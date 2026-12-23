@@ -23,10 +23,12 @@ builder.UseMiddleware<ActorContextMiddleware>();
 builder.Services.AddLogging(builder.Configuration, builder.Logging);
 builder.Services.AddFunctions(typeof(Program).Assembly);
 builder.Services.TryAddSingleton<IJwtAuthPolicy, PublicJwtAuthPolicy>();
+builder.Services.AddPublicActorIdentityProviders();
 builder.Services.AddPublicOpenApiDocs(builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddDomain();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddPublicFileStorage(builder.Configuration);
 builder.Services.AddMonitoring(
     builder.Configuration,
     builder.Logging,

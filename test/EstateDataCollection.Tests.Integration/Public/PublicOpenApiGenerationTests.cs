@@ -114,7 +114,7 @@ public sealed class PublicOpenApiGenerationTests
 
         // /about is anonymous; protected endpoints require SubscriptionKey standalone
         var schemasSecurity = root.GetProperty("paths")
-            .GetProperty("/schemas")
+            .GetProperty("/contracts")
             .GetProperty("get")
             .GetProperty("security")
             .EnumerateArray()
@@ -133,13 +133,16 @@ public sealed class PublicOpenApiGenerationTests
         // Paths and per-path operations should follow integration workflow order
         var pathKeys = root.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
         pathKeys.Should().Equal(
-            "/schemas",
-            "/schemas/{schemaName}",
-            "/schemas/{schemaName}/versions/{version}",
+            "/contracts",
+            "/contracts/{schemaName}",
+            "/contracts/{schemaName}/versions/{version}",
             "/submissions/{schemeName}",
             "/submissions/{submissionId}",
             "/submissions/{submissionId}/check",
             "/submissions/{submissionId}/finalise",
+            "/submissions/{submissionId}/files",
+            "/submissions/{submissionId}/files/{fileId}",
+            "/submissions/{submissionId}/files/{fileId}/content",
             "/about");
 
         var submissionItemMethods = root.GetProperty("paths")
@@ -212,7 +215,7 @@ public sealed class PublicOpenApiGenerationTests
 
         // Two separate requirements in array => SubscriptionKey standalone OR (SubscriptionKey + OAuth2)
         var schemasSecurity = root.GetProperty("paths")
-            .GetProperty("/schemas")
+            .GetProperty("/contracts")
             .GetProperty("get")
             .GetProperty("security")
             .EnumerateArray()
@@ -247,7 +250,7 @@ public sealed class PublicOpenApiGenerationTests
         securitySchemes.TryGetProperty(FaUApiOpenApiDocumentFilter.OAuth2SchemeId, out _).Should().BeTrue();
 
         var schemasSecurity = root.GetProperty("paths")
-            .GetProperty("/schemas")
+            .GetProperty("/contracts")
             .GetProperty("get")
             .GetProperty("security")
             .EnumerateArray()
@@ -276,7 +279,7 @@ public sealed class PublicOpenApiGenerationTests
 
         var root = doc.RootElement;
         var schemasSecurity = root.GetProperty("paths")
-            .GetProperty("/schemas")
+            .GetProperty("/contracts")
             .GetProperty("get")
             .GetProperty("security")
             .EnumerateArray()
@@ -306,7 +309,7 @@ public sealed class PublicOpenApiGenerationTests
 
         var root = doc.RootElement;
         var schemasSecurity = root.GetProperty("paths")
-            .GetProperty("/schemas")
+            .GetProperty("/contracts")
             .GetProperty("get")
             .GetProperty("security")
             .EnumerateArray()

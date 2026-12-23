@@ -10,5 +10,6 @@ public sealed record ParsedOdcsContract(
     string GeneratedSchemaJson,
     string? GeneratedRulesJson,
     IReadOnlyList<BusinessRule> ExtractedRules,
-    SchemaValidationPolicy? ValidationPolicy = null
+    SchemaValidationPolicy? ValidationPolicy = null,
+    SchemaFilePolicy? FilePolicy = null
 );

@@ -27,10 +27,12 @@ public sealed class SubmissionFinalisePipeline : IBuiltInPipeline
     [
         new(WorkflowStepIds.JsonSchema),
         new(WorkflowStepIds.IdentifierExtraction),
+        new(WorkflowStepIds.IdentifierAccessCheck, Required: false, DependsOnSteps: [WorkflowStepIds.IdentifierExtraction]),
         new(WorkflowStepIds.PayloadEntityEnrichment, Required: false),
         new(WorkflowStepIds.CrossSubmissionEnrichment, Required: false),
         new(WorkflowStepIds.ReferenceDataEnrichment, Required: false),
         new(WorkflowStepIds.CdeViewEnrichment, Required: false),
+        new(WorkflowStepIds.SubmissionFilesEnrichment, Required: false),
         new(WorkflowStepIds.QualityRules,
             RunCondition: WorkflowStepCondition.NoCriticalIssues,
             DependsOnSteps: [WorkflowStepIds.JsonSchema])

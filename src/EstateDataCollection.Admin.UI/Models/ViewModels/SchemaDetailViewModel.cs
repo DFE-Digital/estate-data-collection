@@ -124,6 +124,48 @@ public sealed record SchemaDetailViewModel(
 
     public string NumericToleranceOverrideDisplay => EffectivePolicy.NumericToleranceOverride?.ToString(CultureInfo.InvariantCulture) ?? AdminUiMessages.NoneLabel;
 
+    public bool IsFileAttachmentsEnabled => Detail?.FilePolicy?.Enabled == true;
+
+    public string FilePolicyTagText => IsFileAttachmentsEnabled ? "Enabled" : "Disabled";
+
+    public string FilePolicyTagCssClass => IsFileAttachmentsEnabled ? "govuk-tag govuk-tag--green" : "govuk-tag govuk-tag--grey";
+
+    public List<(string? Key, string Value)> FilePolicySummaryDisplay
+    {
+        get
+        {
+            if (Detail?.FilePolicy is not { Enabled: true } fp)
+            {
+                return [(string.Empty, "File attachments disabled.")];
+            }
+
+            var parts = new List<(string?, string)>();
+            if (fp.AllowedExtensions is { Count: > 0 })
+            {
+                parts.Add(("Extensions", string.Join(", ", fp.AllowedExtensions)));
+            }
+            if (fp.MaxFileSizeMb.HasValue)
+            {
+                parts.Add(("Max file", $"{fp.MaxFileSizeMb.Value} MB"));
+            }
+            if (fp.MaxSubmissionTotalSizeMb.HasValue)
+            {
+                parts.Add(("Max total", $"{fp.MaxSubmissionTotalSizeMb.Value} MB"));
+            }
+            if (fp.MaxFilesPerSubmission.HasValue)
+            {
+                parts.Add(("Max files", fp.MaxFilesPerSubmission.Value.ToString()));
+            }
+            if (fp.Categories is { Count: > 0 })
+            {
+                parts.Add(("Categories", string.Join(", ", fp.Categories.Select(c => c.Name))));
+            }
+            parts.Add(($"GPS extraction",fp.ExtractGpsCoordinates ? "Requested (subject to platform gate)" : "Off"));
+            
+            return parts;
+        }
+    }
+
     public bool HasSignedOff => !string.IsNullOrWhiteSpace(Detail?.SignedOffBy);
 
     public string SignedOffDisplay

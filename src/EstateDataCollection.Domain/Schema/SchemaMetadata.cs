@@ -30,6 +30,9 @@ public class SchemaMetadata
     [JsonInclude]
     public SchemaValidationPolicy? ValidationPolicy { get; private set; }
 
+    [JsonInclude]
+    public SchemaFilePolicy? FilePolicy { get; private set; }
+
     [JsonIgnore]
     public SchemaValidationPolicy EffectiveValidationPolicy => ValidationPolicy ?? SchemaValidationPolicy.Default;
 
@@ -84,7 +87,8 @@ public class SchemaMetadata
         SchemaIdentifierConfig? identifierConfig = null,
         SchemaValidationPolicy? validationPolicy = null,
         string? group = null,
-        string? semanticVersion = null)
+        string? semanticVersion = null,
+        SchemaFilePolicy? filePolicy = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -92,6 +96,7 @@ public class SchemaMetadata
 
         var normalizedConfig = ValidateAndNormaliseIdentifier(identifierConfig);
         var normalizedPolicy = ValidateAndNormalisePolicy(validationPolicy);
+        var normalizedFilePolicy = ValidateAndNormaliseFilePolicy(filePolicy);
 
         return new SchemaMetadata
         {
@@ -103,7 +108,8 @@ public class SchemaMetadata
             Sha256Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawJsonSchema))),
             State = SchemaLifecycleState.Draft,
             IdentifierConfig = normalizedConfig,
-            ValidationPolicy = normalizedPolicy
+            ValidationPolicy = normalizedPolicy,
+            FilePolicy = normalizedFilePolicy
         };
     }
 
@@ -119,7 +125,8 @@ public class SchemaMetadata
         SchemaValidationPolicy? validationPolicy = null,
         string? errorSummary = null,
         string? group = null,
-        string? semanticVersion = null)
+        string? semanticVersion = null,
+        SchemaFilePolicy? filePolicy = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -145,6 +152,16 @@ public class SchemaMetadata
             safePolicy = validationPolicy;
         }
 
+        SchemaFilePolicy? safeFilePolicy = null;
+        try
+        {
+            safeFilePolicy = ValidateAndNormaliseFilePolicy(filePolicy);
+        }
+        catch
+        {
+            safeFilePolicy = filePolicy;
+        }
+
         return new SchemaMetadata
         {
             Name = name,
@@ -156,6 +173,7 @@ public class SchemaMetadata
             State = SchemaLifecycleState.Invalid,
             IdentifierConfig = safeIdConfig,
             ValidationPolicy = safePolicy,
+            FilePolicy = safeFilePolicy,
             HasErrorReport = true,
             ErrorSummary = string.IsNullOrWhiteSpace(errorSummary) ? null : errorSummary.Trim()
         };
@@ -366,6 +384,14 @@ public class SchemaMetadata
     }
 
     /// <summary>
+    /// Configures or updates the per-schema-version binary file attachment policy (ADR 0023, ADR 0033).
+    /// </summary>
+    public void ConfigureFilePolicy(SchemaFilePolicy? filePolicy)
+    {
+        FilePolicy = ValidateAndNormaliseFilePolicy(filePolicy);
+    }
+
+    /// <summary>
     /// Records the result and app version of executing the stored schema regression tests
     /// (schema syntax, business logic rules, identifier extraction, and valid/invalid fixtures).
     /// </summary>
@@ -432,6 +458,25 @@ public class SchemaMetadata
         return validationPolicy.Normalise();
     }
 
+    private static SchemaFilePolicy? ValidateAndNormaliseFilePolicy(SchemaFilePolicy? filePolicy)
+    {
+        if (filePolicy is null)
+        {
+            return null;
+        }
+
+        var validation = filePolicy.ValidateDefinition();
+        if (validation.IsFailure)
+        {
+            var reason = validation.Error.ValidationErrors.FirstOrDefault()?.Message
+                         ?? validation.Error.Description
+                         ?? "Invalid schema file policy configuration.";
+            throw new ArgumentException(reason, nameof(filePolicy));
+        }
+
+        return filePolicy.Normalise();
+    }
+
     public void ScheduleActivation(DateTimeOffset effectiveFromUtc, DateTimeOffset? effectiveToUtc = null)
     {
         if (State is SchemaLifecycleState.Invalid or SchemaLifecycleState.Unvalidated or SchemaLifecycleState.Deleted)
@@ -490,6 +535,7 @@ public class SchemaMetadata
             EffectiveToUtc = EffectiveToUtc,
             IdentifierConfig = IdentifierConfig is null ? null : IdentifierConfig with { },
             ValidationPolicy = CloneValidationPolicy(ValidationPolicy),
+            FilePolicy = FilePolicy?.DeepClone(),
             LastTestRunAtUtc = LastTestRunAtUtc,
             LastTestRunAppVersion = LastTestRunAppVersion,
             LastTestRunPassed = LastTestRunPassed,

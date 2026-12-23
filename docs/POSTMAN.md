@@ -39,11 +39,13 @@ The collection is organized into ten logical folders reflecting the EDC Public, 
 - **`1.9 Verify CCD Elemental v3 ODCS v3.2.0 Contract & Ambient Fixtures`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Dry-run verifies the CCD Elemental v3 ODCS contract with explicit `workflow.steps` opt-in (`cross-submission-enrichment`, `reference-data-enrichment`) and offline `ambientFixtures` without touching blob storage.
 - **`1.10 Get Workflow & Engine Catalog`** (`GET {{adminBaseUrl}}/workflows`):
-  - Introspects registered workflow pipelines (`submission-draft`, `submission-status`, `submission-finalise`, `schema-verify`), ordered step bindings (`<pipeline>.<step>` runtime addresses), layered step activation defaults, live engine statuses, and per-schema workflow overrides (mirrors the Admin Portal `/manage/workflows` view).
+  - Introspects all registered workflow pipelines (`submission-draft`, `submission-status`, `submission-finalise`, `schema-verify`, `file-upload-preflight`, `file-clean-triage`, `file-malicious-triage`, `file-scan-failed-triage`), ordered step bindings (`<pipeline>.<step>` runtime addresses), layered step activation defaults, live engine/validator/inspector plugins, and per-schema workflow overrides (mirrors the Admin Portal `/manage/workflows` view).
 - **`1.11 Get Workflow Catalog Filtered by Pipeline Name`** (`GET {{adminBaseUrl}}/workflows?pipelineName=submission-finalise`):
   - Filters the workflow catalog to a single built-in pipeline (`submission-finalise`) and verifies every bound step carries its canonical `<pipeline>.<step>` `runtimeAddress`.
 - **`1.12 Verify Schema with CDE View Enrichment & Offline Ambient Fixtures (ADR 0030)`** (`POST {{adminBaseUrl}}/schemas/verify`):
   - Dry-run verifies a contract opting in to `cde-view-enrichment` via `validationPolicy.steps["cde-view-enrichment"]` with a `CdeViewQuerySpec` (`views`) and offline `ambientFixtures.cde` datasets — deterministic even when `CdeView:Provider` is `Null`.
+- **`1.13 Verify Schema with Ambient Files Rules & Offline Fixtures (Phase 2)`** (`POST {{adminBaseUrl}}/schemas/verify`):
+  - Dry-run verifies a contract with `filePolicy`, `submission-files-enrichment`, `file-metadata-inspection`, CEL assertions over `ambient.files.*` (including `extractedMetadata.pageCount`), and offline `ambientFixtures.files`.
 
 ### `2. Admin Schema Ingestion, Scheduling & Catalogue (Admin API)`
 - **`2.1 Submit Schema v1 with Companion Rules (Unscheduled 'Validated')`** (`POST {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1`):
@@ -88,6 +90,16 @@ The collection is organized into ten logical folders reflecting the EDC Public, 
   - Attempts to submit v4 at `semanticVersion: "1.0.0"` after v3 was registered at `"1.1.0"`, verifying the default `submission` group's `SameOrLower = Reject` guardrail (`409 Conflict`, `Schema.VersionRejectedByPolicy`, ADR 0029).
 - **`2.21 Reject Conflicting Contract Group Ownership (409 Schema.GroupConflict)`** (`POST {{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4`):
   - Attempts to submit v4 under `"group": "other-group"` for a schema already owned by `"submission"`, verifying ADR 0029 group-ownership enforcement (`409 Conflict`, `Schema.GroupConflict`).
+- **`2.22 Update Schema Details (File Policy, Validation Policy & Identifier Config)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Updates `filePolicy`, `validationPolicy` (including `file-metadata-inspection` and `submission-files-enrichment`), and `identifierConfig` on an existing schema version without changing its lifecycle state.
+- **`2.23 Update Schema File Policy Only (Enable / Configure Attachments)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Focused `filePolicy`-only update to enable/disable attachments, narrow `allowedExtensions`, configure per-file/submission limits, rejected-file finalisation posture, or named `categories`.
+- **`2.24 Update Schema File Policy — Strict BlockUntilDismissed & Required Category`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Configures `BlockUntilDismissed` for both `Unsafe` and `Invalid` files, enables `file-metadata-inspection`, and marks `supporting-evidence` as `required: true` (`minFiles: 1`).
+- **`2.25 Reject Invalid File Policy Update — Platform Ceilings & Governance Violations (422)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Negative governance check verifying `422` rejection when requesting always-denied extensions (`.exe`, `.xlsm`), limits above platform ceilings, forbidden GPS extraction, or disabling `PlatformGoverned` steps.
+- **`2.26 Disable File Policy on Schema (filePolicy.enabled = false)`** (`PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule`):
+  - Disables binary file attachments on `{{schemaName}}` v1 without changing lifecycle state.
 
 ### `3. Public Schema Discovery & Catalogue (Public API)`
 - **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/schemas?includeFields=true`):
@@ -199,12 +211,26 @@ Interactive helper folder for verifying, uploading, inspecting, signing off, and
   - Optional step if your local schema landed in `Unvalidated` state due to non-blocking warnings.
 - **`9.6 Activate / Schedule Local Schema Version`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule`):
   - Activates `{{localSchemaName}}` v`{{localSchemaVersion}}` immediately using `confirmMissingEffectiveDate: true` and `conflictResolution: "{{localSchemaConflictResolution}}"` (handles both initial v1 activation and replacing an existing active version). Add `effectiveFromUtc` and change `lifecycleAction` to `"Schedule"` for future-dated windows.
+- **`9.7 Update Local Schema Details (File Policy, Validation Policy & Identifier Config)`** (`PATCH {{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule`):
+  - Updates `filePolicy`, `validationPolicy`, and/or `identifierConfig` on your local uploaded schema version without changing its lifecycle state.
+
+### `10. Submission File Attachments & Phase 2 Triage (Public API)`
+Self-contained end-to-end file attachment & local Event Grid triage test suite (requires Public host on `7071`, Admin host on `7072`, and Azurite; `Files:Provider` defaults to `AzureBlob`):
+- **Setup (`10.0`–`10.0b`):** Enables `filePolicy` (`BlockUntilDismissed` + required `supporting-evidence` PDF category) and `file-metadata-inspection` on `{{schemaName}}` v1, creates a fresh draft submission (`submissionId`), and uploads a valid JSON draft payload.
+- **Happy Path (`10.1`–`10.9`):** Initiates a valid 2-page PDF upload (`202` + SAS URL), directly `PUT`s the PDF bytes to Landing Storage (`201`, captures `landingBlobETag`), simulates `MarkFileScanningOnBlobCreated` (`AwaitingUpload` → `Scanning`), verifies `409 Submission.FilesStillProcessing` on premature finalisation (`10.4`), simulates Defender `No threats found` (`ProcessFileScanVerdictOnDefenderResult`), verifies `Ready` + SHA-256 + `PdfPig` `extractedMetadata.pageCount = 2` + redacted internals (`10.6`), verifies `304 Not Modified` conditional polling (`10.7`), lists attachments (`10.8`), and tests config-gated clean content download (`10.9`).
+- **Spoofed Magic Bytes (`10.10`–`10.15`):** Declares `.pdf` but `PUT`s plain text bytes → Defender `No threats found` still rejects as `Invalid` (`FileRejectedInvalidType`) before touching Core Storage → verifies `422` finalisation block under `BlockUntilDismissed` → dismisses via `DELETE`.
+- **Malicious Verdict (`10.16`–`10.20`):** Simulates Defender `Malicious` verdict with `malwareNamesFound` → transitions to `Unsafe` (`FileRejectedUnsafe`), records Organisation Security Flag, deletes Landing blob, verifies malware names & quarantine paths are strictly redacted from Public responses, then dismisses via `DELETE`.
+- **TOCTOU Tampered ETag (`10.21`–`10.25`):** Uploads valid PDF then delivers Clean verdict with a mismatched `eTag` → `FileStreamIntegrityWorkflowStep` detects HTTP 412 mismatch and rejects as `Invalid` → dismisses via `DELETE`.
+- **Scan Failed (`10.26`–`10.29`):** Simulates Defender `Error` verdict → fails closed to `ScanFailed` (`SecurityScanFailed`) → dismisses via `DELETE`.
+- **Pre-Flight Guardrails (`10.30`–`10.32`):** Verifies `422` rejections for path traversal + denied extension (`../evil-script.exe`), category/MIME mismatch (`.pdf` in `site-photo`), and oversized file exceeding category ceiling.
+- **Ordered Finalisation Promotion & Post-Finalise Lock (`10.33`–`10.35`):** Finalises with the `Ready` PDF (`200`), verifies `Promoted` status in `GET .../files`, and confirms `DELETE` after finalisation returns `403 Submission.AlreadyFinalised`.
 
 ## Environment Variables Reference
 
 | Variable | Description | Local Default | Azure Cloud Example |
 | :--- | :--- | :--- | :--- |
 | `baseUrl` | Public API base URL (use FaUAPI gateway URL without `/api` in Azure) | `http://localhost:7071/api` | `https://pp-api.education.gov.uk/edc-public-submissions` |
+| `publicHostUrl` | Public Function host root (without `/api`), used by Folder 10 local Event Grid webhook triggers (`/runtime/webhooks/EventGrid?functionName=...`) | `http://localhost:7071` | *(Local testing only)* |
 | `adminBaseUrl` | Internal Admin API base URL | `http://localhost:7072/api` | `https://func-edc-admin-dev-uksouth.azurewebsites.net/api` |
 | `adminManageBaseUrl` | Admin UI root URL (without `/api`) | `http://localhost:7072` | `https://func-edc-admin-dev-uksouth.azurewebsites.net` |
 | `schemaName` | Generic schema partition key | `edc_payload` | `edc_payload` |
@@ -242,6 +268,10 @@ Interactive helper folder for verifying, uploading, inspecting, signing off, and
 | `cdcSubmissionId` | Auto-populated by 4.1 / 4.2 / 6.3 | *(Managed dynamically)* | *(Managed dynamically)* |
 | `ccdBaselineSubmissionId` | Auto-populated by 7.3 | *(Managed dynamically)* | *(Managed dynamically)* |
 | `ccdV3SubmissionId` | Auto-populated by 7.8 | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileId` | Auto-populated by 10.1 (`POST /submissions/{id}/files`) | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileUploadUrl` | Auto-populated by 10.1 (short-lived Landing Storage SAS `PUT` URL) | *(Managed dynamically)* | *(Managed dynamically)* |
+| `fileETag` | Auto-populated by 10.1 / 10.6 for `If-None-Match` (`304`) polling | *(Managed dynamically)* | *(Managed dynamically)* |
+| `landingBlobETag` | Auto-populated from Landing Storage `PUT {{fileUploadUrl}}` response `ETag` header for Defender triage simulation | *(Managed dynamically)* | *(Managed dynamically)* |
 
 > [!TIP]
 > **Quick start with Authentication enabled (Local or Azure Dev):**

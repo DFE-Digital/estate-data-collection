@@ -104,7 +104,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         var sut = new GetWorkflowCatalogUseCase(
             _pipelineDispatcher,
             _businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             _schemaRegistry,
             options,
             TestValidationFactory.DefaultContractGroupOptions);
@@ -221,7 +221,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         var sut = new GetWorkflowCatalogUseCase(
             _pipelineDispatcher,
             _businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             _schemaRegistry,
             options,
             TestValidationFactory.DefaultContractGroupOptions);
@@ -311,7 +311,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         var sut = new GetWorkflowCatalogUseCase(
             _pipelineDispatcher,
             _businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             _schemaRegistry,
             TestValidationFactory.DefaultValidationOptions,
             TestValidationFactory.DefaultContractGroupOptions);
@@ -364,7 +364,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         var sut = new GetWorkflowCatalogUseCase(
             _pipelineDispatcher,
             _businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             _schemaRegistry,
             TestValidationFactory.DefaultValidationOptions,
             TestValidationFactory.DefaultContractGroupOptions);
@@ -421,7 +421,7 @@ public sealed class GetWorkflowCatalogUseCaseTests
         var sut = new GetWorkflowCatalogUseCase(
             _pipelineDispatcher,
             _businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             _schemaRegistry,
             TestValidationFactory.DefaultValidationOptions,
             Options.Create(groupOptions));

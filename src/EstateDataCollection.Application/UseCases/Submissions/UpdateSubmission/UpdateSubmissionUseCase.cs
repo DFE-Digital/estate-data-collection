@@ -27,21 +27,17 @@ public class UpdateSubmissionUseCase(
     {
         instrumentation.UpdatingDraftPayload(request.SubmissionId);
 
-        var session = await ExecutionScope.StepAsync(
-            SubmissionProcessCatalog.GetSession,
-            () => infrastructure.GetSessionAsync(request.SubmissionId, cancellationToken),
-            loaded => new ProcessStepDetails(
-                Summary: loaded.IsFinalised ? SubmissionMessages.SessionAlreadyFinalised : SubmissionMessages.DraftSessionLoaded));
+        var session = await ExecutionScope.GetOrLoadAsync(
+            request.SubmissionId,
+            infrastructure,
+            evaluationService,
+            cancellationToken);
 
         if (session.IsFailure)
         {
             instrumentation.SubmissionNotFound(request.SubmissionId);
             return session.Error;
         }
-
-        ExecutionScope.Current?.SetSubmissionContext(
-            session.Value,
-            evaluationService.BuildAuditIdentifier(session.Value));
 
         if (session.Value.IsFinalised)
         {

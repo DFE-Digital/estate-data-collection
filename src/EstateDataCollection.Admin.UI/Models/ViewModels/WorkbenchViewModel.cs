@@ -20,7 +20,8 @@ public sealed record WorkbenchViewModel(
     bool? IdentifierRequired = null,
     IReadOnlyList<SchemaIdentifierPropertyOption>? AvailableIdentifierProperties = null,
     WorkbenchVerifyViewModel? Verification = null,
-    Error? PageError = null)
+    Error? PageError = null,
+    FilePolicyFormValues? FilePolicyForm = null)
 {
     public ErrorSummaryViewModel? ErrorSummary => ErrorSummaryViewModel.From(PageError);
 
@@ -46,5 +47,9 @@ public sealed record WorkbenchViewModel(
         }
     }
 
+    public FilePolicyFieldsetViewModel FilePolicyConfig =>
+        _filePolicyConfig ??= FilePolicyFieldsetViewModel.Create(FilePolicyForm);
+
     private IdentifierConfigFieldsetViewModel? _identifierConfig;
+    private FilePolicyFieldsetViewModel? _filePolicyConfig;
 }

@@ -20,6 +20,8 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
     <PackageReference Include="Scrutor" />
     <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="MetadataExtractor" />
+    <PackageReference Include="PdfPig" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\EstateDataCollection.Application\EstateDataCollection.Application.csproj" />

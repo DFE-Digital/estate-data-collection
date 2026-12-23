@@ -1,0 +1,151 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset govuk-!-margin-top-6 govuk-!-margin-bottom-6" data-file-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+        Binary File Attachment Policy (optional)
+    </legend>
+    <div class="govuk-hint">
+        Configure whether submissions against this schema version accept binary file attachments, along with per-schema limits and allowed extensions.
+        All limits are clamped to the environment security ceilings and cannot relax restricted extensions.
+    </div>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="filePolicyMode-default" name="filePolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="filePolicyMode-default">
+                    Use contract or environment default (no explicit override)
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves any <code class="dfe-code-badge">filePolicy</code> defined in ODCS YAML <code class="dfe-code-badge">customProperties</code>, or inherits the environment default when absent.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="filePolicyMode-enabled" name="filePolicyMode" type="radio" value="enabled"
+                       data-aria-controls="file-policy-config-panel"
+                       checked="@Model.IsEnabled" />
+                <label class="govuk-label govuk-radios__label" for="filePolicyMode-enabled">
+                    Enable binary file attachments
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="file-policy-config-panel">
+                <div class="govuk-form-group">
+                    <label class="govuk-label govuk-label--s" for="filePolicyAllowedExtensions">
+                        Allowed file extensions (optional)
+                    </label>
+                    <div class="govuk-hint">
+                        Comma-separated subset of permitted extensions (for example <code class="dfe-code-badge">.pdf, .jpg, .png</code>). Leave blank to allow all permitted environment types.
+                    </div>
+                    <input class="govuk-input" id="filePolicyAllowedExtensions" name="filePolicyAllowedExtensions"
+                           type="text" value="@Model.AllowedExtensionsInput" />
+                </div>
+
+                <div class="govuk-grid-row">
+                    <div class="govuk-grid-column-one-third">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="filePolicyMaxFileSizeMb">
+                                Max file size (MB)
+                            </label>
+                            <input class="govuk-input govuk-input--width-5" id="filePolicyMaxFileSizeMb" name="filePolicyMaxFileSizeMb"
+                                   type="number" min="1" value="@Model.MaxFileSizeMbInput" />
+                        </div>
+                    </div>
+                    <div class="govuk-grid-column-one-third">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="filePolicyMaxSubmissionTotalSizeMb">
+                                Max total size (MB)
+                            </label>
+                            <input class="govuk-input govuk-input--width-5" id="filePolicyMaxSubmissionTotalSizeMb" name="filePolicyMaxSubmissionTotalSizeMb"
+                                   type="number" min="1" value="@Model.MaxSubmissionTotalSizeMbInput" />
+                        </div>
+                    </div>
+                    <div class="govuk-grid-column-one-third">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="filePolicyMaxFilesPerSubmission">
+                                Max files
+                            </label>
+                            <input class="govuk-input govuk-input--width-5" id="filePolicyMaxFilesPerSubmission" name="filePolicyMaxFilesPerSubmission"
+                                   type="number" min="1" value="@Model.MaxFilesPerSubmissionInput" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="govuk-grid-row">
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="filePolicyUnsafeFinalisationPolicy">
+                                Unsafe file finalisation policy
+                            </label>
+                            <select class="govuk-select" id="filePolicyUnsafeFinalisationPolicy" name="filePolicyUnsafeFinalisationPolicy">
+                                @foreach (var option in Model.UnsafePolicyOptions)
+                                {
+                                    <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="filePolicyInvalidFinalisationPolicy">
+                                Invalid file finalisation policy
+                            </label>
+                            <select class="govuk-select" id="filePolicyInvalidFinalisationPolicy" name="filePolicyInvalidFinalisationPolicy">
+                                @foreach (var option in Model.InvalidPolicyOptions)
+                                {
+                                    <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="govuk-form-group">
+                    <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                        <div class="govuk-checkboxes__item">
+                            <input class="govuk-checkboxes__input" id="filePolicyExtractGpsCoordinates" name="filePolicyExtractGpsCoordinates"
+                                   type="checkbox" value="true" checked="@Model.ExtractGpsCoordinates" />
+                            <label class="govuk-label govuk-checkboxes__label" for="filePolicyExtractGpsCoordinates">
+                                Request EXIF GPS metadata extraction (requires environment opt-in)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.AreCategoriesExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional file categories JSON
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <label class="govuk-label govuk-label--s" for="filePolicyCategoriesJson">
+                                Categories JSON array
+                            </label>
+                            <div class="govuk-hint">
+                                Optional JSON array of category objects (for example <code class="dfe-code-badge">[{"name":"site-photo","allowedExtensions":[".jpg",".png"],"maxFiles":10}]</code>).
+                            </div>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="filePolicyCategoriesJson" name="filePolicyCategoriesJson" rows="5">@Model.CategoriesJsonInput</textarea>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="filePolicyMode-disabled" name="filePolicyMode" type="radio" value="disabled"
+                       checked="@Model.IsDisabled" />
+                <label class="govuk-label govuk-radios__label" for="filePolicyMode-disabled">
+                    Disable binary file attachments
+                </label>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public FilePolicyFieldsetViewModel Model { get; set; } = default!;
+}

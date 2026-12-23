@@ -40,25 +40,54 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         [
             "json-schema",
             "identifier-extractor",
+            "identifier-access-check",
             "payload-entity-enrichment",
             "cross-submission-enrichment",
             "reference-data-enrichment",
             "cde-view-enrichment",
+            "submission-files-enrichment",
             "jsonlogic",
             "cel",
             "unique",
-            "contract-consistency-analyser"
+            "contract-consistency-analyser",
+            "file-policy-validation",
+            "file-quota-check",
+            "file-await-external-scan",
+            "file-stream-integrity",
+            "file-content-validation",
+            "file-metadata-inspection",
+            "file-malicious-quarantine",
+            "file-landing-cleanup",
+            "org-security-flag-recording",
+            "magic-byte-validator",
+            "cad-gis-header-validator",
+            "csv-encoding-validator",
+            "ooxml-macro-validator",
+            "pdf-header-validator",
+            "image-metadata-inspector",
+            "pdf-metadata-inspector"
         ]);
 
         catalog.Steps.Select(s => s.StepName).Should().BeEquivalentTo(
         [
             WorkflowStepIds.JsonSchema,
             WorkflowStepIds.IdentifierExtraction,
+            WorkflowStepIds.IdentifierAccessCheck,
             WorkflowStepIds.PayloadEntityEnrichment,
             WorkflowStepIds.CrossSubmissionEnrichment,
             WorkflowStepIds.ReferenceDataEnrichment,
             WorkflowStepIds.CdeViewEnrichment,
-            WorkflowStepIds.QualityRules
+            WorkflowStepIds.SubmissionFilesEnrichment,
+            WorkflowStepIds.QualityRules,
+            WorkflowStepIds.FilePolicyValidation,
+            WorkflowStepIds.FileQuotaCheck,
+            WorkflowStepIds.FileAwaitExternalScan,
+            WorkflowStepIds.FileStreamIntegrity,
+            WorkflowStepIds.FileContentValidation,
+            WorkflowStepIds.FileMetadataInspection,
+            WorkflowStepIds.FileMaliciousQuarantine,
+            WorkflowStepIds.FileLandingCleanup,
+            WorkflowStepIds.OrgSecurityFlagRecording
         ]);
 
         catalog.Steps.Single(s => s.StepName == WorkflowStepIds.JsonSchema).Status.Key
@@ -81,9 +110,13 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage
         ]);
-        catalog.Pipelines.Should().HaveCount(4);
+        catalog.Pipelines.Should().HaveCount(8);
 
         var finalisePipeline = catalog.Pipelines.Single(p => p.Name == PipelineNames.SubmissionFinalise);
         finalisePipeline.Mode.Key.Should().Be(WorkflowExecutionMode.Direct);
@@ -119,7 +152,11 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage
         ]);
     }
 
@@ -162,7 +199,7 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
 
         // Assert — Admin UI page
         html.Should().Contain("Workflows & Engines");
-        html.Should().Contain("Pipelines & Ordered Steps (4)");
+        html.Should().Contain("Pipelines & Ordered Steps (8)");
         html.Should().Contain("govuk-summary-card");
         html.Should().Contain("data-pipeline=\"submission-finalise\"");
         html.Should().Contain("data-pipeline=\"submission-status\"");

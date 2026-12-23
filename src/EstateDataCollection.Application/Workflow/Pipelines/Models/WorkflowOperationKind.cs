@@ -32,5 +32,15 @@ public enum WorkflowOperationKind
     /// <summary>
     /// Read-only submission readiness and status inspection against merged draft payloads.
     /// </summary>
-    SubmissionStatus = 4
+    SubmissionStatus = 4,
+
+    /// <summary>
+    /// Pre-flight policy, quota, and suspension check executed before minting a file upload SAS token.
+    /// </summary>
+    FileUploadPreflight = 5,
+
+    /// <summary>
+    /// Asynchronous post-upload malware and content triage pipeline triggered by Event Grid verdicts.
+    /// </summary>
+    FileTriage = 6
 }

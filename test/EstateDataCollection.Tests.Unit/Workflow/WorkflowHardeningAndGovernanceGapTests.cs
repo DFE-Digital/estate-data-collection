@@ -154,7 +154,7 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
     public void ContractConsistencyAnalyser_Should_Detect_PayloadEntity_Ambient_Vars_When_Disabled_And_Pass_When_Enabled()
     {
         // Arrange
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
@@ -228,7 +228,7 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
     public void ContractConsistencyAnalyser_Should_Detect_Shorthand_Ambient_Roots_When_Disabled_And_Allow_Without_False_MissingField_When_Enabled()
     {
         // Arrange
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
@@ -538,7 +538,7 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
         var sut = new GetWorkflowCatalogUseCase(
             pipelineDispatcher,
             businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             schemaRegistry,
             TestValidationFactory.DefaultValidationOptions,
             Options.Create(groupOptions));
@@ -633,7 +633,7 @@ public sealed class WorkflowHardeningAndGovernanceGapTests
         var sut = new GetWorkflowCatalogUseCase(
             pipelineDispatcher,
             businessLogicValidator,
-            new ContractConsistencyAnalyser(),
+            TestValidationFactory.CreateContractConsistencyAnalyser(),
             schemaRegistry,
             TestValidationFactory.DefaultValidationOptions,
             Options.Create(TestContractGroups.CreateOptionsWithInternalGroups()));

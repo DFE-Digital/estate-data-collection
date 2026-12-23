@@ -39,6 +39,7 @@ namespace EstateDataCollection.Application.Models.Schemas;
 /// <param name="DeletedAtUtc">UTC timestamp when the schema version was tombstoned as Deleted.</param>
 /// <param name="Group">Contract group namespace for this schema version (e.g. submission or a configured custom group).</param>
 /// <param name="SemanticVersion">Optional semantic version declared by the contract (e.g. 1.2.0).</param>
+/// <param name="FilePolicy">Optional per-schema binary file attachment policy.</param>
 public sealed record SchemaVersionDetail(
     string SchemaName,
     int Version,
@@ -71,5 +72,6 @@ public sealed record SchemaVersionDetail(
     DateTimeOffset? SignedOffAtUtc = null,
     DateTimeOffset? DeletedAtUtc = null,
     string Group = ContractGroupNames.Default,
-    string? SemanticVersion = null
+    string? SemanticVersion = null,
+    SchemaFilePolicy? FilePolicy = null
 );

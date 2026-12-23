@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
@@ -45,7 +46,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
     [Fact]
     public async Task ExecutionScope_Should_Propagate_SubmissionId_And_Custom_Context_To_Spans_And_Execution_Metrics()
     {
-        var recordedActivities = new List<Activity>();
+        var recordedActivities = new ConcurrentBag<Activity>();
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == EstateDataCollectionTelemetry.ApplicationSourceName,
@@ -54,7 +55,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         };
         ActivitySource.AddActivityListener(activityListener);
 
-        var executionTags = new List<Dictionary<string, object?>>();
+        var executionTags = new ConcurrentBag<Dictionary<string, object?>>();
         using var meterListener = new MeterListener();
         meterListener.InstrumentPublished = (instrument, listener) =>
         {
@@ -118,15 +119,15 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
         stepActivity.GetTagItem("batch.id").Should().Be("BATCH-42");
 
         executionTags.Should().Contain(t =>
-            Equals(t["workflow.pipeline"], "custom-pipeline") &&
-            Equals(t["execution.trigger_kind"], "Pipeline") &&
-            Equals(t["workflow.step.address"], "custom-pipeline.json-schema"));
+            Equals(t.GetValueOrDefault("workflow.pipeline"), "custom-pipeline") &&
+            Equals(t.GetValueOrDefault("execution.trigger_kind"), "Pipeline") &&
+            Equals(t.GetValueOrDefault("workflow.step.address"), "custom-pipeline.json-schema"));
     }
 
     [Fact]
     public void ExecutionScope_When_NonSubmission_Run_Should_Not_Tag_Empty_SubmissionId()
     {
-        var recordedActivities = new List<Activity>();
+        var recordedActivities = new ConcurrentBag<Activity>();
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == EstateDataCollectionTelemetry.ApplicationSourceName,
@@ -200,14 +201,22 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify);
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage);
 
         var registry = scope.ServiceProvider.GetRequiredService<IPipelineRegistry>();
         registry.GetAll().Select(d => d.Name).Should().BeEquivalentTo(
             PipelineNames.SubmissionDraft,
             PipelineNames.SubmissionStatus,
             PipelineNames.SubmissionFinalise,
-            PipelineNames.SchemaVerify);
+            PipelineNames.SchemaVerify,
+            PipelineNames.FileUploadPreflight,
+            PipelineNames.FileCleanTriage,
+            PipelineNames.FileMaliciousTriage,
+            PipelineNames.FileScanFailedTriage);
 
         registry.GetByName(PipelineNames.SubmissionDraft)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
         registry.GetByName(PipelineNames.SubmissionStatus)!.ErrorPolicy.Should().Be(WorkflowErrorPolicy.Soft);
@@ -236,7 +245,7 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
-        var registry = PipelineRegistry.CreateDefault([queuedDef]);
+        var registry = TestValidationFactory.CreatePipelineRegistry([queuedDef]);
         var runner = new WorkflowRunner(
             [
                 new JsonSchemaWorkflowStep(TestValidationFactory.CreateJsonSchemaValidator()),
@@ -306,8 +315,8 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
             Triggers: [WorkflowTriggerBinding.ForEvent<SubmissionFinalisedEvent>()],
             Steps: [new(WorkflowStepIds.JsonSchema)]);
 
-        var registry = PipelineRegistry.CreateDefault([queuedA, queuedB]);
-        var runner = WorkflowRunner.CreateDefault(
+        var registry = TestValidationFactory.CreatePipelineRegistry([queuedA, queuedB]);
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
 
@@ -362,8 +371,8 @@ public sealed class ExecutionScopeAndTriggerPipelineTests
     [Fact]
     public async Task PipelineDispatcher_Should_Propagate_Soft_And_Hard_ErrorPolicy_Onto_Report()
     {
-        var registry = PipelineRegistry.CreateDefault();
-        var runner = WorkflowRunner.CreateDefault(
+        var registry = TestValidationFactory.CreatePipelineRegistry();
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator());
         var dispatcher = new PipelineDispatcher(

@@ -1,6 +1,7 @@
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Pipelines.Interfaces;
 
@@ -41,4 +42,14 @@ public interface IBuiltInPipeline
     /// Declarative soft/hard error posture for blocking validation issues produced by this pipeline.
     /// </summary>
     WorkflowErrorPolicy ErrorPolicy => WorkflowErrorPolicy.Hard;
+
+    /// <summary>
+    /// Functional domain grouping surfaced in workflow catalog views (ADR 0031, ADR 0032).
+    /// </summary>
+    WorkflowPipelineDomain Domain => WorkflowPipelineDomain.SubmissionPayload;
+
+    /// <summary>
+    /// Optional declarative continuation links describing downstream pipelines awakened when this pipeline suspends (ADR 0031).
+    /// </summary>
+    IReadOnlyList<WorkflowContinuationBinding>? Continuations => null;
 }

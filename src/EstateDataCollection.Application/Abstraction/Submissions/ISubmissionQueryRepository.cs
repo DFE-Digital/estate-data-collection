@@ -11,7 +11,8 @@ public interface ISubmissionQueryRepository : IInfrastructure
         int? schemaVersion = null,
         SubmissionStatusFilter? status = null,
         string? searchQuery = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? ownerOrgKey = null);
 
     Task<Result<SubmissionProcessedArtifact?>> GetProcessedArtefactAsync(
         SubmissionSession session,

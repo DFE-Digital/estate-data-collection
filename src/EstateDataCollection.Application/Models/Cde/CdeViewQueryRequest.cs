@@ -10,4 +10,5 @@ public sealed record CdeViewQueryRequest(
     string ViewAddress,
     IReadOnlyDictionary<string, string>? ResolvedFilters = null,
     IReadOnlyDictionary<string, string>? ColumnMapping = null,
-    int? CacheSeconds = null);
+    int? CacheSeconds = null,
+    string? Connector = null);

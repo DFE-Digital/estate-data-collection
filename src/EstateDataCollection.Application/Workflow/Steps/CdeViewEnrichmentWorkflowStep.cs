@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Cde;
 using EstateDataCollection.Application.Execution;
+using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Cde;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
@@ -154,7 +155,8 @@ public sealed class CdeViewEnrichmentWorkflowStep(
                         ViewAddress: spec.ViewAddress,
                         ResolvedFilters: resolvedFilters,
                         ColumnMapping: spec.Mapping,
-                        CacheSeconds: spec.CacheSeconds ?? _options.DefaultCacheSeconds);
+                        CacheSeconds: spec.CacheSeconds ?? _options.DefaultCacheSeconds,
+                        Connector: spec.Connector);
 
                     var queryResult = await _cdeViewProvider.QueryViewAsync(request, cancellationToken);
                     if (queryResult.IsFailure)
@@ -386,10 +388,13 @@ public sealed class CdeViewEnrichmentWorkflowStep(
                 }
             }
 
+            var connector = ReadStringProperty(obj, "connector");
+
             specs.Add(new CdeViewQuerySpec
             {
                 Alias = alias.Trim(),
                 ViewAddress = viewAddress.Trim(),
+                Connector = string.IsNullOrWhiteSpace(connector) ? null : connector.Trim(),
                 Filters = ReadStringDictionary(obj, "filters"),
                 Mapping = ReadStringDictionary(obj, "mapping"),
                 CacheSeconds = cacheSeconds,
@@ -442,6 +447,27 @@ public sealed class CdeViewEnrichmentWorkflowStep(
         {
             var idType = context.ExtractedIdentifier?.Type;
             return string.IsNullOrWhiteSpace(idType) ? null : idType;
+        }
+
+        if (string.Equals(trimmed, "$actor.orgKey", StringComparison.OrdinalIgnoreCase))
+        {
+            return context.TryGetItem<ActorContextItem>(out var actorItem) && actorItem.Actor.IsAuthenticated
+                ? actorItem.Actor.GetOwnerOrganisationKey()
+                : null;
+        }
+
+        if (string.Equals(trimmed, "$actor.actorId", StringComparison.OrdinalIgnoreCase))
+        {
+            return context.TryGetItem<ActorContextItem>(out var actorItem) && actorItem.Actor.IsAuthenticated
+                ? actorItem.Actor.ActorId
+                : null;
+        }
+
+        if (string.Equals(trimmed, "$actor.type", StringComparison.OrdinalIgnoreCase))
+        {
+            return context.TryGetItem<ActorContextItem>(out var actorItem) && actorItem.Actor.IsAuthenticated
+                ? actorItem.Actor.ActorType.ToString()
+                : null;
         }
 
         if (trimmed.StartsWith("$.", StringComparison.Ordinal))

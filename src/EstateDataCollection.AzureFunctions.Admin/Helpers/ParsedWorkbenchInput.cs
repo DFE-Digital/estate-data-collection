@@ -19,7 +19,9 @@ public sealed record ParsedWorkbenchInput(
     IReadOnlyList<string> InvalidFixtures,
     SchemaIdentifierConfig IdentifierConfig,
     string? RequestedPropertySelection = null,
-    string? RequestedIdentifierLabel = null)
+    string? RequestedIdentifierLabel = null,
+    SchemaFilePolicy? FilePolicy = null,
+    FilePolicyFormValues? FilePolicyForm = null)
 {
     public static (string Mode, string SelectedProperty, string Pointer, string Label) ResolveUiSelection(
         SchemaIdentifierConfig? config,
@@ -101,6 +103,7 @@ public sealed record ParsedWorkbenchInput(
             IdentifierRequired: resolvedRequired,
             AvailableIdentifierProperties: availableProperties,
             Verification: verification,
-            PageError: pageError);
+            PageError: pageError,
+            FilePolicyForm: FilePolicyForm ?? FilePolicyFormValues.FromDomain(FilePolicy));
     }
 }

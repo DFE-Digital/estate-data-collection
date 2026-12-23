@@ -24,6 +24,9 @@ public static class AppRoutes
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
             public const string Workflows = $"{Prefix}/workflows";
+            public const string WorkflowBookmarks = $"{Prefix}/workflow/bookmarks";
+            public const string Alerts = $"{Prefix}/alerts";
+            public const string AlertOrganisationDetail = $"{Prefix}/alerts/{{orgKey}}";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
             public const string Workbench = $"{Prefix}/workbench";
             public const string WorkbenchVerify = $"{Prefix}/workbench/verify";
@@ -43,6 +46,8 @@ public static class AppRoutes
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
         public const string Workflows = $"/{Templates.Workflows}";
+        public const string WorkflowBookmarks = $"/{Templates.WorkflowBookmarks}";
+        public const string Alerts = $"/{Templates.Alerts}";
         public const string Workbench = $"/{Templates.Workbench}";
         public const string WorkbenchVerify = $"/{Templates.WorkbenchVerify}";
         public const string WorkbenchSubmit = $"/{Templates.WorkbenchSubmit}";
@@ -52,7 +57,8 @@ public static class AppRoutes
             string? schemaName = null,
             int? version = null,
             string? status = null,
-            string? query = null)
+            string? query = null,
+            string? orgKey = null)
         {
             var parameters = new List<string>();
             if (!string.IsNullOrWhiteSpace(schemaName))
@@ -75,14 +81,88 @@ public static class AppRoutes
                 parameters.Add($"q={Uri.EscapeDataString(query)}");
             }
 
+            if (!string.IsNullOrWhiteSpace(orgKey))
+            {
+                parameters.Add($"orgKey={Uri.EscapeDataString(orgKey)}");
+            }
+
             return parameters.Count == 0
                 ? Submissions
                 : $"{Submissions}?{string.Join("&", parameters)}";
         }
 
+        public static string AlertsFiltered(
+            string? orgKey = null,
+            string? query = null)
+        {
+            var parameters = new List<string>();
+            if (!string.IsNullOrWhiteSpace(orgKey))
+            {
+                parameters.Add($"orgKey={Uri.EscapeDataString(orgKey)}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                parameters.Add($"q={Uri.EscapeDataString(query)}");
+            }
+
+            return parameters.Count == 0
+                ? Alerts
+                : $"{Alerts}?{string.Join("&", parameters)}";
+        }
+
+        public static string AlertOrganisationDetail(string orgKey, string? query = null)
+        {
+            var basePath = $"/{Templates.AlertOrganisationDetail}".FormatWith(new
+            {
+                orgKey = Uri.EscapeDataString(orgKey)
+            });
+
+            return string.IsNullOrWhiteSpace(query)
+                ? basePath
+                : $"{basePath}?q={Uri.EscapeDataString(query)}";
+        }
+
+        public static string WorkflowBookmarksFiltered(
+            string? pipelineName = null,
+            string? status = null,
+            bool overdueOnly = false,
+            string? query = null)
+        {
+            var parameters = new List<string>();
+            if (!string.IsNullOrWhiteSpace(pipelineName))
+            {
+                parameters.Add($"pipelineName={Uri.EscapeDataString(pipelineName)}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                parameters.Add($"status={Uri.EscapeDataString(status)}");
+            }
+
+            if (overdueOnly)
+            {
+                parameters.Add("overdueOnly=true");
+            }
+
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                parameters.Add($"q={Uri.EscapeDataString(query)}");
+            }
+
+            return parameters.Count == 0
+                ? WorkflowBookmarks
+                : $"{WorkflowBookmarks}?{string.Join("&", parameters)}";
+        }
+
         public static string SubmissionDetail(Guid submissionId)
         {
             return $"/{Templates.SubmissionDetail}".FormatWith(new { submissionId });
+        }
+
+        public static string SubmissionDetailFiles(Guid submissionId)
+        {
+            return $"{SubmissionDetail(submissionId)}#submission-files";
         }
 
         public static string SchemaVersions(string schemaName)
@@ -271,14 +351,17 @@ public static class AppRoutes
             public const string OpenApiJson = "openapi/{documentName}.json";
             public const string OpenApiYaml = "openapi/{documentName}.yaml";
             public const string ScalarDocs = "scalar/{*path}";
-            public const string Schemas = "schemas";
-            public const string SchemaByName = "schemas/{schemaName}";
-            public const string SchemaVersionDetail = "schemas/{schemaName}/versions/{version:int}";
+            public const string Schemas = "contracts";
+            public const string SchemaByName = "contracts/{schemaName}";
+            public const string SchemaVersionDetail = "contracts/{schemaName}/versions/{version:int}";
             public const string CreateSubmission = "submissions/{schemeName}";
             public const string SubmissionStatus = "submissions/{submissionId:guid}";
             public const string UpdateSubmission = "submissions/{submissionId:guid}";
             public const string CheckSubmission = "submissions/{submissionId:guid}/check";
             public const string FinaliseSubmission = "submissions/{submissionId:guid}/finalise";
+            public const string SubmissionFiles = "submissions/{submissionId:guid}/files";
+            public const string SubmissionFileDetail = "submissions/{submissionId:guid}/files/{fileId:guid}";
+            public const string SubmissionFileContent = "submissions/{submissionId:guid}/files/{fileId:guid}/content";
         }
 
         public const string About = $"{Root}/{Templates.About}";
@@ -348,6 +431,21 @@ public static class AppRoutes
         public static string FinaliseSubmission(Guid submissionId)
         {
             return $"{Root}/{Templates.FinaliseSubmission}".FormatWith(new { submissionId });
+        }
+
+        public static string SubmissionFiles(Guid submissionId)
+        {
+            return $"{Root}/{Templates.SubmissionFiles}".FormatWith(new { submissionId });
+        }
+
+        public static string SubmissionFileDetail(Guid submissionId, Guid fileId)
+        {
+            return $"{Root}/{Templates.SubmissionFileDetail}".FormatWith(new { submissionId, fileId });
+        }
+
+        public static string SubmissionFileContent(Guid submissionId, Guid fileId)
+        {
+            return $"{Root}/{Templates.SubmissionFileContent}".FormatWith(new { submissionId, fileId });
         }
     }
 }

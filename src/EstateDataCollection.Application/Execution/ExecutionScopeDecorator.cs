@@ -37,7 +37,7 @@ public sealed class ExecutionScopeDecorator<TResult, TRequest>(
         {
             actionName = auditedRequest.AuditActionName;
             initialSubmissionId = auditedRequest.InitialSubmissionId;
-            triggerKind = ExecutionTriggerKind.HttpEndpoint;
+            triggerKind = auditedRequest.TriggerKind;
             initialContext = null;
         }
         else if (request is ITracedExecutionRequest tracedRequest)

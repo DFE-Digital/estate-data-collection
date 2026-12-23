@@ -9,4 +9,5 @@ public record ScheduleSchemaBodyDto(
     SchemaIdentifierConfig? IdentifierConfig = null,
     SchemaValidationPolicy? ValidationPolicy = null,
     string? ConflictResolution = null,
-    bool ConfirmMissingEffectiveDate = false);
+    bool ConfirmMissingEffectiveDate = false,
+    SchemaFilePolicy? FilePolicy = null);

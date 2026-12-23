@@ -112,5 +112,95 @@ public enum ErrorCodes
     [Display(Name = "Submission.NotFound", Description = ErrorMessages.SubmissionNotFound)]
     SubmissionNotFound = 5001,
 
+    [Display(Name = "Submission.AccessDenied", Description = ErrorMessages.SubmissionAccessDenied)]
+    SubmissionAccessDenied = 5002,
+
+    #endregion
+
+    #region Files
+
+    [Display(Name = "File.NotFound", Description = ErrorMessages.FileNotFound)]
+    FileNotFound = 6000,
+
+    [Display(Name = "File.TypeNotAllowed", Description = ErrorMessages.FileTypeNotAllowed)]
+    FileTypeNotAllowed = 6001,
+
+    [Display(Name = "File.TooLarge", Description = ErrorMessages.FileTooLarge)]
+    FileTooLarge = 6002,
+
+    [Display(Name = "File.QuotaExceeded", Description = ErrorMessages.FileQuotaExceeded)]
+    FileQuotaExceeded = 6003,
+
+    [Display(Name = "File.NameInvalid", Description = ErrorMessages.FileNameInvalid)]
+    FileNameInvalid = 6004,
+
+    [Display(Name = "File.UploadInitFailed", Description = ErrorMessages.FileUploadInitFailed)]
+    FileUploadInitFailed = 6005,
+
+    [Display(Name = "Submission.FilesStillProcessing", Description = ErrorMessages.SubmissionFilesStillProcessing)]
+    SubmissionFilesStillProcessing = 6006,
+
+    [Display(Name = "Submission.UnsafeOrInvalidFilesPresent", Description = ErrorMessages.SubmissionUnsafeOrInvalidFilesPresent)]
+    SubmissionUnsafeOrInvalidFilesPresent = 6007,
+
+    [Display(Name = "Submission.FilesNotAllowedForSchema", Description = ErrorMessages.SubmissionFilesNotAllowedForSchema)]
+    SubmissionFilesNotAllowedForSchema = 6008,
+
+    [Display(Name = "File.CategoryNotAllowed", Description = ErrorMessages.FileCategoryNotAllowed)]
+    FileCategoryNotAllowed = 6009,
+
+    [Display(Name = "File.DownloadDisabled", Description = ErrorMessages.FileDownloadDisabled)]
+    FileDownloadDisabled = 6010,
+
+    [Display(Name = "File.StorageNotConfigured", Description = ErrorMessages.FileStorageNotConfigured)]
+    FileStorageNotConfigured = 6011,
+
+    #endregion
+
+    #region Workflow
+
+    [Display(Name = "Workflow.BookmarkNotFound", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkNotFound = 7000,
+
+    [Display(Name = "Workflow.BookmarkConflict", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkConflict = 7001,
+
+    [Display(Name = "Workflow.BookmarkExpired", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowBookmarkExpired = 7002,
+
+    [Display(Name = "Workflow.RehydratorNotRegistered", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowRehydratorNotRegistered = 7003,
+
+    [Display(Name = "Workflow.StepNotFoundInPipeline", Description = ErrorMessages.MessagePlaceholder)]
+    WorkflowStepNotFoundInPipeline = 7004,
+
+    #endregion
+
+    #region Organisations
+
+    [Display(Name = "Organisation.Suspended", Description = ErrorMessages.OrganisationSuspended)]
+    OrganisationSuspended = 8000,
+
+    [Display(Name = "Organisation.Revoked", Description = ErrorMessages.OrganisationRevoked)]
+    OrganisationRevoked = 8001,
+
+    [Display(Name = "Organisation.SchemaNotAllowed", Description = ErrorMessages.OrganisationSchemaNotAllowed)]
+    OrganisationSchemaNotAllowed = 8002,
+
+    [Display(Name = "Organisation.NotFound", Description = ErrorMessages.OrganisationNotFound)]
+    OrganisationNotFound = 8003,
+
+    [Display(Name = "Organisation.ActorPolicyUnrecognised", Description = ErrorMessages.ActorPolicyUnrecognised)]
+    ActorPolicyUnrecognised = 8004,
+
+    [Display(Name = "Organisation.ActorPolicyNotPermitted", Description = ErrorMessages.ActorPolicyNotPermitted)]
+    ActorPolicyNotPermitted = 8005,
+
+    [Display(Name = "Organisation.ContractGroupNotAllowed", Description = ErrorMessages.OrganisationContractGroupNotAllowed)]
+    OrganisationContractGroupNotAllowed = 8006,
+
+    [Display(Name = "Organisation.EstablishmentNotAllowed", Description = ErrorMessages.OrganisationEstablishmentNotAllowed)]
+    OrganisationEstablishmentNotAllowed = 8007,
+
     #endregion
 }

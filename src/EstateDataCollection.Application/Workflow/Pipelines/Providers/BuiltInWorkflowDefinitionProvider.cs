@@ -22,7 +22,9 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                 Triggers: pipeline.Triggers,
                 Steps: pipeline.Steps,
                 OperationKind: pipeline.OperationKind,
-                ErrorPolicy: pipeline.ErrorPolicy))
+                ErrorPolicy: pipeline.ErrorPolicy,
+                Domain: pipeline.Domain,
+                Continuations: pipeline.Continuations))
             .ToArray();
     }
 

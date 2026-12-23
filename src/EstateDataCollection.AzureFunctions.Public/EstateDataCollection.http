@@ -100,3 +100,90 @@ POST {{baseUrl}}/submissions/{{submissionId}}/finalise
 # Validates complete payload, tags with SHA-256 integrity hash, moves to "processed",
 # and flags status as ReadyForCde.
 POST {{baseUrl}}/submissions/{{submissionId}}/finalise
+
+### =========================================================================
+### 3. FILE ATTACHMENTS & LOCAL EVENT GRID TRIAGE (Public API — Phase 1 & 2)
+### =========================================================================
+
+@publicHostUrl = http://localhost:7071
+@landingContainerName = landing
+@fileId = 01a15aae-92f2-7267-9057-d28d7eaccf54
+@landingBlobETag = 0x8DE000000000001
+
+### 3.1 Initiate File Upload (202 Accepted + SAS PUT URL + Location + Retry-After)
+POST {{baseUrl}}/submissions/{{submissionId}}/files
+Content-Type: application/json
+X-FaUAPI-Subscription-Id: sub-local-surveyor-01
+X-FaUAPI-Subscription-Name: Local Pilot Surveyor
+
+{
+  "fileName": "site-elevation.pdf",
+  "contentType": "application/pdf",
+  "sizeBytes": 1048576,
+  "category": "supporting-evidence",
+  "clientMetadata": {
+    "blockCode": "BLK-A"
+  }
+}
+
+### 3.2 List Submission File Attachments (Supports If-None-Match -> 304 Not Modified)
+GET {{baseUrl}}/submissions/{{submissionId}}/files
+
+### 3.3 Get Single File Attachment Status (O(1) point-read, Retry-After while in-flight)
+GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}
+
+### 3.4 Delete / Dismiss File Attachment (Draft Only)
+DELETE {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}
+
+### 3.5 Download Clean Ready File Content (403 unless Files:Download:Enabled = true)
+GET {{baseUrl}}/submissions/{{submissionId}}/files/{{fileId}}/content
+
+### 3.6 Simulate Local Event Grid — BlobCreated -> MarkFileScanning
+POST {{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=MarkFileScanningOnBlobCreated
+Content-Type: application/json
+aeg-event-type: Notification
+
+[
+  {
+    "id": "evt-local-blob-created-1",
+    "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1",
+    "subject": "/blobServices/default/containers/{{landingContainerName}}/blobs/{{submissionId}}/{{fileId}}",
+    "eventType": "Microsoft.Storage.BlobCreated",
+    "eventTime": "2026-12-16T15:00:00Z",
+    "dataVersion": "1.0",
+    "metadataVersion": "1",
+    "data": {
+      "url": "http://127.0.0.1:10000/devstoreaccount1/{{landingContainerName}}/{{submissionId}}/{{fileId}}",
+      "eTag": "{{landingBlobETag}}",
+      "contentType": "application/pdf"
+    }
+  }
+]
+
+### 3.7 Simulate Local Event Grid — Defender Clean Verdict ("No threats found") -> Ready
+# Replace scanResultType with "Malicious" (add malwareNamesFound) or "Error" to test Unsafe / ScanFailed.
+POST {{publicHostUrl}}/runtime/webhooks/EventGrid?functionName=ProcessFileScanVerdictOnDefenderResult
+Content-Type: application/json
+aeg-event-type: Notification
+
+[
+  {
+    "id": "evt-local-defender-clean-1",
+    "topic": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/local/providers/Microsoft.Storage/storageAccounts/devstoreaccount1",
+    "subject": "/blobServices/default/containers/{{landingContainerName}}/blobs/{{submissionId}}/{{fileId}}",
+    "eventType": "Microsoft.Security.MalwareScanningResult",
+    "eventTime": "2026-12-16T15:00:05Z",
+    "dataVersion": "1.0",
+    "metadataVersion": "1",
+    "data": {
+      "correlationId": "defender-local-1",
+      "blobUri": "http://127.0.0.1:10000/devstoreaccount1/{{landingContainerName}}/{{submissionId}}/{{fileId}}",
+      "eTag": "{{landingBlobETag}}",
+      "scanFinishedTimeUtc": "2026-12-16T15:00:05Z",
+      "scanResultType": "No threats found",
+      "scanResultDetails": {
+        "malwareNamesFound": []
+      }
+    }
+  }
+]

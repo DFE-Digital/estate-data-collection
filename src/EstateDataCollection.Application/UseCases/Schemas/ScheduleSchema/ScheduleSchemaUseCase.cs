@@ -15,7 +15,9 @@ public sealed class ScheduleSchemaUseCase(
     ISchemaUpdatePolicyEvaluator updatePolicyEvaluator,
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    ScheduleSchemaUseCaseInstrumentation instrumentation
+    ScheduleSchemaUseCaseInstrumentation instrumentation,
+    IContractConsistencyAnalyser? consistencyAnalyser = null,
+    IOptions<FileManagementOptions>? fileManagementOptions = null
 ) : IUseCase<ScheduleSchemaResult, ScheduleSchemaRequest>
 {
     public async Task<Result<ScheduleSchemaResult>> ExecuteAsync(
@@ -66,7 +68,40 @@ public sealed class ScheduleSchemaUseCase(
             }
         }
 
+        if (request.FilePolicy is not null)
+        {
+            var filePolicyValidation = request.FilePolicy.ValidateDefinition();
+            if (filePolicyValidation.IsFailure)
+            {
+                return filePolicyValidation.Error;
+            }
+        }
+
         var groupProfile = contractGroupOptions.Value.ResolveProfile(metadata.Group);
+
+        if (consistencyAnalyser is not null &&
+            (request.ValidationPolicy is not null || request.FilePolicy is not null))
+        {
+            var governanceReport = consistencyAnalyser.Analyse(new ContractConsistencyAnalysisRequest(
+                RawSchemaJson: metadata.RawJsonSchema,
+                Rules: [],
+                Profile: groupProfile.AnalyserProfile,
+                ValidationPolicy: request.ValidationPolicy,
+                ValidationOptions: validationOptions.Value,
+                GroupProfile: groupProfile,
+                FilePolicy: request.FilePolicy,
+                FileManagementOptions: fileManagementOptions?.Value ?? new FileManagementOptions()));
+
+            if (governanceReport.Errors.Count > 0)
+            {
+                var summary = string.Join("; ", governanceReport.Errors.Select(e => e.Message));
+                instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, summary);
+                return Error.Validation(
+                    ErrorCodes.SchemaVerificationFailed,
+                    errors: governanceReport.Findings);
+            }
+        }
+
         var action = request.LifecycleAction;
         var isRetireOrDeprecateOnly = request.IdentifierConfig is null &&
                                       (action == SchemaLifecycleAction.Retire ||
@@ -115,6 +150,11 @@ public sealed class ScheduleSchemaUseCase(
             metadata.ConfigureValidationPolicy(request.ValidationPolicy);
         }
 
+        if (request.FilePolicy is not null)
+        {
+            metadata.ConfigureFilePolicy(request.FilePolicy);
+        }
+
         // Validate supported lifecycle action early
         if (action.HasValue &&
             action.Value is not (SchemaLifecycleAction.Schedule or SchemaLifecycleAction.Activate or SchemaLifecycleAction.Deprecate or SchemaLifecycleAction.Retire))
@@ -127,7 +167,8 @@ public sealed class ScheduleSchemaUseCase(
         if (!action.HasValue &&
             !request.EffectiveFromUtc.HasValue &&
             request.IdentifierConfig is null &&
-            request.ValidationPolicy is null)
+            request.ValidationPolicy is null &&
+            request.FilePolicy is null)
         {
             var msg = SchemaValidationMessages.ScheduleRequiresInputField;
             instrumentation.SchemaScheduleFailed(request.SchemaName, request.Version, msg);
@@ -274,7 +315,8 @@ public sealed class ScheduleSchemaUseCase(
             EffectiveToUtc: metadata.EffectiveToUtc,
             Sha256Hash: metadata.Sha256Hash,
             IdentifierConfig: metadata.IdentifierConfig,
-            ValidationPolicy: metadata.ValidationPolicy);
+            ValidationPolicy: metadata.ValidationPolicy,
+            FilePolicy: metadata.FilePolicy);
     }
 
     private async Task<IReadOnlyList<SchemaMetadata>> LoadExistingVersionsSafeAsync(

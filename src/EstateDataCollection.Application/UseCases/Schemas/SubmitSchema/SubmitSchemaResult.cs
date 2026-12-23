@@ -15,5 +15,6 @@ public sealed record SubmitSchemaResult(
     SchemaValidationPolicy? ValidationPolicy = null,
     bool HasErrorReport = false,
     string? ErrorSummary = null,
-    IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>>? Issues = null
+    IReadOnlyDictionary<RuleSeverity, IReadOnlyList<ValidationError>>? Issues = null,
+    SchemaFilePolicy? FilePolicy = null
 );

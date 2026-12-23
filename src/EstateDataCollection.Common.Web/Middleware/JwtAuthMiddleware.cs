@@ -123,7 +123,7 @@ public sealed class JwtAuthMiddleware(
                 await WriteAuthProblemAsync(
                     httpContext,
                     StatusCodes.Status401Unauthorized,
-                    "Auth.Unauthorized",
+                    "Auth.Unauthorised",
                     "A valid OAuth 2.0 Bearer token is required.",
                     "Bearer");
                 return;
@@ -154,7 +154,7 @@ public sealed class JwtAuthMiddleware(
             await WriteAuthProblemAsync(
                 httpContext,
                 StatusCodes.Status401Unauthorized,
-                "Auth.Unauthorized",
+                "Auth.Unauthorised",
                 "Authorization header must contain a valid Bearer token.",
                 "Bearer error=\"invalid_request\"");
             return;
@@ -292,7 +292,7 @@ public sealed class JwtAuthMiddleware(
             await WriteAuthProblemAsync(
                 httpContext,
                 StatusCodes.Status401Unauthorized,
-                "Auth.Unauthorized",
+                "Auth.Unauthorised",
                 "Bearer token is invalid or expired.",
                 "Bearer error=\"invalid_token\"");
             return;

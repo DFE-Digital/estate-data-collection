@@ -55,7 +55,8 @@ public sealed class PostWorkbenchVerifyEndpoint(
                 RulesJson: input.InputMode == "json" ? input.RulesJson : null,
                 OdcsYaml: input.InputMode == "odcs" ? input.OdcsYaml : null,
                 FileName: string.IsNullOrWhiteSpace(input.FileName) ? null : input.FileName,
-                IdentifierConfig: input.IdentifierConfig),
+                IdentifierConfig: input.IdentifierConfig,
+                FilePolicy: input.FilePolicy),
             cancellationToken);
 
         WorkbenchVerifyViewModel verifyViewModel;

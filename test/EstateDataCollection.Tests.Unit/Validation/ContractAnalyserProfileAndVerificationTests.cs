@@ -45,7 +45,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
     [Fact]
     public void ContractConsistencyAnalyser_ProfileSeverities_Should_Suppress_Downgrade_And_Escalate_Findings()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             // Triggers field_casing (default Error): PupilCount vs pupilCount
@@ -104,7 +104,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
     [Fact]
     public void ContractConsistencyAnalyser_DisabledStepAmbientReferences_Should_Flag_JsonLogic_And_Cel_When_Steps_Are_Disabled()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
@@ -173,7 +173,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
     [Fact]
     public void ContractConsistencyAnalyser_Without_Any_Policy_Context_Should_Not_Guess_Disabled_Steps()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
@@ -202,7 +202,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
     [Fact]
     public void ContractConsistencyAnalyser_With_Only_Profile_Should_Still_Run_DisabledStep_Check()
     {
-        var analyser = new ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new List<BusinessRule>
         {
             new()
@@ -286,7 +286,7 @@ public sealed class ContractAnalyserProfileAndVerificationTests
         // Arrange
         var schemaValidator = TestValidationFactory.CreateJsonSchemaValidator();
         var logicCoordinator = TestValidationFactory.CreateQualityRuleCoordinator();
-        var runner = WorkflowRunner.CreateDefault(schemaValidator, logicCoordinator);
+        var runner = TestValidationFactory.CreateWorkflowRunner(schemaValidator, logicCoordinator);
         var dispatcher = TestValidationFactory.CreatePipelineDispatcher(runner);
 
         var sut = TestValidationFactory.CreateSchemaVerificationService(
@@ -353,10 +353,9 @@ public sealed class ContractAnalyserProfileAndVerificationTests
         // Arrange
         var schemaValidator = TestValidationFactory.CreateJsonSchemaValidator();
         var logicCoordinator = TestValidationFactory.CreateQualityRuleCoordinator();
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             schemaValidator,
-            logicCoordinator,
-            referenceDataProvider: new EstateDataCollection.Infrastructure.Workflow.ReferenceData.NullReferenceDataProvider());
+            logicCoordinator);
         var dispatcher = TestValidationFactory.CreatePipelineDispatcher(runner);
 
         var sut = TestValidationFactory.CreateSchemaVerificationService(

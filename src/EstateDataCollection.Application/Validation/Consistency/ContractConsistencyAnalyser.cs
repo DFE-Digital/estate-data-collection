@@ -3,15 +3,19 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Engine;
+using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
+using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Validation.Consistency;
 
@@ -21,11 +25,17 @@ namespace EstateDataCollection.Application.Validation.Consistency;
 /// severity/threshold inversions, required-vs-conditional-optional conflicts,
 /// and ambient references targeting disabled workflow steps (ADR 0029).
 /// </summary>
-public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAnalyser
+public sealed partial class ContractConsistencyAnalyser(
+    IEnumerable<IWorkflowStep> registeredSteps
+) : IContractConsistencyAnalyser
 {
     private const int MaxAstDepth = 12;
     private const string EngineIdValue = "contract-consistency-analyser";
     private const string SourceTag = "Consistency";
+    private const string GovernancePolicyViolationCheckKey = "governance_policy_violation";
+
+    private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
+        BuildStepGovernanceCatalog(registeredSteps);
 
     private static readonly HashSet<string> CelReservedWords = new(StringComparer.Ordinal)
     {
@@ -41,7 +51,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
 
     private static readonly HashSet<string> SpecialAmbientRoots = new(StringComparer.OrdinalIgnoreCase)
     {
-        "ambient", "cde", "reference", "cross_submission",
+        "ambient", "cde", "reference", "cross_submission", "files",
         "$ancestors", "$index", "answers",
         "valid_site_ids", "valid_block_ids", "valid_evidence_ids", "valid_element_ids", "valid_product_types",
         "value_is_numeric", "value_is_boolean",
@@ -77,7 +87,32 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         ValidationOptions? validationOptions = null,
         ContractGroupProfile? groupProfile = null)
     {
-        if (rules is not { Count: > 0 })
+        return Analyse(new ContractConsistencyAnalysisRequest(
+            RawSchemaJson: rawSchemaJson,
+            Rules: rules,
+            Profile: profile,
+            ValidationPolicy: validationPolicy,
+            ValidationOptions: validationOptions,
+            GroupProfile: groupProfile));
+    }
+
+    public ContractConsistencyReport Analyse(ContractConsistencyAnalysisRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var rawSchemaJson = request.RawSchemaJson;
+        var rules = request.Rules;
+        var profile = request.Profile;
+        var validationPolicy = request.ValidationPolicy;
+        var validationOptions = request.ValidationOptions;
+        var groupProfile = request.GroupProfile;
+        var filePolicy = request.FilePolicy;
+        var fileOptions = request.FileManagementOptions;
+
+        var hasRules = rules is { Count: > 0 };
+        var hasStepPolicies = validationPolicy?.Steps is { Count: > 0 };
+        var hasFilePolicy = filePolicy is not null;
+        if (!hasRules && !hasStepPolicies && !hasFilePolicy)
         {
             return new ContractConsistencyReport([], [], []);
         }
@@ -134,8 +169,26 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             }
         }
 
+        // 0. Non-downgradable workflow step & file policy governance checks (ADR 0032): runs even without quality rules.
+        if (hasStepPolicies)
+        {
+            AnalyseWorkflowStepGovernance(validationPolicy!, groupProfile, AddFinding);
+        }
+
+        if (hasFilePolicy)
+        {
+            AnalyseFilePolicyGovernance(filePolicy!, fileOptions ?? new FileManagementOptions(), AddFinding);
+        }
+
+        if (!hasRules)
+        {
+            return new ContractConsistencyReport(findings, errors, warnings);
+        }
+
+        var ruleList = rules!;
+
         // 1. Runbook dependency graph checks (DAG, missing target, later stage)
-        AnalyseRunbookGraph(rules, AddFinding);
+        AnalyseRunbookGraph(ruleList, AddFinding);
 
         // 2. Parse JSON Schema AST if available
         SchemaAstNode? rootAst = null;
@@ -149,7 +202,7 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         var unconditionalRequiredRules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var conditionalOptionalRules = new List<(string CanonicalFieldKey, string FieldName, string RuleId, string PropertyPath)>();
 
-        foreach (var rule in rules)
+        foreach (var rule in ruleList)
         {
             var ruleId = string.IsNullOrWhiteSpace(rule.Id) ? "rule" : rule.Id.Trim();
             var normalizedTargetPath = NormaliseRulePath(rule.Path);
@@ -268,11 +321,12 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         if (effectiveProfile.DisabledStepAmbientReferences != AnalyserCheckSeverity.Off)
         {
             AnalyseDisabledStepAmbientReferences(
-                rules,
+                ruleList,
                 profile,
                 validationPolicy,
                 validationOptions,
                 groupProfile,
+                filePolicy,
                 AddFinding);
         }
 
@@ -292,6 +346,13 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             rawCheck is not string checkKey ||
             string.IsNullOrWhiteSpace(checkKey))
         {
+            return true;
+        }
+
+        if (string.Equals(checkKey.Trim(), GovernancePolicyViolationCheckKey, StringComparison.OrdinalIgnoreCase))
+        {
+            // Governance violations are strictly non-downgradable Errors regardless of ContractAnalyserProfile (ADR 0032).
+            effectiveSeverity = RuleSeverity.Error;
             return true;
         }
 
@@ -328,15 +389,292 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
         }
     }
 
+    private void AnalyseWorkflowStepGovernance(
+        SchemaValidationPolicy validationPolicy,
+        ContractGroupProfile? groupProfile,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
+    {
+        var groupName = string.IsNullOrWhiteSpace(groupProfile?.Name)
+            ? ContractGroupNames.Default
+            : groupProfile.Name;
+
+        foreach (var (rawStepKey, stepPolicy) in validationPolicy.Steps)
+        {
+            if (string.IsNullOrWhiteSpace(rawStepKey) || stepPolicy is null)
+            {
+                continue;
+            }
+
+            var stepKey = rawStepKey.Trim();
+            var propertyPath = $"/validationPolicy/steps/{stepKey}";
+
+            if (!_stepGovernanceById.TryGetValue(stepKey, out var governanceTier))
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    propertyPath,
+                    ConsistencyAnalyserMessages.UnknownWorkflowStepPolicy(stepKey),
+                    "GOVERNANCE-UNKNOWN-STEP",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey
+                    });
+                continue;
+            }
+
+            var schemaCanDisableOrNarrow = WorkflowStepActivationResolver.CanSchemaRestrictOperations(
+                governanceTier,
+                groupProfile);
+
+            if (!stepPolicy.Enabled && !schemaCanDisableOrNarrow)
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    propertyPath,
+                    ConsistencyAnalyserMessages.GovernanceCannotDisableStep(stepKey, governanceTier, groupName),
+                    "GOVERNANCE-STEP-DISABLE",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey,
+                        ["governanceTier"] = governanceTier.ToString(),
+                        ["contractGroup"] = groupName
+                    });
+            }
+
+            if (stepPolicy.Operations is { Count: > 0 } && !schemaCanDisableOrNarrow)
+            {
+                addFinding(
+                    RuleSeverity.Error,
+                    $"{propertyPath}/operations",
+                    ConsistencyAnalyserMessages.GovernanceCannotNarrowStepOperations(stepKey, governanceTier, groupName),
+                    "GOVERNANCE-STEP-OPERATIONS",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = GovernancePolicyViolationCheckKey,
+                        ["stepId"] = stepKey,
+                        ["governanceTier"] = governanceTier.ToString(),
+                        ["contractGroup"] = groupName
+                    });
+            }
+        }
+    }
+
+    private static void AnalyseFilePolicyGovernance(
+        SchemaFilePolicy filePolicy,
+        FileManagementOptions platformOptions,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
+    {
+        var platformAllowed = platformOptions.GetEffectiveAllowedFileTypes();
+
+        void CheckExtensions(IReadOnlyList<string>? extensions, string path)
+        {
+            if (extensions is not { Count: > 0 })
+            {
+                return;
+            }
+
+            foreach (var rawExt in extensions)
+            {
+                if (string.IsNullOrWhiteSpace(rawExt))
+                {
+                    continue;
+                }
+
+                var ext = SchemaFileCategoryPolicy.NormaliseExtension(rawExt);
+                if (FileManagementOptions.AlwaysDeniedExtensions.Contains(ext))
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        path,
+                        $"Schema filePolicy cannot permit always-denied extension '{ext}'.",
+                        "GOVERNANCE-FILE-EXTENSION-DENIED",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["extension"] = ext
+                        });
+                }
+                else if (!platformAllowed.ContainsKey(ext))
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        path,
+                        $"Schema filePolicy extension '{ext}' is not in the platform Files:AllowedFileTypes allowlist.",
+                        "GOVERNANCE-FILE-EXTENSION-NOT-ALLOWED",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["extension"] = ext
+                        });
+                }
+            }
+        }
+
+        CheckExtensions(filePolicy.AllowedExtensions, "/filePolicy/allowedExtensions");
+
+        if (filePolicy.MaxFileSizeMb.HasValue && filePolicy.MaxFileSizeMb.Value > platformOptions.MaxFileSizeMb)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxFileSizeMb",
+                $"Schema filePolicy.maxFileSizeMb ({filePolicy.MaxFileSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxFileSizeMb} MB).",
+                "GOVERNANCE-FILE-MAX-SIZE",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxFileSizeMb.Value,
+                    ["ceiling"] = platformOptions.MaxFileSizeMb
+                });
+        }
+
+        if (filePolicy.MaxSubmissionTotalSizeMb.HasValue &&
+            filePolicy.MaxSubmissionTotalSizeMb.Value > platformOptions.MaxSubmissionTotalSizeMb)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxSubmissionTotalSizeMb",
+                $"Schema filePolicy.maxSubmissionTotalSizeMb ({filePolicy.MaxSubmissionTotalSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxSubmissionTotalSizeMb} MB).",
+                "GOVERNANCE-FILE-TOTAL-SIZE",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxSubmissionTotalSizeMb.Value,
+                    ["ceiling"] = platformOptions.MaxSubmissionTotalSizeMb
+                });
+        }
+
+        if (filePolicy.MaxFilesPerSubmission.HasValue &&
+            filePolicy.MaxFilesPerSubmission.Value > platformOptions.MaxFilesPerSubmission)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/maxFilesPerSubmission",
+                $"Schema filePolicy.maxFilesPerSubmission ({filePolicy.MaxFilesPerSubmission.Value}) exceeds platform ceiling ({platformOptions.MaxFilesPerSubmission}).",
+                "GOVERNANCE-FILE-MAX-COUNT",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey,
+                    ["requested"] = filePolicy.MaxFilesPerSubmission.Value,
+                    ["ceiling"] = platformOptions.MaxFilesPerSubmission
+                });
+        }
+
+        if (platformOptions.DefaultUnsafeFilePolicy == RejectedFileFinalisationPolicy.BlockUntilDismissed &&
+            filePolicy.UnsafeFileFinalisationPolicy == RejectedFileFinalisationPolicy.AllowAutoDeleted)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/unsafeFileFinalisationPolicy",
+                "Schema filePolicy cannot weaken unsafeFileFinalisationPolicy below platform floor 'BlockUntilDismissed'.",
+                "GOVERNANCE-FILE-UNSAFE-POLICY",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (platformOptions.DefaultInvalidFilePolicy == RejectedFileFinalisationPolicy.BlockUntilDismissed &&
+            filePolicy.InvalidFileFinalisationPolicy == RejectedFileFinalisationPolicy.AllowAutoDeleted)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/invalidFileFinalisationPolicy",
+                "Schema filePolicy cannot weaken invalidFileFinalisationPolicy below platform floor 'BlockUntilDismissed'.",
+                "GOVERNANCE-FILE-INVALID-POLICY",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (filePolicy.ExtractGpsCoordinates && !platformOptions.AllowGpsMetadataExtraction)
+        {
+            addFinding(
+                RuleSeverity.Error,
+                "/filePolicy/extractGpsCoordinates",
+                "Schema filePolicy.extractGpsCoordinates cannot be true while platform Files:AllowGpsMetadataExtraction is false.",
+                "GOVERNANCE-FILE-GPS-FORBIDDEN",
+                new Dictionary<string, object?>
+                {
+                    ["check"] = GovernancePolicyViolationCheckKey
+                });
+        }
+
+        if (filePolicy.Categories is { Count: > 0 })
+        {
+            var effectiveSchemaMaxMb = Math.Min(filePolicy.MaxFileSizeMb ?? platformOptions.MaxFileSizeMb, platformOptions.MaxFileSizeMb);
+            for (var i = 0; i < filePolicy.Categories.Count; i++)
+            {
+                var cat = filePolicy.Categories[i];
+                if (cat is null)
+                {
+                    continue;
+                }
+
+                CheckExtensions(cat.AllowedExtensions, $"/filePolicy/categories/{i}/allowedExtensions");
+
+                if (cat.MaxFileSizeMb.HasValue && cat.MaxFileSizeMb.Value > platformOptions.MaxFileSizeMb)
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        $"/filePolicy/categories/{i}/maxFileSizeMb",
+                        $"Category '{cat.Name}' maxFileSizeMb ({cat.MaxFileSizeMb.Value} MB) exceeds platform ceiling ({platformOptions.MaxFileSizeMb} MB).",
+                        "GOVERNANCE-FILE-CATEGORY-MAX-SIZE",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["category"] = cat.Name,
+                            ["requested"] = cat.MaxFileSizeMb.Value,
+                            ["ceiling"] = platformOptions.MaxFileSizeMb
+                        });
+                }
+                else if (cat.MaxFileSizeMb.HasValue && cat.MaxFileSizeMb.Value > effectiveSchemaMaxMb)
+                {
+                    addFinding(
+                        RuleSeverity.Error,
+                        $"/filePolicy/categories/{i}/maxFileSizeMb",
+                        $"Category '{cat.Name}' maxFileSizeMb ({cat.MaxFileSizeMb.Value} MB) exceeds schema filePolicy.maxFileSizeMb ({effectiveSchemaMaxMb} MB).",
+                        "GOVERNANCE-FILE-CATEGORY-MAX-SIZE",
+                        new Dictionary<string, object?>
+                        {
+                            ["check"] = GovernancePolicyViolationCheckKey,
+                            ["category"] = cat.Name
+                        });
+                }
+            }
+        }
+    }
+
+    private static IReadOnlyDictionary<string, WorkflowStepGovernanceTier> BuildStepGovernanceCatalog(
+        IEnumerable<IWorkflowStep> registeredSteps)
+    {
+        ArgumentNullException.ThrowIfNull(registeredSteps);
+
+        var map = new Dictionary<string, WorkflowStepGovernanceTier>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var step in registeredSteps)
+        {
+            if (step is not null && !string.IsNullOrWhiteSpace(step.StepId))
+            {
+                map[step.StepId.Trim()] = step.GovernanceTier;
+            }
+        }
+
+        return map;
+    }
+
     private static void AnalyseDisabledStepAmbientReferences(
         IReadOnlyList<BusinessRule> rules,
         ContractAnalyserProfile? profile,
         SchemaValidationPolicy? validationPolicy,
         ValidationOptions? validationOptions,
         ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? filePolicy,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
-        if (profile is null && validationPolicy is null && validationOptions is null && groupProfile is null)
+        if (profile is null && validationPolicy is null && validationOptions is null && groupProfile is null && filePolicy is null)
         {
             // Without any effective policy context we cannot know which workflow steps are enabled.
             return;
@@ -383,31 +721,65 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             foreach (var ambientRef in ambientRefs)
             {
                 var requiredStepId = ResolveRequiredStepForAmbientReference(ambientRef);
-                if (requiredStepId is null || !reportedStepsForRule.Add(requiredStepId))
+                if (requiredStepId is not null && reportedStepsForRule.Add(requiredStepId))
                 {
-                    continue;
+                    var isStepEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                        requiredStepId,
+                        defaultEnabled: false,
+                        validationPolicy,
+                        validationOptions,
+                        groupProfile,
+                        filePolicy: filePolicy);
+
+                    if (!isStepEnabled)
+                    {
+                        addFinding(
+                            RuleSeverity.Warning,
+                            ToJsonPointer(normalizedTargetPath),
+                            ConsistencyAnalyserMessages.DisabledStepAmbientReference(ruleId, ambientRef, requiredStepId),
+                            ruleId,
+                            new Dictionary<string, object?>
+                            {
+                                ["check"] = "disabled_step_ambient_reference",
+                                ["ambientReference"] = ambientRef,
+                                ["requiredStepId"] = requiredStepId
+                            });
+                    }
                 }
 
-                var isStepEnabled = WorkflowStepActivationResolver.IsStepEnabled(
-                    requiredStepId,
-                    defaultEnabled: false,
-                    validationPolicy,
-                    validationOptions,
-                    groupProfile);
-
-                if (!isStepEnabled)
+                // Flag quality rules reading ambient.files.*.extractedMetadata.* (including CEL lambda vars like f.extractedMetadata.*)
+                // while file-metadata-inspection is disabled.
+                var ruleText = rule.EffectiveAssertion?.ToJsonString() ?? string.Empty;
+                if (string.Equals(requiredStepId, WorkflowStepIds.SubmissionFilesEnrichment, StringComparison.OrdinalIgnoreCase) &&
+                    (ambientRef.Contains("extractedMetadata", StringComparison.OrdinalIgnoreCase) ||
+                     ruleText.Contains("extractedMetadata", StringComparison.OrdinalIgnoreCase)) &&
+                    reportedStepsForRule.Add(WorkflowStepIds.FileMetadataInspection))
                 {
-                    addFinding(
-                        RuleSeverity.Warning,
-                        ToJsonPointer(normalizedTargetPath),
-                        ConsistencyAnalyserMessages.DisabledStepAmbientReference(ruleId, ambientRef, requiredStepId),
-                        ruleId,
-                        new Dictionary<string, object?>
-                        {
-                            ["check"] = "disabled_step_ambient_reference",
-                            ["ambientReference"] = ambientRef,
-                            ["requiredStepId"] = requiredStepId
-                        });
+                    var isMetadataInspectionEnabled = WorkflowStepActivationResolver.IsStepEnabled(
+                        WorkflowStepIds.FileMetadataInspection,
+                        defaultEnabled: false,
+                        validationPolicy,
+                        validationOptions,
+                        groupProfile,
+                        filePolicy: filePolicy);
+
+                    if (!isMetadataInspectionEnabled)
+                    {
+                        addFinding(
+                            RuleSeverity.Warning,
+                            ToJsonPointer(normalizedTargetPath),
+                            ConsistencyAnalyserMessages.DisabledStepAmbientReference(
+                                ruleId,
+                                ambientRef,
+                                WorkflowStepIds.FileMetadataInspection),
+                            ruleId,
+                            new Dictionary<string, object?>
+                            {
+                                ["check"] = "disabled_step_ambient_reference",
+                                ["ambientReference"] = ambientRef,
+                                ["requiredStepId"] = WorkflowStepIds.FileMetadataInspection
+                            });
+                    }
                 }
             }
         }
@@ -470,6 +842,14 @@ public sealed partial class ContractConsistencyAnalyser : IContractConsistencyAn
             trimmed.StartsWith("cross_submission.", StringComparison.OrdinalIgnoreCase))
         {
             return WorkflowStepIds.CrossSubmissionEnrichment;
+        }
+
+        if (trimmed.Equals("ambient.files", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("ambient.files.", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("files", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("files.", StringComparison.OrdinalIgnoreCase))
+        {
+            return WorkflowStepIds.SubmissionFilesEnrichment;
         }
 
         if (trimmed.Equals("valid_site_ids", StringComparison.OrdinalIgnoreCase) ||

@@ -15,6 +15,8 @@
     "Blob:Schema:MetaBlobDirectory": "{schemaName}/v{version}.meta.json",
     "Blob:Submission:PayloadContainerName": "payloads",
     "Blob:Submission:ProcessedContainerName": "processed",
+    "Blob:Submission:OrganisationsContainerName": "organisations",
+    "Blob:Submission:WorkflowBookmarksContainerName": "workflow-bookmarks",
     "Blob:Submission:SessionBlobNameFormat": "{submissionId}/session.json",
     "Blob:Submission:PayloadBlobNameFormat": "{submissionId}/draft.json",
     "Blob:Submission:ProcessedBlobNameFormat": "urn={establishmentIdentifier}/schema={schemaName}/v={schemaVersion}/{submissionId}/payload.json",
@@ -34,10 +36,21 @@
     "CdeView:LocalPath": "",
     "CdeView:DefaultCacheSeconds": "300",
     "CdeView:MaxMaterializedRows": "10000",
+    "Files:Provider": "AzureBlob",
+    "Files:Enabled": "true",
+    "Files:DefaultSchemaFilesEnabled": "false",
+    "Files:MaxFileSizeMb": "50",
+    "Files:MaxSubmissionTotalSizeMb": "500",
+    "Files:MaxFilesPerSubmission": "100",
+    "Files:MaxTotalEnvelopesPerSubmission": "500",
+    "Files:ScanTimeoutMinutes": "30",
+    "Files:AllowGpsMetadataExtraction": "false",
     "Validation:WorkflowStepDefaults:payload-entity-enrichment": "false",
     "Validation:WorkflowStepDefaults:cross-submission-enrichment": "false",
     "Validation:WorkflowStepDefaults:reference-data-enrichment": "false",
-    "Validation:WorkflowStepDefaults:cde-view-enrichment": "false"
+    "Validation:WorkflowStepDefaults:cde-view-enrichment": "false",
+    "Validation:WorkflowStepDefaults:file-metadata-inspection": "false",
+    "Validation:WorkflowStepDefaults:submission-files-enrichment": "false"
   },
   "Host": {
     "LocalHttpPort": 7072

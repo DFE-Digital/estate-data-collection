@@ -24,6 +24,31 @@ public static class ErrorMessages
     public const string PayloadNotFound = "Payload not found.";
     public const string SubmissionAlreadyFinalised = "This submission has already been finalised and cannot be modified.";
     public const string SubmissionNotFound = "Submission \"{SubmissionId}\" not found.";
+    public const string SubmissionAccessDenied = "The authenticated organisation is not authorised to access this submission.";
+
+    public const string OrganisationSuspended = "This organisation account is currently suspended and cannot submit or access data.";
+    public const string OrganisationRevoked = "This organisation account has been revoked and cannot submit or access data.";
+    public const string OrganisationSchemaNotAllowed = "The authenticated organisation is not authorised to submit against schema '{SchemaName}'.";
+    public const string OrganisationNotFound = "Organisation envelope '{OrgKey}' was not found.";
+    public const string ActorPolicyUnrecognised = "The authenticated actor does not match any recognised actor policy.";
+    public const string ActorPolicyNotPermitted = "The authenticated actor type is not permitted to perform this operation.";
+    public const string OrganisationContractGroupNotAllowed = "The authenticated organisation is not authorised to submit against contract group '{ContractGroup}'.";
+    public const string OrganisationEstablishmentNotAllowed = "The authenticated organisation is not authorised to submit data for identifier '{Identifier}'.";
+
+    public const string FileNotFound = "File \"{FileId}\" was not found on submission \"{SubmissionId}\".";
+    public const string FileTypeNotAllowed = "File type or extension is not permitted: {Message}";
+    public const string FileTooLarge = "File size exceeds the maximum permitted limit: {Message}";
+    public const string FileQuotaExceeded = "Submission file quota exceeded: {Message}";
+    public const string FileNameInvalid = "File name is invalid: {Message}";
+    public const string FileUploadInitFailed = "Could not initialise file upload: {Message}";
+    public const string SubmissionFilesStillProcessing = "Submission cannot be finalised while file attachments are still awaiting upload or security scanning.";
+    public const string SubmissionUnsafeOrInvalidFilesPresent = "Submission cannot be finalised while rejected (unsafe or invalid) file attachments remain undismissed.";
+    public const string SubmissionFilesNotAllowedForSchema = "File attachments are not enabled for schema '{SchemaName}' v{Version}.";
+    public const string FileCategoryNotAllowed = "File category '{Category}' is not permitted for schema '{SchemaName}' v{Version}.";
+    public const string FileDownloadDisabled = "File content download is not enabled for this submission.";
+    public const string FileStorageNotConfigured = "File storage is not configured or unavailable for this operation: {Message}";
+
+    public const string InvalidInitFileUploadRequestBody = "Invalid file upload initialisation request JSON body.";
 
     public const string PayloadTooLargeTitle = "Payload Too Large";
     public static string RequestBodyExceedsLimitMb(int maxSizeMb) =>

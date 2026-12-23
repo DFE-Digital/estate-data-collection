@@ -87,7 +87,7 @@ public sealed class CdeViewEnrichmentTests
     {
         // Arrange
         var provider = Substitute.For<ICdeViewProvider>();
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]),
             cdeViewProvider: provider);
@@ -99,7 +99,8 @@ public sealed class CdeViewEnrichmentTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-A"}""");
+            """{"urn":"012345","siteCode":"SITE-A"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -120,7 +121,7 @@ public sealed class CdeViewEnrichmentTests
         bool expectedIsSuccessful)
     {
         // Arrange
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]),
             cdeViewProvider: NullCdeViewProvider.Instance);
@@ -153,7 +154,8 @@ public sealed class CdeViewEnrichmentTests
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-A"}""");
+            """{"urn":"012345","siteCode":"SITE-A"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -175,7 +177,7 @@ public sealed class CdeViewEnrichmentTests
                 "this.siteCode in ambient.cde.estate_sites.map(r, r.site_code)")
             .BuildList();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]),
             cdeViewProvider: NullCdeViewProvider.Instance);
@@ -215,7 +217,8 @@ public sealed class CdeViewEnrichmentTests
             WorkflowOperationKind.SchemaVerify,
             schema,
             """{"urn":"012345","siteCode":"SITE-A"}""",
-            ambientFixtures: fixtures);
+            ambientFixtures: fixtures,
+            pipelineName: PipelineNames.SchemaVerify);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -256,7 +259,7 @@ public sealed class CdeViewEnrichmentTests
                 }))
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]),
             cdeViewProvider: provider);
@@ -270,7 +273,8 @@ public sealed class CdeViewEnrichmentTests
             WorkflowOperationKind.SchemaVerify,
             schema,
             """{"urn":"012345","siteCode":"FIXTURE-ONLY"}""",
-            ambientFixtures: fixtures);
+            ambientFixtures: fixtures,
+            pipelineName: PipelineNames.SchemaVerify);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -333,13 +337,14 @@ public sealed class CdeViewEnrichmentTests
                 step,
                 new QualityRulesWorkflowStep(TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]))
             ],
-            PipelineRegistry.CreateDefault(),
+            TestValidationFactory.CreatePipelineRegistry(),
             TestInstrumentation.ProcessExecution);
 
         var context = new WorkflowContext(
             WorkflowOperationKind.SubmissionFinalise,
             schema,
-            """{"urn":"012345","siteCode":"SITE-2"}""");
+            """{"urn":"012345","siteCode":"SITE-2"}""",
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var report = (await runner.RunAsync(context)).ShouldSucceed();
@@ -558,10 +563,14 @@ public sealed class CdeViewEnrichmentTests
                 }))
             .Build();
 
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]));
-        var context = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, schema, payload);
+        var context = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            schema,
+            payload,
+            pipelineName: PipelineNames.SubmissionFinalise);
 
         // Act
         var result = await runner.RunAsync(context);
@@ -588,7 +597,7 @@ public sealed class CdeViewEnrichmentTests
         """;
 
         var permissiveSchema = """{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}""";
-        var runner = WorkflowRunner.CreateDefault(
+        var runner = TestValidationFactory.CreateWorkflowRunner(
             TestValidationFactory.CreateJsonSchemaValidator(),
             TestValidationFactory.CreateQualityRuleCoordinator(engines: [TestValidationFactory.CreateCelEngine()]));
 
@@ -597,7 +606,11 @@ public sealed class CdeViewEnrichmentTests
             .WithSchemaJson(permissiveSchema)
             .ConfigureMetadata(m => m.WithIdentifierConfig(new SchemaIdentifierConfig { Required = false }))
             .Build();
-        var defaultCtx = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, defaultSchema, payload);
+        var defaultCtx = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            defaultSchema,
+            payload,
+            pipelineName: PipelineNames.SubmissionFinalise);
         (await runner.RunAsync(defaultCtx)).ShouldSucceed();
         defaultCtx.TryGetItem<PayloadEntitiesContextItem>(out _).Should().BeFalse();
         defaultCtx.AmbientContext.Should().NotContainKey("valid_site_ids");
@@ -615,7 +628,11 @@ public sealed class CdeViewEnrichmentTests
                     }
                 }))
             .Build();
-        var optInCtx = new WorkflowContext(WorkflowOperationKind.SubmissionFinalise, optInSchema, payload);
+        var optInCtx = new WorkflowContext(
+            WorkflowOperationKind.SubmissionFinalise,
+            optInSchema,
+            payload,
+            pipelineName: PipelineNames.SubmissionFinalise);
         (await runner.RunAsync(optInCtx)).ShouldSucceed();
 
         optInCtx.TryGetItem<PayloadEntitiesContextItem>(out var extracted).Should().BeTrue();
@@ -628,7 +645,7 @@ public sealed class CdeViewEnrichmentTests
     public void ContractConsistencyAnalyser_Should_Allow_Cel_Comprehensions_Over_Ambient_Cde_Collections()
     {
         // Arrange
-        var analyser = new Application.Validation.Consistency.ContractConsistencyAnalyser();
+        var analyser = TestValidationFactory.CreateContractConsistencyAnalyser();
         var rules = new QualityRulesBuilder()
             .AddCelRule(
                 "CDE-SITE-VALID",

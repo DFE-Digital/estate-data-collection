@@ -3,13 +3,14 @@ using AwesomeAssertions;
 using EstateDataCollection.Application.Validation.Consistency;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Tests.Unit.TestHelpers;
 using Xunit;
 
 namespace EstateDataCollection.Tests.Unit.Validation;
 
 public sealed class ContractConsistencyPathAndEnumTests
 {
-    private readonly ContractConsistencyAnalyser _sut = new();
+    private readonly ContractConsistencyAnalyser _sut = TestValidationFactory.CreateContractConsistencyAnalyser();
 
     internal const string SampleSchemaJson = """
     {

@@ -14,8 +14,9 @@ All schema discovery and submission endpoints require a **DfE Find and Use an AP
 2. **Inspect contract rules** using `GET /schemas/{schemaName}/versions/{version}` (pass `includeRawJsonSchema=true` if you need the full JSON Schema document).
 3. **Create a submission session** using `POST /submissions/{schemeName}` to pin a `submissionId` to the active (or explicitly requested) schema version.
 4. **Upload incremental drafts** using `PUT /submissions/{submissionId}` with full or partial JSON payloads. Draft updates merge chronologically and return soft validation feedback (`pendingErrors`) without blocking intermediate saves.
-5. **Check readiness** using `GET /submissions/{submissionId}/check` to merge uploaded drafts, evaluate quality rules and identifier extraction, and review `isReadyToFinalise` and `nextSteps`.
-6. **Finalise** using `POST /submissions/{submissionId}/finalise` to run strict schema, quality-rule, and identifier validation and promote the payload to the processed landing zone.
+5. **Check readiness** using `GET /submissions/{submissionId}/check` to merge uploaded drafts, evaluate quality rules, identifier extraction, and attachment readiness (`filesSummary`), and review `isReadyToFinalise` and `nextSteps`.
+6. **Attach supporting files (optional, schema opt-in)** using `POST /submissions/{submissionId}/files` to obtain a short-lived direct-to-storage SAS `PUT` URL (`202 Accepted` + `Location` + `Retry-After`), upload bytes directly to Landing Storage with `x-ms-blob-type: BlockBlob`, and poll `GET /submissions/{submissionId}/files/{fileId}` (supporting `ETag` / `If-None-Match` -> `304 Not Modified`) until `status` reaches `Ready`. Use `DELETE /submissions/{submissionId}/files/{fileId}` on a `Draft` submission to remove or dismiss a file.
+7. **Finalise** using `POST /submissions/{submissionId}/finalise` to run strict schema, quality-rule, identifier, and attachment readiness validation and promote the payload and clean attachments to the processed landing zone.
 
 ## Schema Versioning, Contract Groups & In-Flight Pinning
 

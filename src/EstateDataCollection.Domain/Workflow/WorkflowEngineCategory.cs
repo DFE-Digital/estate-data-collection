@@ -7,5 +7,7 @@ public enum WorkflowEngineCategory
 {
     WorkflowStep,
     QualityRuleEngine,
-    ContractAnalyser
+    ContractAnalyser,
+    FileValidator,
+    FileInspector
 }

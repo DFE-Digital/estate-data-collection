@@ -25,12 +25,24 @@ public sealed partial class AzuriteFixture : IAsyncLifetime
 
     public string ProcessedContainerName => $"test-{_runId}-processed";
 
+    public string LandingContainerName => $"test-{_runId}-landing";
+
+    public string QuarantineContainerName => $"test-{_runId}-quarantine";
+
+    public string OrganisationsContainerName => $"test-{_runId}-organisations";
+
+    public string WorkflowBookmarksContainerName => $"test-{_runId}-workflow-bookmarks";
+
     public IReadOnlyList<string> ContainerNames =>
     [
         SchemasContainerName,
         DraftSchemasContainerName,
         PayloadsContainerName,
-        ProcessedContainerName
+        ProcessedContainerName,
+        LandingContainerName,
+        QuarantineContainerName,
+        OrganisationsContainerName,
+        WorkflowBookmarksContainerName
     ];
 
     public string ConnectionString { get; private set; } = DefaultConnectionString;
@@ -69,7 +81,7 @@ public sealed partial class AzuriteFixture : IAsyncLifetime
         return TestContainerPattern().IsMatch(name);
     }
 
-    [GeneratedRegex(@"^test-[0-9a-f]{12}-(schemas|draft-schemas|payloads|processed)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^test-[0-9a-f]{12}-(schemas|draft-schemas|payloads|processed|landing|quarantine|organisations|workflow-bookmarks)$", RegexOptions.CultureInvariant)]
     private static partial Regex TestContainerPattern();
 
     private static string ResolveConnectionString()

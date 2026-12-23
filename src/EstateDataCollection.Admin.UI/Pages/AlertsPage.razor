@@ -1,0 +1,347 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Pages
+
+<DfeAdminLayout Model="Model.Page">
+    <ErrorSummary Model="Model.ErrorSummary" />
+
+    <div class="govuk-grid-row">
+        <div class="govuk-grid-column-two-thirds">
+            <h1 class="govuk-heading-xl govuk-!-margin-bottom-3">Security Alerts</h1>
+            <p class="govuk-body-l">
+                Read-only operator view of Microsoft Defender malware detections and organisation security flags recorded in Core Storage.
+            </p>
+        </div>
+        <div class="govuk-grid-column-one-third" style="text-align: right;">
+            <a href="@AppRoutes.AdminUi.Submissions" class="govuk-button govuk-button--secondary" data-module="govuk-button">
+                Browse Submissions
+            </a>
+        </div>
+    </div>
+
+    <div class="govuk-inset-text govuk-!-margin-top-0 govuk-!-margin-bottom-6">
+        This portal reads Core metadata and audit records only. Quarantined binaries stay isolated in Landing Storage and are never accessed or downloaded from Admin.
+    </div>
+
+    @if (Model.ShowStorageDisabledNotice)
+    {
+        <div class="govuk-warning-text govuk-!-margin-bottom-6" id="alerts-storage-disabled-notice">
+            <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+            <strong class="govuk-warning-text__text">
+                <span class="govuk-visually-hidden">Warning</span>
+                Core file storage is currently configured with the Null provider (<code class="dfe-code-badge">Files:Provider=Null</code>). Switch to <code class="dfe-code-badge">AzureBlob</code> to inspect persisted organisation security flags.
+            </strong>
+        </div>
+    }
+
+    @if (Model.HasResult)
+    {
+        <div class="dfe-stats-grid" aria-label="Security alerts metrics summary">
+            <div class="dfe-stat-card dfe-stat-card--danger">
+                <span class="dfe-stat-card__value">@Model.TotalOrganisationsFlagged</span>
+                <span class="dfe-stat-card__label">Flagged organisations</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--danger">
+                <span class="dfe-stat-card__value">@Model.TotalIncidents</span>
+                <span class="dfe-stat-card__label">Recorded malware incidents</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--warning">
+                <span class="dfe-stat-card__value">@Model.OrganisationsActiveLast24Hours</span>
+                <span class="dfe-stat-card__label">Organisations flagged in last 24h</span>
+            </div>
+            <div class="dfe-stat-card dfe-stat-card--attention">
+                <span class="dfe-stat-card__value">@Model.SuspendedOrRevokedOrganisations</span>
+                <span class="dfe-stat-card__label">Suspended or revoked organisations</span>
+            </div>
+        </div>
+
+        <form method="get" action="@AppRoutes.AdminUi.Alerts" class="dfe-pane govuk-!-margin-bottom-6">
+            <div class="govuk-grid-row">
+                <div class="govuk-grid-column-one-third">
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="orgKey">Organisation</label>
+                        <select class="govuk-select" id="orgKey" name="orgKey" style="width: 100%;">
+                            <option value="">All flagged organisations</option>
+                            @foreach (var opt in Model.OrganisationOptions)
+                            {
+                                <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="govuk-grid-column-two-thirds">
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="q">Search (Organisation, Malware Signature, File Name, Defender Correlation ID, Submission ID)</label>
+                        <input class="govuk-input" id="q" name="q" type="text" value="@Model.SearchQuery" />
+                    </div>
+                </div>
+            </div>
+            <div class="dfe-actions-inline">
+                <button type="submit" class="govuk-button govuk-!-margin-bottom-0" data-module="govuk-button">
+                    Filter Alerts
+                </button>
+                @if (Model.HasActiveFilters)
+                {
+                    <a href="@Model.ClearFiltersUrl" class="govuk-link">Clear all filters</a>
+                }
+                <span class="govuk-hint govuk-!-margin-bottom-0 govuk-!-margin-left-2">
+                    Evaluated @Model.EvaluatedAtDisplay &bull; Showing <strong>@Model.FilteredSummaryCount</strong> organisation(s)
+                </span>
+            </div>
+        </form>
+
+        @if (Model.HasSelectedOrganisationDetail)
+        {
+            <section id="security-alerts-drilldown" class="govuk-!-margin-bottom-7">
+                <p class="govuk-body-s govuk-!-margin-bottom-2">
+                    <a href="@AppRoutes.AdminUi.Alerts" class="govuk-back-link">All flagged organisations</a>
+                </p>
+
+                <div class="govuk-summary-card govuk-!-margin-bottom-5">
+                    <div class="govuk-summary-card__title-wrapper">
+                        <h2 class="govuk-summary-card__title">
+                            @Model.SelectedOrganisation!.DisplayName
+                            @if (Model.SelectedOrganisation.HasDistinctDisplayName)
+                            {
+                                <code class="dfe-code-badge govuk-!-margin-left-2">@Model.SelectedOrganisation.OrgKey</code>
+                            }
+                        </h2>
+                        <ul class="govuk-summary-card__actions">
+                            <li class="govuk-summary-card__action">
+                                <strong class="@Model.SelectedOrganisation.OrganisationStatusTagCssClass">@Model.SelectedOrganisation.OrganisationStatusText</strong>
+                            </li>
+                            <li class="govuk-summary-card__action">
+                                <a href="@Model.SelectedOrganisation.SubmissionsUrl" class="govuk-link">View submissions</a>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="govuk-summary-card__content">
+                        <dl class="govuk-summary-list govuk-summary-list--no-border govuk-!-margin-bottom-0">
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Organisation key</dt>
+                                <dd class="govuk-summary-list__value">
+                                    <code class="dfe-code-badge">@Model.SelectedOrganisation.OrgKey</code>
+                                    @if (Model.SelectedOrganisation.HasActorType)
+                                    {
+                                        <span class="govuk-tag govuk-tag--turquoise govuk-!-margin-left-2">@Model.SelectedOrganisation.ActorTypeDisplay</span>
+                                    }
+                                </dd>
+                            </div>
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Total incidents</dt>
+                                <dd class="govuk-summary-list__value">
+                                    <strong>@Model.SelectedOrganisation.TotalIncidents</strong>
+                                    (First: @Model.SelectedOrganisation.FirstIncidentDisplay &bull; Latest: @Model.SelectedOrganisation.LastIncidentDisplay)
+                                </dd>
+                            </div>
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Recent malware signatures</dt>
+                                <dd class="govuk-summary-list__value">
+                                    @if (Model.SelectedOrganisation.HasRecentMalwareNames)
+                                    {
+                                        <div class="dfe-actions-inline">
+                                            @foreach (var signature in Model.SelectedOrganisation.RecentMalwareNames)
+                                            {
+                                                <strong class="govuk-tag govuk-tag--red">@signature</strong>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="govuk-hint">None recorded</span>
+                                    }
+                                </dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
+
+                <h2 class="govuk-heading-l">Incident Audit Trail (@Model.IncidentCount)</h2>
+                @if (Model.HasIncidentRows)
+                {
+                    @foreach (var incident in Model.IncidentRows)
+                    {
+                        <div class="govuk-summary-card govuk-!-margin-bottom-4" data-security-event="@incident.EventId">
+                            <div class="govuk-summary-card__title-wrapper">
+                                <h3 class="govuk-summary-card__title">
+                                    @incident.FileName &mdash; @incident.OccurredAtDisplay
+                                </h3>
+                                <ul class="govuk-summary-card__actions">
+                                    <li class="govuk-summary-card__action">
+                                        <strong class="@incident.VerdictTagCssClass">@incident.Verdict.Name</strong>
+                                    </li>
+                                    <li class="govuk-summary-card__action">
+                                        <a href="@incident.SubmissionFilesUrl" class="govuk-link">Inspect submission files</a>
+                                    </li>
+                                </ul>
+                            </div>
+                            <div class="govuk-summary-card__content">
+                                <dl class="govuk-summary-list govuk-summary-list--no-border govuk-!-margin-bottom-3">
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Submission &amp; File</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            <a href="@incident.SubmissionFilesUrl" class="govuk-link">
+                                                <code class="dfe-code-badge">@incident.ShortSubmissionId</code>
+                                            </a>
+                                            &bull; File ID: <code class="dfe-code-badge">@incident.FileId</code>
+                                            (@incident.Extension)
+                                        </dd>
+                                    </div>
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Malware signatures</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            @if (incident.HasMalwareNames)
+                                            {
+                                                <div class="dfe-actions-inline">
+                                                    @foreach (var signature in incident.MalwareNames)
+                                                    {
+                                                        <strong class="govuk-tag govuk-tag--red">@signature</strong>
+                                                    }
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="govuk-hint">Not specified by scanner</span>
+                                            }
+                                        </dd>
+                                    </div>
+                                    @if (incident.HasDefenderCorrelationId)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Defender correlation ID</dt>
+                                            <dd class="govuk-summary-list__value">
+                                                <div class="dfe-actions-inline">
+                                                    <code class="dfe-code-badge">@incident.DefenderCorrelationId</code>
+                                                    <button type="button" class="dfe-copy-button" data-copy-text="@incident.DefenderCorrelationId">
+                                                        Copy
+                                                    </button>
+                                                </div>
+                                            </dd>
+                                        </div>
+                                    }
+                                    @if (incident.HasUploadedByActorId)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Uploaded by actor</dt>
+                                            <dd class="govuk-summary-list__value">
+                                                <code class="dfe-code-badge">@incident.UploadedByActorId</code>
+                                            </dd>
+                                        </div>
+                                    }
+                                    @if (incident.HasQuarantinePath)
+                                    {
+                                        <div class="govuk-summary-list__row">
+                                            <dt class="govuk-summary-list__key">Quarantine reference (read-only)</dt>
+                                            <dd class="govuk-summary-list__value">
+                                                <div class="dfe-actions-inline">
+                                                    <code class="dfe-code-badge">@incident.QuarantineBlobName</code>
+                                                    <button type="button" class="dfe-copy-button" data-copy-text="@incident.QuarantineBlobName">
+                                                        Copy path
+                                                    </button>
+                                                </div>
+                                            </dd>
+                                        </div>
+                                    }
+                                </dl>
+                                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details">
+                                    <summary class="govuk-details__summary">
+                                        <span class="govuk-details__summary-text">View raw security flag JSON</span>
+                                    </summary>
+                                    <div class="govuk-details__text">
+                                        <pre class="dfe-code-pre">@incident.RawIncidentJson</pre>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="govuk-inset-text">
+                        No security flag incident records matched your filter for this organisation.
+                    </div>
+                }
+            </section>
+        }
+
+        <h2 class="govuk-heading-l">Flagged Organisations Rollup (@Model.FilteredSummaryCount)</h2>
+        @if (Model.HasSummaryRows)
+        {
+            <table class="govuk-table" id="security-alerts-summary-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Organisation</th>
+                        <th scope="col" class="govuk-table__header">Envelope Status</th>
+                        <th scope="col" class="govuk-table__header govuk-table__header--numeric">Incidents</th>
+                        <th scope="col" class="govuk-table__header">Recent Malware Signatures</th>
+                        <th scope="col" class="govuk-table__header">Last Incident (UTC)</th>
+                        <th scope="col" class="govuk-table__header">Latest Submission</th>
+                        <th scope="col" class="govuk-table__header">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var row in Model.SummaryRows)
+                    {
+                        <tr class="govuk-table__row" data-org-key="@row.OrgKey">
+                            <td class="govuk-table__cell">
+                                <strong>@row.DisplayName</strong>
+                                <div class="govuk-!-margin-top-1">
+                                    <code class="dfe-code-badge">@row.OrgKey</code>
+                                </div>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <strong class="@row.OrganisationStatusTagCssClass">@row.OrganisationStatusText</strong>
+                            </td>
+                            <td class="govuk-table__cell govuk-table__cell--numeric">
+                                <strong>@row.TotalIncidents</strong>
+                            </td>
+                            <td class="govuk-table__cell">
+                                @if (row.HasRecentMalwareNames)
+                                {
+                                    <div class="dfe-actions-inline">
+                                        @foreach (var signature in row.RecentMalwareNames)
+                                        {
+                                            <strong class="govuk-tag govuk-tag--red">@signature</strong>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="govuk-hint">&mdash;</span>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@row.LastIncidentDisplay</td>
+                            <td class="govuk-table__cell">
+                                @if (row.HasLastSubmission)
+                                {
+                                    <a href="@row.LastSubmissionFilesUrl" class="govuk-link">
+                                        <code class="dfe-code-badge">@row.LastSubmissionShortId</code>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="govuk-hint">&mdash;</span>
+                                }
+                            </td>
+                            <td class="govuk-table__cell">
+                                <div class="dfe-actions-inline">
+                                    <a href="@row.InspectUrl" class="govuk-link">Inspect incidents</a>
+                                    <a href="@row.SubmissionsUrl" class="govuk-link">Submissions</a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text">
+                No organisation security alerts matched the current filter.
+            </div>
+        }
+    }
+</DfeAdminLayout>
+
+@code {
+    [Parameter, EditorRequired] public AlertsViewModel Model { get; set; } = default!;
+}

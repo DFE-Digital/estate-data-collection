@@ -22,7 +22,8 @@ public sealed record ScheduleSchemaViewModel(
     IReadOnlyList<SchemaIdentifierPropertyOption>? AvailableIdentifierProperties = null,
     Error? PageError = null,
     ActiveVersionConflictResolution? SelectedConflictResolution = null,
-    bool ConfirmMissingEffectiveDate = false)
+    bool ConfirmMissingEffectiveDate = false,
+    FilePolicyFormValues? FilePolicyForm = null)
 {
     public ErrorSummaryViewModel? ErrorSummary => HasActivationConfirmation
         ? null
@@ -123,7 +124,11 @@ public sealed record ScheduleSchemaViewModel(
         }
     }
 
+    public FilePolicyFieldsetViewModel FilePolicyConfig =>
+        _filePolicyConfig ??= FilePolicyFieldsetViewModel.Create(FilePolicyForm);
+
     private IdentifierConfigFieldsetViewModel? _identifierConfig;
+    private FilePolicyFieldsetViewModel? _filePolicyConfig;
 
     private static string GetResolutionLabel(ActiveVersionConflictResolution resolution) => resolution switch
     {

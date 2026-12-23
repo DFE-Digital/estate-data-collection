@@ -1,8 +1,10 @@
 using System.Text.Json;
+using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.GetSubmissionDetail;
@@ -11,7 +13,8 @@ public sealed class GetSubmissionDetailUseCase(
     ISubmissionInfrastructure submissionInfrastructure,
     ISubmissionQueryRepository queryRepository,
     ISubmissionAuditStore auditStore,
-    ISubmissionEvaluationService evaluationService
+    ISubmissionEvaluationService evaluationService,
+    ISubmissionFileStore? submissionFileStore = null
 ) : IUseCase<GetSubmissionDetailResult, GetSubmissionDetailRequest>
 {
     private static readonly JsonSerializerOptions PrettyJsonOptions = new()
@@ -49,6 +52,19 @@ public sealed class GetSubmissionDetailUseCase(
         var auditEntries = auditResult is { IsSuccess: true, Value: not null }
             ? auditResult.Value
             : [];
+
+        IReadOnlyList<SubmissionFileEnvelope> fileEnvelopes = [];
+        if (submissionFileStore is not null)
+        {
+            var filesRes = await submissionFileStore.ListEnvelopesAsync(request.SubmissionId, cancellationToken);
+            if (filesRes is { IsSuccess: true, Value: not null })
+            {
+                fileEnvelopes = filesRes.Value
+                    .Select(r => r.Envelope)
+                    .OrderByDescending(e => e.CreatedAtUtc)
+                    .ToArray();
+            }
+        }
 
         var resolvedIdentifierType = session.IdentifierType;
         var resolvedIdentifierValue = session.IdentifierValue;
@@ -116,6 +132,7 @@ public sealed class GetSubmissionDetailUseCase(
             NextStepsSummary: guidance.Summary,
             ResolvedIdentifierType: resolvedIdentifierType,
             ResolvedIdentifierValue: resolvedIdentifierValue,
-            AuditEntries: auditEntries);
+            AuditEntries: auditEntries,
+            FileEnvelopes: fileEnvelopes);
     }
 }

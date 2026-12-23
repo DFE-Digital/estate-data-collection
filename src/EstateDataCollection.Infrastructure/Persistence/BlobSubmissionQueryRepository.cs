@@ -6,6 +6,7 @@ using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
@@ -28,6 +29,9 @@ public sealed class BlobSubmissionQueryRepository(
         public string? LatestAuditBlobName { get; set; }
         public IDictionary<string, string>? LatestAuditMetadata { get; set; }
         public DateTimeOffset? LatestAuditAtUtc { get; set; }
+        public int FileCount { get; set; }
+        public int UnsafeOrFailedFileCount { get; set; }
+        public long TotalFileBytes { get; set; }
     }
 
     public async Task<Result<IReadOnlyList<SubmissionSummary>>> ListSubmissionsAsync(
@@ -35,7 +39,8 @@ public sealed class BlobSubmissionQueryRepository(
         int? schemaVersion = null,
         SubmissionStatusFilter? status = null,
         string? searchQuery = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerOrgKey = null)
     {
         try
         {
@@ -114,6 +119,28 @@ public sealed class BlobSubmissionQueryRepository(
                         acc.LatestAuditBlobName = blobItem.Name;
                         acc.LatestAuditMetadata = blobItem.Metadata;
                         acc.LatestAuditAtUtc = auditTs;
+                    }
+                }
+                else if (relative.StartsWith("files/meta/", StringComparison.OrdinalIgnoreCase) &&
+                         relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    // O(1) attachment & security badge rollup directly from stamped blob metadata (ignoring files/content/*).
+                    acc.FileCount++;
+                    if (blobItem.Metadata is not null)
+                    {
+                        if (blobItem.Metadata.TryGetValue("file_status", out var rawStatus) &&
+                            Enum.TryParse<SubmissionFileStatus>(rawStatus, ignoreCase: true, out var fileStatus) &&
+                            fileStatus is SubmissionFileStatus.Unsafe or SubmissionFileStatus.ScanFailed)
+                        {
+                            acc.UnsafeOrFailedFileCount++;
+                        }
+
+                        if (blobItem.Metadata.TryGetValue("file_size_bytes", out var rawBytes) &&
+                            long.TryParse(rawBytes, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedBytes) &&
+                            parsedBytes > 0)
+                        {
+                            acc.TotalFileBytes += parsedBytes;
+                        }
                     }
                 }
             }
@@ -200,9 +227,18 @@ public sealed class BlobSubmissionQueryRepository(
                     LastAuditAction: lastAuditAction,
                     LastAuditOutcome: lastAuditOutcome,
                     LastAuditHttpStatus: lastAuditHttp,
-                    LastAuditAtUtc: acc.LatestAuditAtUtc);
+                    LastAuditAtUtc: acc.LatestAuditAtUtc,
+                    FileCount: acc.FileCount,
+                    UnsafeOrFailedFileCount: acc.UnsafeOrFailedFileCount,
+                    TotalFileBytes: acc.TotalFileBytes,
+                    OwnerOrgKey: session.OwnerOrgKey);
 
                 if (!MatchesStatusFilter(summary, status))
+                {
+                    continue;
+                }
+
+                if (!MatchesOwnerOrgFilter(summary, ownerOrgKey))
                 {
                     continue;
                 }
@@ -364,6 +400,17 @@ public sealed class BlobSubmissionQueryRepository(
         };
     }
 
+    private static bool MatchesOwnerOrgFilter(SubmissionSummary summary, string? ownerOrgKey)
+    {
+        if (string.IsNullOrWhiteSpace(ownerOrgKey))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(summary.OwnerOrgKey) &&
+               string.Equals(summary.OwnerOrgKey.Trim(), ownerOrgKey.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool MatchesSearchQuery(SubmissionSummary summary, string? searchQuery)
     {
         if (string.IsNullOrWhiteSpace(searchQuery))
@@ -376,6 +423,7 @@ public sealed class BlobSubmissionQueryRepository(
                summary.SchemaName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                (summary.IdentifierValue?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.IdentifierType?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+               (summary.OwnerOrgKey?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.LastAuditOutcome?.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (summary.LastAuditAction?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
     }

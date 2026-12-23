@@ -7,6 +7,7 @@ using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
 using YamlDotNet.Serialization;
 
@@ -119,6 +120,7 @@ public sealed class OdcsContractParser : IOdcsContractParser
         }
 
         var validationPolicy = ExtractValidationPolicy(contractObj, selectedSchemaObj);
+        var filePolicy = ExtractFilePolicy(contractObj, selectedSchemaObj);
 
         var extractedRules = new List<BusinessRule>();
         var jsonSchemaObj = BuildJsonSchemaObject(selectedSchemaObj, currentPath: string.Empty, isRoot: true, isNullable: false, extractedRules, depth: 0);
@@ -138,7 +140,8 @@ public sealed class OdcsContractParser : IOdcsContractParser
             GeneratedSchemaJson: generatedSchemaJson,
             GeneratedRulesJson: generatedRulesJson,
             ExtractedRules: extractedRules,
-            ValidationPolicy: validationPolicy);
+            ValidationPolicy: validationPolicy,
+            FilePolicy: filePolicy);
     }
 
     private static SchemaValidationPolicy? ExtractValidationPolicy(JsonObject contractObj, JsonObject schemaObj)
@@ -197,6 +200,128 @@ public sealed class OdcsContractParser : IOdcsContractParser
             NumericToleranceOverride = numericTolerance,
             Steps = steps
         }.Normalise();
+    }
+
+    private static SchemaFilePolicy? ExtractFilePolicy(JsonObject contractObj, JsonObject schemaObj)
+    {
+        var props = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+        CollectCustomProperties(contractObj, props);
+        CollectCustomProperties(schemaObj, props);
+
+        if (props.Count == 0)
+        {
+            return null;
+        }
+
+        if (!TryGetCustomObject(props, ["filePolicy", "files", "files.policy", "attachments.policy"], out var policyObj) ||
+            policyObj is null)
+        {
+            return null;
+        }
+
+        var enabled = GetBool(policyObj, "enabled") ?? false;
+        var allowedExtensions = ExtractStringArray(policyObj, "allowedExtensions");
+        var maxFileSizeMb = TryReadInt(policyObj, "maxFileSizeMb");
+        var maxSubmissionTotalSizeMb = TryReadInt(policyObj, "maxSubmissionTotalSizeMb");
+        var maxFilesPerSubmission = TryReadInt(policyObj, "maxFilesPerSubmission");
+        var extractGps = GetBool(policyObj, "extractGpsCoordinates") ?? false;
+
+        RejectedFileFinalisationPolicy? unsafePolicy = null;
+        if (GetString(policyObj, "unsafeFileFinalisationPolicy") is { } rawUnsafe &&
+            Enum.TryParse<RejectedFileFinalisationPolicy>(rawUnsafe, ignoreCase: true, out var parsedUnsafe))
+        {
+            unsafePolicy = parsedUnsafe;
+        }
+
+        RejectedFileFinalisationPolicy? invalidPolicy = null;
+        if (GetString(policyObj, "invalidFileFinalisationPolicy") is { } rawInvalid &&
+            Enum.TryParse<RejectedFileFinalisationPolicy>(rawInvalid, ignoreCase: true, out var parsedInvalid))
+        {
+            invalidPolicy = parsedInvalid;
+        }
+
+        List<SchemaFileCategoryPolicy>? categories = null;
+        if (policyObj["categories"] is JsonArray categoriesArray && categoriesArray.Count > 0)
+        {
+            categories = [];
+            foreach (var catNode in categoriesArray.OfType<JsonObject>())
+            {
+                var catName = GetString(catNode, "name");
+                if (string.IsNullOrWhiteSpace(catName))
+                {
+                    continue;
+                }
+
+                categories.Add(new SchemaFileCategoryPolicy
+                {
+                    Name = catName,
+                    Description = GetString(catNode, "description"),
+                    AllowedExtensions = ExtractStringArray(catNode, "allowedExtensions"),
+                    MaxFileSizeMb = TryReadInt(catNode, "maxFileSizeMb"),
+                    MaxFiles = TryReadInt(catNode, "maxFiles"),
+                    MinFiles = TryReadInt(catNode, "minFiles"),
+                    Required = GetBool(catNode, "required") ?? false
+                });
+            }
+        }
+
+        return new SchemaFilePolicy
+        {
+            Enabled = enabled,
+            AllowedExtensions = allowedExtensions,
+            MaxFileSizeMb = maxFileSizeMb,
+            MaxSubmissionTotalSizeMb = maxSubmissionTotalSizeMb,
+            MaxFilesPerSubmission = maxFilesPerSubmission,
+            UnsafeFileFinalisationPolicy = unsafePolicy,
+            InvalidFileFinalisationPolicy = invalidPolicy,
+            ExtractGpsCoordinates = extractGps,
+            Categories = categories is { Count: > 0 } ? categories : null
+        }.Normalise();
+    }
+
+    private static IReadOnlyList<string>? ExtractStringArray(JsonObject obj, string propertyName)
+    {
+        if (obj[propertyName] is not JsonArray arr || arr.Count == 0)
+        {
+            return null;
+        }
+
+        var values = new List<string>(arr.Count);
+        foreach (var node in arr)
+        {
+            if (node is JsonValue val && val.TryGetValue<string>(out var str) && !string.IsNullOrWhiteSpace(str))
+            {
+                values.Add(str.Trim());
+            }
+        }
+
+        return values.Count > 0 ? values : null;
+    }
+
+    private static int? TryReadInt(JsonObject obj, string propertyName)
+    {
+        if (!obj.TryGetPropertyValue(propertyName, out var node) || node is not JsonValue val)
+        {
+            return null;
+        }
+
+        if (val.TryGetValue<int>(out var intVal))
+        {
+            return intVal;
+        }
+
+        if (val.TryGetValue<long>(out var longVal) && longVal is >= int.MinValue and <= int.MaxValue)
+        {
+            return (int)longVal;
+        }
+
+        if (val.TryGetValue<string>(out var strVal) &&
+            int.TryParse(strVal.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return parsed;
+        }
+
+        return null;
     }
 
     private static Dictionary<string, WorkflowStepPolicy> ExtractWorkflowSteps(Dictionary<string, JsonNode?> props)

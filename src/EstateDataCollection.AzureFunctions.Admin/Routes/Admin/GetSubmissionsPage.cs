@@ -53,10 +53,14 @@ public sealed class GetSubmissionsPage(
             ? rawQuery.ToString().Trim()
             : null;
 
-        InstrumentInvoked(EndpointName, schemaName ?? "all");
+        var orgKey = http.Query.TryGetValue("orgKey", out var rawOrgKey) && !string.IsNullOrWhiteSpace(rawOrgKey)
+            ? rawOrgKey.ToString().Trim()
+            : null;
+
+        InstrumentInvoked(EndpointName, schemaName ?? orgKey ?? "all");
 
         var result = await getSubmissionsUseCase.ExecuteAsync(
-            new GetSubmissionsRequest(schemaName, schemaVersion, status, query),
+            new GetSubmissionsRequest(schemaName, schemaVersion, status, query, orgKey),
             cancellationToken);
 
         var meta = CreatePageMeta(http, AdminUiMessages.SubmissionsTitle, activeNav: "submissions");
