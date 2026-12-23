@@ -42,8 +42,8 @@
     <PackageVersion Include="Microsoft.OpenApi" Version="2.7.5" />
     <PackageVersion Include="Scalar.Azure.Functions" Version="1.2.1" />
     <!-- Schema Validation & Rules -->
-    <PackageVersion Include="JsonSchema.Net" Version="9.7.0" />
-    <PackageVersion Include="JsonLogic" Version="6.2.0" />
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
+    <PackageVersion Include="JsonLogic" Version="7.0.0" />
     <PackageVersion Include="Celly" Version="1.2.0" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <!-- File Inspection (Permissive OSI Licenses Only — ADR 0033) -->
