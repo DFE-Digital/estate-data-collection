@@ -1,4 +1,6 @@
 using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Security;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
@@ -7,6 +9,8 @@ using EstateDataCollection.Application.Security.Decorators;
 using EstateDataCollection.Application.Security.Guards;
 using EstateDataCollection.Application.Security.Policies;
 using EstateDataCollection.Application.UseCases;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines;
@@ -33,6 +37,15 @@ public static class DependencyInjection
             .AddClasses(classes => classes.AssignableTo<IBuiltInPipeline>())
             .AsImplementedInterfaces()
             .WithSingletonLifetime()
+            .AddClasses(classes => classes.AssignableTo<IBuiltInRuleFunction>())
+            .AsImplementedInterfaces()
+            .WithSingletonLifetime()
+            .AddClasses(classes => classes.AssignableTo<IRuleFunctionContextInitializer>())
+            .AsImplementedInterfaces()
+            .WithSingletonLifetime()
+            .AddClasses(classes => classes.AssignableTo<IContractDialect>().Where(t => t != typeof(NullContractDialect)))
+            .AsImplementedInterfaces()
+            .WithSingletonLifetime()
             .AddClasses(classes => classes.AssignableTo<IApplication>())
             .AsImplementedInterfaces()
             .WithScopedLifetime()
@@ -53,6 +66,9 @@ public static class DependencyInjection
             .WithTransientLifetime());
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkflowDefinitionProvider, BuiltInWorkflowDefinitionProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IRuleFunctionProvider, BuiltInRuleFunctionProvider>());
+        services.TryAddSingleton<IRuleFunctionRegistry, RuleFunctionRegistry>();
+        services.TryAddSingleton<IContractDialectRegistry, ContractDialectRegistry>();
         services.Decorate(typeof(IUseCase<,>), typeof(SecurityGuardDecorator<,>));
         services.Decorate(typeof(IUseCase<,>), typeof(ExecutionScopeDecorator<,>));
 

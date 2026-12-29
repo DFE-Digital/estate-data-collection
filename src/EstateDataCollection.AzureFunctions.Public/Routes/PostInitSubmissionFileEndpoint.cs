@@ -108,6 +108,7 @@ public sealed class PostInitSubmissionFileEndpoint(
             SizeBytes: body.SizeBytes,
             Category: body.Category,
             ClientMetadata: body.ClientMetadata,
-            CorrelationId: body.CorrelationId);
+            CorrelationId: body.CorrelationId,
+            ClientFileId: body.ClientFileId);
     }
 }

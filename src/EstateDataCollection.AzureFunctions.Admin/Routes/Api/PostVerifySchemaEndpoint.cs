@@ -119,7 +119,10 @@ public sealed class PostVerifySchemaEndpoint(
             ValidationPolicy: body.ValidationPolicy,
             AmbientFixtures: body.AmbientFixtures,
             Group: group,
-            FilePolicy: body.FilePolicy);
+            FilePolicy: body.FilePolicy)
+        {
+            ReferenceDataYaml = body.ReferenceDataYaml
+        };
     }
 
     private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)

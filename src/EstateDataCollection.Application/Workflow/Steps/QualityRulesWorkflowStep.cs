@@ -1,6 +1,10 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
@@ -14,10 +18,13 @@ using EstateDataCollection.Domain.Workflow;
 namespace EstateDataCollection.Application.Workflow.Steps;
 
 public sealed class QualityRulesWorkflowStep(
-    IBusinessLogicValidator logicValidator
+    IBusinessLogicValidator logicValidator,
+    IContractDialectRegistry? dialectRegistry = null
 ) : WorkflowStepBase
 {
     public const string Address = "quality-rules";
+
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     public override string StepName => Address;
 
@@ -44,7 +51,12 @@ public sealed class QualityRulesWorkflowStep(
             return baseDecision;
         }
 
-        if (context.Schema.Rules is not { Count: > 0 })
+        var dialect = _dialectRegistry.ResolveResolvedSchema(context.Schema);
+        var hasRules = context.Schema.Rules is { Count: > 0 };
+        var hasDialectRules = (dialect.AsCapability<IDialectRuleEvaluator>()?.GetAdditionalRuleCount(context.Schema) ?? 0) > 0;
+        var hasFileManifestBinding = context.Schema.Metadata.FilePolicy is { Enabled: true } fp &&
+                                     (fp.ManifestBinding is not null || dialect.AsCapability<IDialectPolicyProvider>()?.GetDefaultFileManifestBinding(context.Schema) is not null);
+        if (!hasRules && !hasDialectRules && !hasFileManifestBinding)
         {
             return StepRunDecision.Disabled(WorkflowMessages.NoQualityRulesConfigured);
         }
@@ -62,26 +74,47 @@ public sealed class QualityRulesWorkflowStep(
         WorkflowStepExecutionContext stepContext,
         CancellationToken cancellationToken = default)
     {
-        var rules = context.Schema.Rules!;
+        var rules = context.Schema.Rules ?? [];
+        var dialect = _dialectRegistry.ResolveResolvedSchema(context.Schema);
+        var ruleEvaluator = dialect.AsCapability<IDialectRuleEvaluator>();
+        var dialectEngines = ruleEvaluator?.GetAdditionalRuleEngines(context.Schema) ?? [];
+        var dialectRuleCount = ruleEvaluator?.GetAdditionalRuleCount(context.Schema) ?? 0;
         var distinctEngines = rules
             .Select(r => r.ResolveEngine(context.Options.DefaultEngine))
+            .Concat(dialectEngines)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var engineList = string.Join(", ", distinctEngines);
+        var totalRuleCount = rules.Count + dialectRuleCount;
+
+        var needsExtendedOptions = !dialect.IsNullDialect() ||
+                                   context.Schema.Metadata.FilePolicy is { Enabled: true, ManifestBinding: not null };
 
         var logicResult = await ExecutionScope.StepAsync(
             ProcessDescriptor,
-            () => context.AmbientContext.Count > 0 || context.Policy.NumericToleranceOverride.HasValue
+            () => needsExtendedOptions
                 ? logicValidator.ValidateAsync(
                     context.RawPayloadJson,
                     rules,
-                    context.AmbientContext.Count > 0 ? context.AmbientContext : null,
-                    context.EffectiveNumericTolerance,
+                    new BusinessRuleValidationOptions(
+                        AdditionalAmbientContext: context.AmbientContext.Count > 0 ? context.AmbientContext : null,
+                        NumericToleranceOverride: context.EffectiveNumericTolerance,
+                        DialectAttachments: context.Schema.DialectAttachments,
+                        ValidationPolicy: context.Policy,
+                        OperationKind: context.OperationKind,
+                        FilePolicy: context.Schema.Metadata.FilePolicy),
                     cancellationToken)
-                : logicValidator.ValidateAsync(
-                    context.RawPayloadJson,
-                    rules,
-                    cancellationToken),
+                : context.AmbientContext.Count > 0 || context.Policy.NumericToleranceOverride.HasValue
+                    ? logicValidator.ValidateAsync(
+                        context.RawPayloadJson,
+                        rules,
+                        context.AmbientContext.Count > 0 ? context.AmbientContext : null,
+                        context.EffectiveNumericTolerance,
+                        cancellationToken)
+                    : logicValidator.ValidateAsync(
+                        context.RawPayloadJson,
+                        rules,
+                        cancellationToken),
             val =>
             {
                 var blockingRuleIssues = ValidationIssuesHelper.GetBlockingIssues(val.Errors, context.Policy.FailOnMinimumSeverity);
@@ -90,17 +123,17 @@ public sealed class QualityRulesWorkflowStep(
                     Outcome: blockingRuleIssues.Count == 0
                         ? SubmissionProcessOutcome.Succeeded
                         : SubmissionProcessOutcome.ValidationErrorsFound,
-                    ItemCount: rules.Count,
+                    ItemCount: totalRuleCount,
                     Summary: totalIssueCount == 0
-                        ? WorkflowMessages.EvaluatedQualityRulesZeroFailures(rules.Count)
+                        ? WorkflowMessages.EvaluatedQualityRulesZeroFailures(totalRuleCount)
                         : blockingRuleIssues.Count == 0
-                            ? WorkflowMessages.EvaluatedQualityRulesAdvisory(rules.Count, totalIssueCount)
-                            : WorkflowMessages.EvaluatedQualityRulesBlocking(rules.Count, blockingRuleIssues.Count),
+                            ? WorkflowMessages.EvaluatedQualityRulesAdvisory(totalRuleCount, totalIssueCount)
+                            : WorkflowMessages.EvaluatedQualityRulesBlocking(totalRuleCount, blockingRuleIssues.Count),
                     Errors: MapAuditIssues(val.Errors));
             },
             err => new ProcessStepDetails(
                 Outcome: SubmissionProcessOutcome.Failed,
-                ItemCount: rules.Count,
+                ItemCount: totalRuleCount,
                 Summary: err.Description ?? err.Code,
                 ErrorCode: err.Code),
             engineOverride: engineList,

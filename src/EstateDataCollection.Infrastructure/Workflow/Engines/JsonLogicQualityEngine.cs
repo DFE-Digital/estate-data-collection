@@ -5,10 +5,12 @@ using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using Json.Logic;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Engines;
@@ -34,10 +36,14 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         EnsureToleranceComparisonHandlers();
     }
 
-    public JsonLogicQualityEngine(IOptions<ValidationOptions> options)
+    [ActivatorUtilitiesConstructor]
+    public JsonLogicQualityEngine(
+        IOptions<ValidationOptions> options,
+        IRuleFunctionRegistry? functionRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
+        EnsureRegisteredBuiltInFunctions(functionRegistry ?? RuleFunctionRegistry.Default);
     }
 
     public string EngineName => EngineDescriptor.EngineId;
@@ -137,6 +143,46 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         }
 
         RuleRegistry.AddRule(opSymbol, new ToleranceComparisonRule(opKind, existing));
+    }
+
+    private static void EnsureRegisteredBuiltInFunctions(IRuleFunctionRegistry registry)
+    {
+        lock (RegistryLock)
+        {
+            foreach (var fn in registry.GetFunctionsForEngine(EngineDescriptor.EngineId))
+            {
+                if (RuleRegistry.GetHandler(fn.Descriptor.Name) is not null)
+                {
+                    continue;
+                }
+
+                RuleRegistry.AddRule(fn.Descriptor.Name, new RuleFunctionJsonLogicAdapter(fn));
+            }
+        }
+    }
+
+    private sealed class RuleFunctionJsonLogicAdapter(IBuiltInRuleFunction function) : IRule
+    {
+        public JsonNode? Apply(JsonNode? args, EvaluationContext context)
+        {
+            var evaluatedArgs = new List<object?>();
+            if (args is JsonArray arr)
+            {
+                foreach (var item in arr)
+                {
+                    var evalNode = Json.Logic.JsonLogic.Apply(item, context);
+                    evaluatedArgs.Add(JsonNodeClrConverter.ToClr(evalNode));
+                }
+            }
+            else if (args is not null)
+            {
+                var evalNode = Json.Logic.JsonLogic.Apply(args, context);
+                evaluatedArgs.Add(JsonNodeClrConverter.ToClr(evalNode));
+            }
+
+            var result = function.Invoke(evaluatedArgs, RuleFunctionScope.Current);
+            return JsonNodeClrConverter.FromClr(result);
+        }
     }
 
     private enum ComparisonOperator

@@ -9,4 +9,5 @@ public sealed record InitFileUploadBodyDto(
     long SizeBytes,
     string? Category = null,
     IReadOnlyDictionary<string, string>? ClientMetadata = null,
-    string? CorrelationId = null);
+    string? CorrelationId = null,
+    Guid? ClientFileId = null);

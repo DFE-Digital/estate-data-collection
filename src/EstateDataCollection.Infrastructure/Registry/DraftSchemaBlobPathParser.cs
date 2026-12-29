@@ -15,7 +15,9 @@ public static partial class DraftSchemaBlobPathParser
         ".error.json",
         ".valid.json",
         ".invalid.json",
-        ".meta.json"
+        ".meta.json",
+        ".reference-data.yaml",
+        ".reference-data.yml"
     ];
 
     private static readonly string[] KnownContractSuffixes =

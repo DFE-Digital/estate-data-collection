@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Workflow.Catalog;
 using EstateDataCollection.Common;
@@ -14,4 +15,5 @@ public sealed record GetWorkflowCatalogResult(
     IReadOnlyList<string> EnabledRuleEngines,
     IReadOnlyDictionary<string, bool> InstanceStepDefaults,
     string? FilteredPipelineName = null,
-    IReadOnlyList<string>? AvailablePipelineNames = null);
+    IReadOnlyList<string>? AvailablePipelineNames = null,
+    IReadOnlyList<ContractDialectDescriptor>? Dialects = null);

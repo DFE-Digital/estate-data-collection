@@ -2,8 +2,10 @@ using System.Text;
 using System.Text.Json;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Validation.Schemas;
 using EstateDataCollection.Common.Extensions;
@@ -20,8 +22,10 @@ public sealed partial class BlobSchemaRegistry(
     IOptions<BlobSchemaRegistryOptions> options,
     IMemoryCache cache,
     BlobSchemaRegistryInstrumentation instrumentation,
-    IOdcsContractParser odcsParser) : ISchemaRegistry
+    IOdcsContractParser odcsParser,
+    IContractDialectRegistry? dialectRegistry = null) : ISchemaRegistry
 {
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     private static readonly JsonSchema EmptyCompiledSchema = JsonSchemaCompiler.Compile("{}");
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -302,7 +306,34 @@ public sealed partial class BlobSchemaRegistry(
             options.Value.ErrorBlobDirectory.FormatWith(namespacing),
             cancellationToken);
 
-        var resolved = new ResolvedSchema(metadata, compiledSchema, rules, rawRulesJson, validFixtures, invalidFixtures, errorReport);
+        DialectAttachmentBag? dialectAttachments = null;
+
+        var odcsBlob = schemasContainer.GetBlobClient(options.Value.OdcsBlobDirectory.FormatWith(namespacing));
+        if (await odcsBlob.ExistsAsync(cancellationToken))
+        {
+            var rawOdcs = (await odcsBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+            var parsedOdcs = odcsParser.Parse(rawOdcs);
+            if (parsedOdcs.IsSuccess)
+            {
+                dialectAttachments = parsedOdcs.Value.DialectAttachments;
+            }
+        }
+
+        var refDataBlob = schemasContainer.GetBlobClient(options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing));
+        if (await refDataBlob.ExistsAsync(cancellationToken))
+        {
+            var rawRefData = (await refDataBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+            var parsedRefData = odcsParser.ParseReferenceData(rawRefData);
+            if (parsedRefData.IsSuccess)
+            {
+                dialectAttachments = _dialectRegistry.MergeCompanionAttachments(dialectAttachments, parsedRefData.Value);
+            }
+        }
+
+        var resolved = new ResolvedSchema(metadata, compiledSchema, rules, rawRulesJson, validFixtures, invalidFixtures, errorReport)
+        {
+            DialectAttachments = dialectAttachments
+        };
         cache.Set(key, resolved, TimeSpan.FromMinutes(15));
         instrumentation.SchemaLoadedFromBlob(schemaName, version);
 
@@ -420,6 +451,39 @@ public sealed partial class BlobSchemaRegistry(
         }
     }
 
+    public async Task<Result> SaveReferenceDataAsync(
+        string schemaName,
+        int version,
+        string rawReferenceDataYaml,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(rawReferenceDataYaml))
+        {
+            return Result.Success();
+        }
+
+        var namespacing = new { schemaName, version };
+        var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
+        var refDataBlob = schemasContainer.GetBlobClient(options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing));
+
+        try
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(rawReferenceDataYaml));
+            await refDataBlob.UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/x-yaml" }
+            }, cancellationToken);
+
+            cache.Remove(options.Value.CacheKey.FormatWith(namespacing));
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            instrumentation.SchemaSaveToBlobFailed(schemaName, version, ex.Message);
+            return Error.Failure(ErrorCodes.SchemaPersistFailed, new { ex.Message });
+        }
+    }
+
     public async Task<Result<SchemaMetadata>> DeleteSchemaVersionAsync(
         string schemaName,
         int version,
@@ -449,6 +513,7 @@ public sealed partial class BlobSchemaRegistry(
             options.Value.SchemaBlobDirectory.FormatWith(namespacing),
             options.Value.RulesBlobDirectory.FormatWith(namespacing),
             options.Value.OdcsBlobDirectory.FormatWith(namespacing),
+            options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing),
             options.Value.ValidFixturesBlobDirectory.FormatWith(namespacing),
             options.Value.InvalidFixturesBlobDirectory.FormatWith(namespacing)
         };

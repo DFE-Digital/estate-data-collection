@@ -2,10 +2,17 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Dialects.Contexts;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
@@ -23,6 +30,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
     private readonly IReadOnlyList<WorkflowEngineDescriptor> _registeredDescriptors;
     private readonly FrozenSet<string> _enabledEngines;
     private readonly IReadOnlyList<IRuleContextEnricher> _contextEnrichers;
+    private readonly IRuleFunctionRegistry _functionRegistry;
+    private readonly IContractDialectRegistry _dialectRegistry;
     private readonly ValidationOptions _options;
     private readonly QualityRuleCoordinatorInstrumentation _instrumentation;
 
@@ -31,7 +40,9 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
         IEnumerable<IQualityRuleEngine> engines,
         IEnumerable<IRuleContextEnricher> contextEnrichers,
         IOptions<ValidationOptions> options,
-        QualityRuleCoordinatorInstrumentation instrumentation)
+        QualityRuleCoordinatorInstrumentation instrumentation,
+        IRuleFunctionRegistry? functionRegistry = null,
+        IContractDialectRegistry? dialectRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(engines);
         ArgumentNullException.ThrowIfNull(contextEnrichers);
@@ -40,6 +51,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
         _options = options.Value;
         _instrumentation = instrumentation;
+        _functionRegistry = functionRegistry ?? RuleFunctionRegistry.Default;
+        _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
         var engineList = engines.ToList();
 
@@ -181,31 +194,56 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             cancellationToken);
     }
 
-    public async Task<Result<BusinessRuleValidationResult>> ValidateAsync(
+    public Task<Result<BusinessRuleValidationResult>> ValidateAsync(
         string payloadJson,
         IReadOnlyList<BusinessRule> rules,
         IReadOnlyDictionary<string, JsonNode?>? additionalAmbientContext,
         double? numericToleranceOverride = null,
         CancellationToken cancellationToken = default)
     {
+        return ValidateAsync(
+            payloadJson,
+            rules,
+            new BusinessRuleValidationOptions(
+                AdditionalAmbientContext: additionalAmbientContext,
+                NumericToleranceOverride: numericToleranceOverride),
+            cancellationToken);
+    }
+
+    public async Task<Result<BusinessRuleValidationResult>> ValidateAsync(
+        string payloadJson,
+        IReadOnlyList<BusinessRule> rules,
+        BusinessRuleValidationOptions validationOptions,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(validationOptions);
+
         if (string.IsNullOrWhiteSpace(payloadJson))
         {
             return Error.Validation(ErrorCodes.JsonEmptyPayload);
         }
 
-        if (rules is null || rules.Count == 0)
+        var dialect = _dialectRegistry.ResolveValidationOptions(validationOptions);
+        var dialectRuleEvaluator = dialect.AsCapability<IDialectRuleEvaluator>();
+        var dialectPolicyProvider = dialect.AsCapability<IDialectPolicyProvider>();
+        var hasDialectRules = dialectRuleEvaluator?.HasAdditionalRules(validationOptions) == true;
+        var manifestBinding = validationOptions.FilePolicy is { Enabled: true }
+            ? (validationOptions.FilePolicy.ManifestBinding ?? dialectPolicyProvider?.GetDefaultFileManifestBinding())
+            : null;
+        if ((rules is null || rules.Count == 0) && !hasDialectRules && manifestBinding is null)
         {
             return Result<BusinessRuleValidationResult>.Success(
-                new BusinessRuleValidationResult(EngineTraces: [], Issues: ValidationIssuesHelper.EmptyIssues));
+                new BusinessRuleValidationResult(Errors: [], EngineTraces: [], Issues: ValidationIssuesHelper.EmptyIssues));
         }
 
-        using var toleranceScope = numericToleranceOverride.HasValue
-            ? NumericToleranceScope.Push(numericToleranceOverride.Value)
+        using var toleranceScope = validationOptions.NumericToleranceOverride.HasValue
+            ? NumericToleranceScope.Push(validationOptions.NumericToleranceOverride.Value)
             : null;
 
         try
         {
-            _instrumentation.ValidationStarted(rules.Count);
+            var effectiveRules = rules ?? [];
+            _instrumentation.ValidationStarted(effectiveRules.Count);
 
             var rootNode = JsonNode.Parse(payloadJson);
             if (rootNode is null)
@@ -213,8 +251,29 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 return Error.Validation(ErrorCodes.JsonEmptyPayload);
             }
 
+            var ambientContext = BuildMergedAmbientContext(rootNode, validationOptions.AdditionalAmbientContext);
+            var isLiveSubmission = validationOptions.OperationKind is WorkflowOperationKind.SubmissionDraft
+                or WorkflowOperationKind.SubmissionFinalise
+                or WorkflowOperationKind.SubmissionStatus;
+
+            var fnContext = new RuleFunctionExecutionContext
+            {
+                RootPayload = rootNode,
+                AmbientContext = ambientContext,
+                DialectAttachments = validationOptions.DialectAttachments,
+                ValidationPolicy = validationOptions.ValidationPolicy,
+                IsLiveSubmission = isLiveSubmission
+            };
+
+            foreach (var initializer in _functionRegistry.GetContextInitializers())
+            {
+                initializer.Initialize(fnContext);
+            }
+
+            using var functionScope = RuleFunctionScope.Push(fnContext);
+
             var violations = new List<ValidationError>();
-            var resolvedRules = new List<ResolvedRuleEntry>(rules.Count);
+            var resolvedRules = new List<ResolvedRuleEntry>(effectiveRules.Count);
             var traceAccumulators = new Dictionary<string, EngineTraceAccumulator>(StringComparer.OrdinalIgnoreCase);
 
             EngineTraceAccumulator GetOrCreateAccumulator(WorkflowEngineDescriptor descriptor)
@@ -229,10 +288,10 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             }
 
             // Step 1: Resolve engines across ALL severities (Critical, Error, Warning, Info)
-            for (var i = 0; i < rules.Count; i++)
+            for (var i = 0; i < effectiveRules.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var rule = rules[i];
+                var rule = effectiveRules[i];
                 var engineName = rule.ResolveEngine(_options.DefaultEngine);
 
                 if (!TryResolveEngine(engineName, out var engine, out var engineError))
@@ -278,7 +337,6 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             {
                 // Step 2: Topological & runbook sort by (Stage, Order) honoring DependsOn
                 var orderedRules = SortRulesForRunbook(resolvedRules);
-                var ambientContext = BuildMergedAmbientContext(rootNode, additionalAmbientContext);
                 var rawTargetCache = new Dictionary<string, IReadOnlyList<RuleTargetResolver.ResolvedRuleTarget>>(StringComparer.Ordinal);
                 var enrichedTargetCache = new Dictionary<string, IReadOnlyList<(RuleTargetResolver.ResolvedRuleTarget Target, JsonNode EnrichedNode)>>(StringComparer.Ordinal);
                 var failedRuleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -416,7 +474,14 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     }
                     else
                     {
-                        var pathTargets = GetOrResolveEnrichedTargets(rule.Path ?? string.Empty);
+                        var useCleanTarget = fnContext.UseCleanTargetBindings &&
+                                             string.Equals(engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase);
+                        var pathTargets = useCleanTarget
+                            ? GetOrResolveRawTargets(rule.Path ?? string.Empty)
+                                .Select(t => (Target: t, EnrichedNode: t.ContextNode))
+                                .ToList()
+                            : GetOrResolveEnrichedTargets(rule.Path ?? string.Empty);
+
                         foreach (var (target, enrichedNode) in pathTargets)
                         {
                             var targetPath = string.IsNullOrWhiteSpace(target.InstancePath) ? (rule.Path ?? "/") : target.InstancePath;
@@ -434,6 +499,9 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                                 acc.AdvisoryInfoCount++;
                                 continue;
                             }
+
+                            fnContext.CurrentTargetNode = target.ContextNode;
+                            fnContext.CurrentEnclosingParent = target.EnclosingParent;
 
                             var evalStart = Stopwatch.GetTimestamp();
                             var evalOutcome = engine.Evaluate(rule, enrichedNode, rootNode);
@@ -458,23 +526,39 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
                             if (!evalOutcome.Value)
                             {
+                                var effectiveSeverity = dialectRuleEvaluator is not null &&
+                                                        dialectRuleEvaluator.TryDowngradeRuleViolation(
+                                                            rule,
+                                                            target.ContextNode,
+                                                            fnContext,
+                                                            validationOptions.ValidationPolicy,
+                                                            out var downgradedSeverity)
+                                    ? downgradedSeverity
+                                    : rule.Severity;
+                                var effectiveAction = effectiveSeverity == RuleSeverity.Warning
+                                    ? "highlight_issue"
+                                    : rule.EffectiveAction;
+
                                 _instrumentation.RuleViolation(
                                     rule.Id,
                                     engine.EngineName,
-                                    rule.Severity.ToKeyString(),
+                                    effectiveSeverity.ToKeyString(),
                                     targetPath,
                                     rule.EffectiveMessage);
                                 violations.Add(new ValidationError(
                                     PropertyPath: targetPath,
                                     Message: rule.EffectiveMessage,
                                     RuleId: rule.Id,
-                                    Severity: rule.Severity,
-                                    Action: rule.EffectiveAction,
+                                    Severity: effectiveSeverity,
+                                    Action: effectiveAction,
                                     EngineId: engine.EngineName));
                                 acc.ViolationCount++;
                                 ruleFailed = true;
                             }
                         }
+
+                        fnContext.CurrentTargetNode = null;
+                        fnContext.CurrentEnclosingParent = null;
                     }
 
                     if (ruleFailed)
@@ -490,6 +574,42 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                         }
                     }
                 }
+            }
+
+            // Pass B: Dialect-specific additional executable rules (e.g. entity-scoped survey question rules)
+            if (hasDialectRules && dialectRuleEvaluator is not null)
+            {
+                dialectRuleEvaluator.EvaluateAdditionalRules(new ContractDialectRuleEvaluationContext(
+                    rootNode,
+                    fnContext,
+                    validationOptions,
+                    violations,
+                    engineName => TryResolveEngine(engineName, out var resolvedEngine, out _) ? resolvedEngine : null,
+                    (descriptor, evalCount, violCount, ticks, hasFail, lastErr) =>
+                    {
+                        var acc = GetOrCreateAccumulator(descriptor);
+                        acc.RulesEvaluatedCount += evalCount;
+                        acc.ViolationCount += violCount;
+                        acc.ElapsedTicks += ticks;
+                        if (hasFail)
+                        {
+                            acc.HasFailure = true;
+                            acc.LastErrorSummary ??= lastErr;
+                        }
+                    },
+                    (ruleId, engineName, sevKey, path, msg) => _instrumentation.RuleViolation(ruleId, engineName, sevKey, path, msg),
+                    cancellationToken));
+            }
+
+            // Pass C: Generic file-manifest cross-verification (works for any schema with FilePolicy.Enabled & ManifestBinding)
+            if (manifestBinding is not null)
+            {
+                EvaluateFileManifestCrossVerification(
+                    rootNode,
+                    ambientContext,
+                    manifestBinding,
+                    validationOptions,
+                    violations);
             }
 
             var engineTraces = traceAccumulators.Values

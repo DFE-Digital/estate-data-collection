@@ -31,4 +31,18 @@ public interface IBusinessLogicValidator : IInfrastructure
     {
         return ValidateAsync(payloadJson, rules, cancellationToken);
     }
+
+    Task<Result<BusinessRuleValidationResult>> ValidateAsync(
+        string payloadJson,
+        IReadOnlyList<BusinessRule> rules,
+        BusinessRuleValidationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        return ValidateAsync(
+            payloadJson,
+            rules,
+            options.AdditionalAmbientContext,
+            options.NumericToleranceOverride,
+            cancellationToken);
+    }
 }

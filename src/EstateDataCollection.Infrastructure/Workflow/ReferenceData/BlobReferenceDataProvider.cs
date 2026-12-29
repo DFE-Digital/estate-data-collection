@@ -7,6 +7,7 @@ using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Persistence;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using YamlDotNet.Serialization;
 
 namespace EstateDataCollection.Infrastructure.Workflow.ReferenceData;
 
@@ -17,6 +18,9 @@ public sealed class BlobReferenceDataProvider(
     IOptions<ValidationOptions> validationOptions
 ) : IReferenceDataProvider
 {
+    private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder().Build();
+    private static readonly ISerializer YamlJsonSerializer = new SerializerBuilder().JsonCompatible().Build();
+
     private readonly ValidationOptions _validationOptions =
         (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
 
@@ -94,10 +98,14 @@ public sealed class BlobReferenceDataProvider(
 
         foreach (var dir in candidates)
         {
-            foreach (var file in Directory.GetFiles(dir, "*.json", SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            var files = Directory.GetFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
+                .Where(IsSupportedReferenceFile)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in files)
             {
                 var content = await File.ReadAllTextAsync(file, ct);
-                var parsed = JsonNode.Parse(content);
+                var parsed = ParseDatasetNode(file, content);
                 var datasetName = Path.GetFileNameWithoutExtension(file);
                 RegisterDatasetKeys(target, datasetName, parsed);
             }
@@ -118,7 +126,7 @@ public sealed class BlobReferenceDataProvider(
 
         await foreach (var item in container.GetBlobsAsync(cancellationToken: ct))
         {
-            if (!item.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            if (!IsSupportedReferenceFile(item.Name))
             {
                 continue;
             }
@@ -146,9 +154,37 @@ public sealed class BlobReferenceDataProvider(
         {
             var client = container.GetBlobClient(entry.BlobName);
             var dl = await client.DownloadContentAsync(ct);
-            var parsed = JsonNode.Parse(dl.Value.Content.ToString());
+            var parsed = ParseDatasetNode(entry.BlobName, dl.Value.Content.ToString());
             RegisterDatasetKeys(target, entry.DatasetName, parsed);
         }
+    }
+
+    private static bool IsSupportedReferenceFile(string path) =>
+        path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase);
+
+    private static JsonNode? ParseDatasetNode(string fileName, string content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        if (fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
+            fileName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+        {
+            var yamlObj = YamlDeserializer.Deserialize<object>(content);
+            if (yamlObj is null)
+            {
+                return null;
+            }
+
+            var json = YamlJsonSerializer.Serialize(yamlObj);
+            return JsonNode.Parse(json);
+        }
+
+        return JsonNode.Parse(content);
     }
 
     private static void RegisterDatasetKeys(Dictionary<string, JsonNode?> target, string rawDatasetName, JsonNode? node)

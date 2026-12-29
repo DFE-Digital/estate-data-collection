@@ -1,7 +1,13 @@
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Events;
@@ -10,6 +16,7 @@ using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
@@ -23,9 +30,12 @@ public class FinaliseSubmissionUseCase(
     FinaliseSubmissionUseCaseInstrumentation instrumentation,
     IPipelineDispatcher pipelineDispatcher,
     ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
-    ISubmissionFileStore? submissionFileStore = null
+    ISubmissionFileStore? submissionFileStore = null,
+    IActorContext? actorContext = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -109,8 +119,53 @@ public class FinaliseSubmissionUseCase(
             }
         }
 
+        var policy = resolvedSchemaMeta.EffectiveValidationPolicy;
+        var dialect = _dialectRegistry.ResolveResolvedSchema(resolvedSchema.Value);
+        var policyProvider = dialect.AsCapability<IDialectPolicyProvider>();
+        var keyedMergeRules = ResolveKeyedMergeRules(policy, policyProvider, resolvedSchema.Value);
+
+        var effectiveDraftPayload = draftPayload.Value;
+        if (keyedMergeRules is { Count: > 0 } && inventory.Count > 1)
+        {
+            var reassembled = await evaluationService.AssembleStoredDraftAsync(
+                request.SubmissionId,
+                inventory,
+                keyedMergeRules,
+                cancellationToken);
+            if (reassembled.IsFailure)
+            {
+                return reassembled.Error;
+            }
+
+            effectiveDraftPayload = reassembled.Value;
+        }
+
+        string? stampedCanonicalPayload = null;
+        var serverEnvelopePolicy = policy.ServerEnvelope ?? policyProvider?.GetDefaultServerEnvelopePolicy(resolvedSchema.Value);
+        if (serverEnvelopePolicy is not null)
+        {
+            var normalised = ServerEnvelopeNormaliser.Normalise(
+                effectiveDraftPayload,
+                serverEnvelopePolicy,
+                session.Value,
+                resolvedSchema.Value,
+                actorContext,
+                isFinalise: true,
+                extraTokens: policyProvider?.GetServerBindingTokens(resolvedSchema.Value));
+            if (normalised.IsFailure)
+            {
+                ExecutionScope.Current?.SetAuditContext(
+                    validationErrors: normalised.Error.ValidationErrors,
+                    message: normalised.Error.Description);
+                return normalised.Error;
+            }
+
+            effectiveDraftPayload = normalised.Value;
+            stampedCanonicalPayload = normalised.Value;
+        }
+
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
-            draftPayload.Value,
+            effectiveDraftPayload,
             resolvedSchema.Value,
             session.Value,
             WorkflowOperationKind.SubmissionFinalise,
@@ -172,7 +227,7 @@ public class FinaliseSubmissionUseCase(
 
         var promotion = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => !string.IsNullOrWhiteSpace(effectiveSemVer)
+            () => stampedCanonicalPayload is not null
                 ? infrastructure.PromoteToProcessedAsync(
                     session.Value.SubmissionId,
                     extractedIdentifier?.Type,
@@ -181,23 +236,34 @@ public class FinaliseSubmissionUseCase(
                     effectiveVersion,
                     isCrossSubmissionEnabled,
                     effectiveSemVer,
+                    stampedCanonicalPayload,
                     cancellationToken)
-                : isCrossSubmissionEnabled
+                : !string.IsNullOrWhiteSpace(effectiveSemVer)
                     ? infrastructure.PromoteToProcessedAsync(
                         session.Value.SubmissionId,
                         extractedIdentifier?.Type,
                         extractedIdentifier?.Value,
                         session.Value.SchemaName,
                         effectiveVersion,
-                        updateIdentifierIndex: true,
+                        isCrossSubmissionEnabled,
+                        effectiveSemVer,
                         cancellationToken)
-                    : infrastructure.PromoteToProcessedAsync(
-                        session.Value.SubmissionId,
-                        extractedIdentifier?.Type,
-                        extractedIdentifier?.Value,
-                        session.Value.SchemaName,
-                        effectiveVersion,
-                        cancellationToken),
+                    : isCrossSubmissionEnabled
+                        ? infrastructure.PromoteToProcessedAsync(
+                            session.Value.SubmissionId,
+                            extractedIdentifier?.Type,
+                            extractedIdentifier?.Value,
+                            session.Value.SchemaName,
+                            effectiveVersion,
+                            updateIdentifierIndex: true,
+                            cancellationToken)
+                        : infrastructure.PromoteToProcessedAsync(
+                            session.Value.SubmissionId,
+                            extractedIdentifier?.Type,
+                            extractedIdentifier?.Value,
+                            session.Value.SchemaName,
+                            effectiveVersion,
+                            cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.PromotedMergedDraftSummary));
 
         if (promotion.IsFailure)
@@ -289,5 +355,27 @@ public class FinaliseSubmissionUseCase(
 
         var operationName = operationKind.ToString();
         return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IReadOnlyList<KeyedArrayMergeRule>? ResolveKeyedMergeRules(
+        SchemaValidationPolicy policy,
+        IDialectPolicyProvider? policyProvider,
+        Models.Schemas.ResolvedSchema schema)
+    {
+        if (policy.KeyedArrayMergeRules is { Count: > 0 } explicitRules)
+        {
+            return explicitRules;
+        }
+
+        if (policy.DraftMergeStrategy != DraftMergeStrategy.Rfc7396)
+        {
+            var dialectRules = policyProvider?.GetDefaultKeyedArrayMergeRules(schema);
+            if (dialectRules is { Count: > 0 })
+            {
+                return dialectRules;
+            }
+        }
+
+        return null;
     }
 }

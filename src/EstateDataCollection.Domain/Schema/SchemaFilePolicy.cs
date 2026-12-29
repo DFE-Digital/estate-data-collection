@@ -20,6 +20,12 @@ public sealed record SchemaFilePolicy
     public bool ExtractGpsCoordinates { get; init; }
     public IReadOnlyList<SchemaFileCategoryPolicy>? Categories { get; init; }
 
+    /// <summary>
+    /// Optional declarative binding mapping an embedded attachment/evidence array in the JSON payload
+    /// (e.g. <c>/evidence</c> or <c>/attachments</c>) to uploaded file envelopes in <c>ambient.files.byId</c>.
+    /// </summary>
+    public FileManifestBinding? ManifestBinding { get; init; }
+
     public SchemaFilePolicy Normalise()
     {
         var normalisedExtensions = AllowedExtensions is { Count: > 0 }
@@ -40,7 +46,8 @@ public sealed record SchemaFilePolicy
         return this with
         {
             AllowedExtensions = normalisedExtensions is { Length: > 0 } ? normalisedExtensions : null,
-            Categories = normalisedCategories is { Length: > 0 } ? normalisedCategories : null
+            Categories = normalisedCategories is { Length: > 0 } ? normalisedCategories : null,
+            ManifestBinding = ManifestBinding?.Normalise()
         };
     }
 
@@ -156,6 +163,15 @@ public sealed record SchemaFilePolicy
             }
         }
 
+        if (ManifestBinding is not null)
+        {
+            var bindingRes = ManifestBinding.ValidateDefinition();
+            if (bindingRes.IsFailure)
+            {
+                errors.AddRange(bindingRes.Error.ValidationErrors);
+            }
+        }
+
         return errors.Count > 0
             ? Error.Validation(ErrorCodes.SchemaVerificationFailed, errors: errors)
             : Result.Success();
@@ -173,7 +189,8 @@ public sealed record SchemaFilePolicy
                     {
                         AllowedExtensions = c.AllowedExtensions?.ToArray()
                     })
-                    .ToArray()
+                    .ToArray(),
+            ManifestBinding = ManifestBinding is null ? null : ManifestBinding with { }
         };
     }
 }

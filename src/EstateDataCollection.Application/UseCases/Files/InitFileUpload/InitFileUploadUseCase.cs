@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
@@ -38,6 +39,10 @@ public sealed class InitFileUploadUseCase(
 ) : IUseCase<InitFileUploadResult, InitFileUploadRequest>
 {
     public const int DefaultRetryAfterSeconds = 5;
+
+    private static readonly Regex UuidV7Regex = new(
+        "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public async Task<Result<InitFileUploadResult>> ExecuteAsync(
         InitFileUploadRequest request,
@@ -100,9 +105,33 @@ public sealed class InitFileUploadUseCase(
         }
 
         var now = DateTimeOffset.UtcNow;
-        var fileId = Guid.CreateVersion7();
         var ownerOrgKey = actorContext.GetOwnerOrganisationKey();
         var existingEnvelopes = existingListResult.Value.Select(r => r.Envelope).ToArray();
+
+        Guid fileId;
+        if (request.ClientFileId.HasValue)
+        {
+            var candidateId = request.ClientFileId.Value;
+            if (candidateId == Guid.Empty || !UuidV7Regex.IsMatch(candidateId.ToString("D")))
+            {
+                return Error.Validation(
+                    ErrorCodes.FileUploadInitFailed,
+                    new { Message = "clientFileId must be a valid RFC 9562 UUID version 7." });
+            }
+
+            if (existingEnvelopes.Any(e => e.FileId == candidateId))
+            {
+                return Error.Validation(
+                    ErrorCodes.FileUploadInitFailed,
+                    new { Message = $"A file upload with clientFileId '{candidateId:D}' already exists on this submission." });
+            }
+
+            fileId = candidateId;
+        }
+        else
+        {
+            fileId = Guid.CreateVersion7();
+        }
 
         var preflightItem = new FileUploadPreflightContextItem
         {

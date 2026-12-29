@@ -1,6 +1,10 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -33,7 +37,8 @@ public static class PayloadIdentifierExtractor
     public static ExtractionEvaluation Evaluate(
         string rawPayloadJson,
         ResolvedSchema schema,
-        ValidationOptions options)
+        ValidationOptions options,
+        IContractDialectRegistry? dialectRegistry = null)
     {
         var identifierConfig = schema.Metadata.IdentifierConfig;
         if (identifierConfig?.IsDisabled == true)
@@ -51,6 +56,77 @@ public static class PayloadIdentifierExtractor
         var identifierType = !string.IsNullOrWhiteSpace(identifierConfig?.Type)
             ? identifierConfig.Type.Trim()
             : options.DefaultIdentifierType;
+
+        // Generic indirect lookup mode: explicit IndirectLookup or dialect default when no flat JsonPointer overrides it.
+        var indirectLookup = identifierConfig?.IndirectLookup;
+        if (indirectLookup is null && string.IsNullOrWhiteSpace(identifierConfig?.JsonPointer))
+        {
+            var effectiveRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
+            indirectLookup = effectiveRegistry
+                .ResolveResolvedSchema(schema)
+                .AsCapability<IDialectPolicyProvider>()
+                ?.GetDefaultIdentifierConfig(schema)
+                ?.IndirectLookup;
+        }
+
+        if (indirectLookup is not null)
+        {
+            var indirectInspection = SubmissionIdentifier.InspectIndirectLookup(
+                rawPayloadJson,
+                indirectLookup,
+                identifierType);
+
+            var fallbackPointer = indirectLookup.MatchValuePointer ?? indirectLookup.ArrayPointer;
+            if (indirectInspection.IsFailure)
+            {
+                var errMsg = indirectInspection.Error.Description ?? SchemaValidationMessages.IdentifierExtractionFailed(identifierType);
+                return new ExtractionEvaluation(
+                    IsEnabled: true,
+                    IsValid: false,
+                    Identifier: null,
+                    PointerPath: fallbackPointer,
+                    FailureError: indirectInspection.Error,
+                    ValidationError: new ValidationError($"#{fallbackPointer}", errMsg),
+                    Status: IdentifierExtractionStatus.Invalid);
+            }
+
+            var indirectOutcome = indirectInspection.Value;
+            var indirectPointer = indirectOutcome.MatchedPath ?? fallbackPointer;
+            if (indirectOutcome.Status == IdentifierExtractionStatus.Found)
+            {
+                return new ExtractionEvaluation(
+                    IsEnabled: true,
+                    IsValid: true,
+                    Identifier: indirectOutcome.Identifier,
+                    PointerPath: indirectPointer,
+                    FailureError: null,
+                    ValidationError: null,
+                    Status: indirectOutcome.Status);
+            }
+
+            var indirectRequired = identifierConfig?.Required ?? options.RequireIdentifierOnFinalise;
+            if (indirectOutcome.Status == IdentifierExtractionStatus.NotPresent && !indirectRequired)
+            {
+                return new ExtractionEvaluation(
+                    IsEnabled: true,
+                    IsValid: true,
+                    Identifier: null,
+                    PointerPath: indirectPointer,
+                    FailureError: null,
+                    ValidationError: null,
+                    Status: indirectOutcome.Status);
+            }
+
+            var indirectMsg = indirectOutcome.ErrorMessage ?? SchemaValidationMessages.RequiredIdentifierMissingAtPath(identifierType, indirectPointer);
+            return new ExtractionEvaluation(
+                IsEnabled: true,
+                IsValid: false,
+                Identifier: null,
+                PointerPath: indirectPointer,
+                FailureError: Error.Validation(ErrorCodes.PayloadInvalidIdentifier, new { Message = indirectMsg }),
+                ValidationError: new ValidationError($"#{indirectPointer}", indirectMsg),
+                Status: indirectOutcome.Status);
+        }
 
         var searchPaths = !string.IsNullOrWhiteSpace(identifierConfig?.JsonPointer)
             ? [identifierConfig.JsonPointer]

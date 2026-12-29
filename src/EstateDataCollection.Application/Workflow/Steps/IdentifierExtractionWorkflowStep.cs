@@ -1,5 +1,8 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Identifiers;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
@@ -12,9 +15,13 @@ using EstateDataCollection.Domain.Workflow;
 
 namespace EstateDataCollection.Application.Workflow.Steps;
 
-public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
+public sealed class IdentifierExtractionWorkflowStep(
+    IContractDialectRegistry? dialectRegistry = null
+) : WorkflowStepBase
 {
     public const string Address = "identifier-extraction";
+
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     public override string StepName => Address;
 
@@ -51,7 +58,7 @@ public sealed class IdentifierExtractionWorkflowStep : WorkflowStepBase
     {
         var identifierEval = ExecutionScope.StepSync(
             ProcessDescriptor,
-            () => PayloadIdentifierExtractor.Evaluate(context.RawPayloadJson, context.Schema, context.Options),
+            () => PayloadIdentifierExtractor.Evaluate(context.RawPayloadJson, context.Schema, context.Options, _dialectRegistry),
             eval =>
             {
                 if (!eval.IsEnabled)

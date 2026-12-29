@@ -72,6 +72,16 @@ public interface ISchemaRegistry : IInfrastructure
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Persists a companion <c>{schemaName}/v{version}.reference-data.yaml</c> catalogue alongside the schema version.
+    /// </summary>
+    Task<Result> SaveReferenceDataAsync(
+        string schemaName,
+        int version,
+        string rawReferenceDataYaml,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Success());
+
+    /// <summary>
     /// Persists a <c>{schemaName}/v{version}.error.json</c> diagnostic report in the schemas container.
     /// </summary>
     Task<Result> SaveErrorReportAsync(

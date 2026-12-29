@@ -1,0 +1,28 @@
+namespace EstateDataCollection.Dialects.EdcSurveyV1.Models;
+
+public sealed record EdcQuestionPlacement(
+    string Id,
+    string QuestionId,
+    string SectionId,
+    int DisplayOrder,
+    string? FieldRef,
+    string? DataItemName,
+    string? Text,
+    string AnswerType,
+    string? ValueField,
+    string? AnswerListId,
+    string? Unit,
+    string? Format,
+    decimal? Min,
+    decimal? Max,
+    bool AllowUnknown,
+    bool AllowMultiple,
+    string TargetLevel,
+    EdcAppliesToType? AppliesToType,
+    string? Mandatory,
+    string? Condition,
+    string? ConditionCel,
+    string? DataSource,
+    string? Stage,
+    EdcQuestionEvidenceSpec? Evidence,
+    IReadOnlyList<EdcQuestionValidationRule> Validation);

@@ -29,6 +29,7 @@
         <ProjectReference Include="..\EstateDataCollection.Application\EstateDataCollection.Application.csproj" />
         <ProjectReference Include="..\EstateDataCollection.Common.Web\EstateDataCollection.Common.Web.csproj" />
         <ProjectReference Include="..\EstateDataCollection.Common\EstateDataCollection.Common.csproj" />
+        <ProjectReference Include="..\EstateDataCollection.Dialects.EdcSurveyV1\EstateDataCollection.Dialects.EdcSurveyV1.csproj" />
         <ProjectReference Include="..\EstateDataCollection.Domain\EstateDataCollection.Domain.csproj" />
         <ProjectReference Include="..\EstateDataCollection.Infrastructure\EstateDataCollection.Infrastructure.csproj" />
     </ItemGroup>

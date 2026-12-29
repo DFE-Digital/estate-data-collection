@@ -1,0 +1,282 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects.Contexts;
+using EstateDataCollection.Application.Validation.Functions;
+using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Common.Extensions;
+using EstateDataCollection.Common.Messages;
+using EstateDataCollection.Common.Results;
+using EstateDataCollection.Dialects.EdcSurveyV1.Functions;
+using EstateDataCollection.Domain.Schema;
+
+namespace EstateDataCollection.Dialects.EdcSurveyV1;
+
+public sealed partial class EdcSurveyEnvelopeV1Dialect
+{
+    private static readonly HashSet<string> BlankSkippedRuleTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "LIST_MEMBERSHIP",
+        "FORMAT",
+        "RANGE",
+        "CROSS_FIELD",
+        "REFERENTIAL",
+        "UNIQUENESS"
+    };
+
+    public bool TryDowngradeRuleViolation(
+        BusinessRule rule,
+        JsonNode contextNode,
+        RuleFunctionExecutionContext functionContext,
+        SchemaValidationPolicy? validationPolicy,
+        out RuleSeverity downgradedSeverity)
+    {
+        downgradedSeverity = rule.Severity;
+        if (!validationPolicy.IsAllowEmptyCatalogueTagWarningsEnabled() ||
+            !functionContext.TryGetState<EdcSubmissionIndex>(EdcSubmissionIndex.StateKey, out var index) ||
+            index is null)
+        {
+            return false;
+        }
+
+        if (string.Equals(rule.Id, "STR-ENTITY-ELEMENT", StringComparison.OrdinalIgnoreCase))
+        {
+            if (index.ElementCatalogueCodes.Count == 0)
+            {
+                downgradedSeverity = RuleSeverity.Warning;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (string.Equals(rule.Id, "STR-ENTITY-TAGS", StringComparison.OrdinalIgnoreCase) &&
+            contextNode is JsonObject entityObj &&
+            entityObj["levelCode"] is JsonValue lcVal &&
+            lcVal.TryGetValue<string>(out var levelCode) &&
+            index.LocationLevelModels.TryGetValue(levelCode, out var level) &&
+            level.TypeLists.Count > 1)
+        {
+            var hasEmptyTypeList = level.TypeLists.Any(listId =>
+                !index.ActiveCodesByListId.TryGetValue(listId, out var codes) || codes.Count == 0);
+            if (!hasEmptyTypeList || entityObj["tags"] is not JsonArray tagsArr)
+            {
+                return false;
+            }
+
+            foreach (var listId in level.TypeLists)
+            {
+                var matchingCount = tagsArr
+                    .OfType<JsonObject>()
+                    .Count(t => t["listId"] is JsonValue lv &&
+                                lv.TryGetValue<string>(out var lid) &&
+                                string.Equals(lid, listId, StringComparison.Ordinal));
+                if (matchingCount != 1)
+                {
+                    return false;
+                }
+            }
+
+            downgradedSeverity = RuleSeverity.Warning;
+            return true;
+        }
+
+        return false;
+    }
+
+    public void EvaluateAdditionalRules(ContractDialectRuleEvaluationContext context)
+    {
+        var contract = context.ValidationOptions.DialectAttachments.GetEdcContract();
+        if (contract is not { Questions.Count: > 0 })
+        {
+            return;
+        }
+
+        var engine = context.ResolveEngine(contract.Envelope.RuleEngine);
+        if (engine is null)
+        {
+            return;
+        }
+
+        if (!context.FunctionContext.TryGetState<EdcSubmissionIndex>(EdcSubmissionIndex.StateKey, out var index) || index is null)
+        {
+            return;
+        }
+
+        var isDraftOnly = context.ValidationOptions.OperationKind == WorkflowOperationKind.SubmissionDraft;
+        var evaluatedEntityAssignments = new HashSet<(string EntityId, string AssignmentId)>();
+
+        var entitiesByLevel = new Dictionary<string, List<EdcSubmissionIndex.IndexedEntity>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in index.EntitiesById.Values)
+        {
+            if (!entitiesByLevel.TryGetValue(entity.LevelCode, out var bucket))
+            {
+                bucket = [];
+                entitiesByLevel[entity.LevelCode] = bucket;
+            }
+
+            bucket.Add(entity);
+        }
+
+        var entityJsonById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        if (context.RootNode is JsonObject rootObj && rootObj["entities"] is JsonArray entArr)
+        {
+            foreach (var entObj in entArr.OfType<JsonObject>())
+            {
+                if (entObj["entityId"] is JsonValue jv && jv.TryGetValue<string>(out var eid) && !string.IsNullOrWhiteSpace(eid))
+                {
+                    entityJsonById.TryAdd(eid, entObj);
+                }
+            }
+        }
+
+        var evaluatedCount = 0;
+        var violationCount = 0;
+        long elapsedTicks = 0;
+        var hasFailure = false;
+        string? lastError = null;
+
+        foreach (var placement in contract.Questions)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+
+            if (placement.Validation.Count == 0 ||
+                !entitiesByLevel.TryGetValue(placement.TargetLevel, out var levelEntities) ||
+                levelEntities.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var entity in levelEntities)
+            {
+                if (placement.AppliesToType is { Codes.Count: > 0 } att)
+                {
+                    if (string.IsNullOrWhiteSpace(entity.SubTypeCode) ||
+                        !att.Codes.Contains(entity.SubTypeCode, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                var hasDirectAnswer = index.HasDirectAnswer(entity.EntityId, placement.QuestionId);
+                var entityNode = entityJsonById.TryGetValue(entity.EntityId, out var rawEntObj) ? (JsonNode)rawEntObj : context.RootNode;
+
+                context.FunctionContext.CurrentEntityId = entity.EntityId;
+                context.FunctionContext.CurrentQuestionId = placement.QuestionId;
+                context.FunctionContext.CurrentTargetNode = entityNode;
+                context.FunctionContext.CurrentEnclosingParent = null;
+
+                foreach (var rule in placement.Validation)
+                {
+                    context.CancellationToken.ThrowIfCancellationRequested();
+
+                    if (!rule.Active || string.IsNullOrWhiteSpace(rule.Cel))
+                    {
+                        continue;
+                    }
+
+                    if (!IsTriggerActive(rule.Trigger, isDraftOnly))
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(rule.Id) &&
+                        !evaluatedEntityAssignments.Add((entity.EntityId, rule.Id)))
+                    {
+                        continue;
+                    }
+
+                    if (!hasDirectAnswer && BlankSkippedRuleTypes.Contains(rule.RuleType))
+                    {
+                        continue;
+                    }
+
+                    var severity = RuleSeverityExtensions.ParseOrDefault(rule.Severity, RuleSeverity.Error);
+                    var ruleId = !string.IsNullOrWhiteSpace(rule.RuleId) ? rule.RuleId : rule.Id;
+                    var fieldLabel = !string.IsNullOrWhiteSpace(placement.FieldRef) ? placement.FieldRef : placement.QuestionId;
+                    var propertyPath = $"/entities/{entity.EntityId}/{fieldLabel}";
+                    var diagnosticMessage = !string.IsNullOrWhiteSpace(rule.Id)
+                        ? $"[{rule.Id}/{placement.Id}] {rule.Message}"
+                        : rule.Message;
+
+                    var syntheticRule = new BusinessRule
+                    {
+                        Id = ruleId,
+                        Type = "custom",
+                        Engine = contract.Envelope.RuleEngine,
+                        Description = rule.Message,
+                        Message = diagnosticMessage,
+                        Severity = severity,
+                        Path = propertyPath,
+                        Implementation = JsonValue.Create(rule.Cel)
+                    };
+
+                    evaluatedCount++;
+                    var evalStart = Stopwatch.GetTimestamp();
+                    var evalOutcome = engine.Evaluate(syntheticRule, entityNode, context.RootNode);
+                    elapsedTicks += Stopwatch.GetTimestamp() - evalStart;
+
+                    if (evalOutcome.IsFailure)
+                    {
+                        var errMsg = evalOutcome.Error.Description ?? WorkflowMessages.RuleEvaluationFailedFallback(ruleId);
+                        context.Violations.Add(new ValidationError(
+                            PropertyPath: propertyPath,
+                            Message: errMsg,
+                            RuleId: ruleId,
+                            Severity: severity,
+                            Action: syntheticRule.EffectiveAction,
+                            EngineId: engine.EngineName));
+                        violationCount++;
+                        hasFailure = true;
+                        lastError ??= errMsg;
+                        continue;
+                    }
+
+                    if (!evalOutcome.Value)
+                    {
+                        context.RecordRuleViolation(ruleId, engine.EngineName, severity.ToKeyString(), propertyPath, diagnosticMessage);
+                        context.Violations.Add(new ValidationError(
+                            PropertyPath: propertyPath,
+                            Message: diagnosticMessage,
+                            RuleId: ruleId,
+                            Severity: severity,
+                            Action: syntheticRule.EffectiveAction,
+                            EngineId: engine.EngineName));
+                        violationCount++;
+                    }
+                }
+            }
+        }
+
+        context.FunctionContext.CurrentEntityId = null;
+        context.FunctionContext.CurrentQuestionId = null;
+        context.FunctionContext.CurrentTargetNode = null;
+        context.FunctionContext.CurrentEnclosingParent = null;
+
+        if (evaluatedCount > 0)
+        {
+            context.RecordEngineMetrics(engine.Descriptor, evaluatedCount, violationCount, elapsedTicks, hasFailure, lastError);
+        }
+    }
+
+    private static bool IsTriggerActive(string? trigger, bool isDraftOnly)
+    {
+        if (string.IsNullOrWhiteSpace(trigger))
+        {
+            return !isDraftOnly;
+        }
+
+        if (string.Equals(trigger, "POST_COLLECTION", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (isDraftOnly)
+        {
+            return string.Equals(trigger, "ON_ENTRY", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(trigger, "ON_ENTRY", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trigger, "ON_SUBMIT", StringComparison.OrdinalIgnoreCase);
+    }
+}

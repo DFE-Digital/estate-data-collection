@@ -1,9 +1,12 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Extensions;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
@@ -18,9 +21,11 @@ public sealed partial class IngestDraftSchemaUseCase(
     IOdcsContractParser odcsParser,
     ISchemaUpdatePolicyEvaluator updatePolicyEvaluator,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    IngestDraftSchemaUseCaseInstrumentation instrumentation
+    IngestDraftSchemaUseCaseInstrumentation instrumentation,
+    IContractDialectRegistry? dialectRegistry = null
 ) : IUseCase<IngestDraftSchemaResult, IngestDraftSchemaRequest>
 {
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     public async Task<Result<IngestDraftSchemaResult>> ExecuteAsync(
         IngestDraftSchemaRequest request,
         CancellationToken cancellationToken = default)
@@ -82,6 +87,42 @@ public sealed partial class IngestDraftSchemaUseCase(
             }
         }
 
+        if (artifact.SidecarValidationPolicy is not null)
+        {
+            var policyValidation = artifact.SidecarValidationPolicy.ValidateDefinition();
+            if (policyValidation.IsFailure)
+            {
+                var fallbackResult = await ResolveFallbackVersionAndCheckGroupAsync(
+                    request.BlobPath, fallbackSchemaName, artifact.Version, prelimVersion, contractGroup, cancellationToken);
+                if (fallbackResult.IsFailure)
+                {
+                    return fallbackResult.Error;
+                }
+
+                return await PersistInvalidDraftWithConflictCheckAsync(
+                    request.BlobPath, artifact, fallbackSchemaName, fallbackResult.Value,
+                    policyValidation.Error, "validationPolicy", contractGroup, prelimRawVersionText, cancellationToken);
+            }
+        }
+
+        if (artifact.SidecarFilePolicy is not null)
+        {
+            var filePolicyValidation = artifact.SidecarFilePolicy.ValidateDefinition();
+            if (filePolicyValidation.IsFailure)
+            {
+                var fallbackResult = await ResolveFallbackVersionAndCheckGroupAsync(
+                    request.BlobPath, fallbackSchemaName, artifact.Version, prelimVersion, contractGroup, cancellationToken);
+                if (fallbackResult.IsFailure)
+                {
+                    return fallbackResult.Error;
+                }
+
+                return await PersistInvalidDraftWithConflictCheckAsync(
+                    request.BlobPath, artifact, fallbackSchemaName, fallbackResult.Value,
+                    filePolicyValidation.Error, "filePolicy", contractGroup, prelimRawVersionText, cancellationToken);
+            }
+        }
+
         var resolvedInputs = odcsParser.ResolveInputs(
             artifact.RawSchemaJson,
             artifact.RawRulesJson,
@@ -103,18 +144,30 @@ public sealed partial class IngestDraftSchemaUseCase(
         }
 
         var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, metadataContractId, rawVersionText, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
+        var dialectAttachments = resolvedInputs.Value.DialectAttachments;
+        var matchedDialect = _dialectRegistry.FindById(resolvedInputs.Value.MatchedDialectId)
+                             ?? _dialectRegistry.MatchAttachments(dialectAttachments);
+        var effectiveValidationPolicy = artifact.SidecarValidationPolicy ?? parsedValidationPolicy;
+        var effectiveFilePolicy = artifact.SidecarFilePolicy ?? parsedFilePolicy;
         var metadataVersion = TryParseMajorVersion(rawVersionText);
         string? embeddedVersionText = rawVersionText;
 
-        // JSON schema metadata takes precedence over ODCS YAML metadata when both are present
+        // JSON schema metadata takes precedence over ODCS YAML metadata when both are present,
+        // unless a matching contract dialect declares that ODCS metadata wins over a shared envelope schema.
         if (!string.IsNullOrWhiteSpace(effectiveSchemaJson) && !string.IsNullOrWhiteSpace(artifact.RawSchemaJson))
         {
             ExtractJsonSchemaMetadata(effectiveSchemaJson, out var jsonSchemaId, out var jsonVersion, out var jsonRawVersion);
-            metadataContractId = !string.IsNullOrWhiteSpace(jsonSchemaId) ? jsonSchemaId : metadataContractId;
-            metadataVersion = jsonVersion ?? metadataVersion;
-            if (!string.IsNullOrWhiteSpace(jsonRawVersion))
+            var preferOdcsMetadata = matchedDialect.AsCapability<IDialectSchemaParser>()?.PreferOdcsMetadataOverExternalSchema(jsonSchemaId, dialectAttachments) == true ||
+                                     _dialectRegistry.GetAll().OfType<IDialectSchemaParser>().Any(d => d.PreferOdcsMetadataOverExternalSchema(jsonSchemaId, dialectAttachments));
+
+            if (!preferOdcsMetadata)
             {
-                embeddedVersionText = jsonRawVersion;
+                metadataContractId = !string.IsNullOrWhiteSpace(jsonSchemaId) ? jsonSchemaId : metadataContractId;
+                metadataVersion = jsonVersion ?? metadataVersion;
+                if (!string.IsNullOrWhiteSpace(jsonRawVersion))
+                {
+                    embeddedVersionText = jsonRawVersion;
+                }
             }
         }
         else if (rawOdcsYaml is null && !string.IsNullOrWhiteSpace(effectiveSchemaJson))
@@ -211,7 +264,8 @@ public sealed partial class IngestDraftSchemaUseCase(
             : effectiveSchemaJson;
         var rulesParam = string.IsNullOrWhiteSpace(effectiveRulesJson) ? null : effectiveRulesJson;
 
-        var verification = parsedFilePolicy is not null
+        var hasExtras = dialectAttachments is { Count: > 0 } || !string.IsNullOrWhiteSpace(artifact.RawReferenceDataYaml);
+        var verification = hasExtras
             ? await schemaVerifier.VerifyCandidateSchemaAsync(
                 schemaParam,
                 rulesParam,
@@ -219,20 +273,36 @@ public sealed partial class IngestDraftSchemaUseCase(
                 artifact.SampleInvalidFixtures,
                 artifact.IdentifierConfig,
                 cancellationToken,
-                parsedValidationPolicy,
+                effectiveValidationPolicy,
                 ambientFixtures: null,
                 groupProfile: groupProfile,
-                filePolicy: parsedFilePolicy)
-            : await schemaVerifier.VerifyCandidateSchemaAsync(
-                schemaParam,
-                rulesParam,
-                artifact.SampleValidFixtures,
-                artifact.SampleInvalidFixtures,
-                artifact.IdentifierConfig,
-                cancellationToken,
-                parsedValidationPolicy,
-                ambientFixtures: null,
-                groupProfile: groupProfile);
+                filePolicy: effectiveFilePolicy,
+                extras: new SchemaVerificationExtras(
+                    DialectAttachments: dialectAttachments,
+                    RawReferenceDataYaml: artifact.RawReferenceDataYaml,
+                    ExternalSchemaJson: !string.IsNullOrWhiteSpace(artifact.RawOdcsYaml) ? artifact.RawSchemaJson : null))
+            : effectiveFilePolicy is not null
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    schemaParam,
+                    rulesParam,
+                    artifact.SampleValidFixtures,
+                    artifact.SampleInvalidFixtures,
+                    artifact.IdentifierConfig,
+                    cancellationToken,
+                    effectiveValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile,
+                    filePolicy: effectiveFilePolicy)
+                : await schemaVerifier.VerifyCandidateSchemaAsync(
+                    schemaParam,
+                    rulesParam,
+                    artifact.SampleValidFixtures,
+                    artifact.SampleInvalidFixtures,
+                    artifact.IdentifierConfig,
+                    cancellationToken,
+                    effectiveValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -261,12 +331,13 @@ public sealed partial class IngestDraftSchemaUseCase(
                 artifact.SampleValidFixtures,
                 artifact.SampleInvalidFixtures,
                 effectiveIdentifierConfig,
-                parsedValidationPolicy,
+                effectiveValidationPolicy,
                 report,
                 cancellationToken,
                 contractGroup,
                 effectiveSemanticVersion,
-                parsedFilePolicy);
+                effectiveFilePolicy,
+                artifact.RawReferenceDataYaml);
 
             if (persistFailed.IsFailure)
             {
@@ -299,12 +370,12 @@ public sealed partial class IngestDraftSchemaUseCase(
                 version,
                 effectiveSchemaJson!,
                 effectiveIdentifierConfig,
-                parsedValidationPolicy,
+                effectiveValidationPolicy,
                 report,
                 out warningReport,
                 contractGroup,
                 effectiveSemanticVersion,
-                parsedFilePolicy);
+                effectiveFilePolicy);
         }
         catch (Exception ex)
         {
@@ -345,7 +416,8 @@ public sealed partial class IngestDraftSchemaUseCase(
             rawOdcsYaml,
             artifact.SampleValidFixtures,
             artifact.SampleInvalidFixtures,
-            cancellationToken);
+            cancellationToken,
+            artifact.RawReferenceDataYaml);
 
         if (saveResult.IsFailure)
         {

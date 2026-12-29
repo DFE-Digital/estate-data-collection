@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 
@@ -5,7 +6,8 @@ namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
 /// Per-schema-version validation policy governing severity gating, workflow step toggles/settings,
-/// cross-submission draft referencing behaviour, and numeric tolerance overrides.
+/// cross-submission draft referencing behaviour, keyed-array draft merging, server envelope stamping,
+/// numeric tolerance overrides, and opaque dialect-specific options.
 /// </summary>
 public sealed record SchemaValidationPolicy
 {
@@ -30,12 +32,70 @@ public sealed record SchemaValidationPolicy
     public decimal? NumericToleranceOverride { get; init; }
 
     /// <summary>
+    /// Strategy for merging incremental draft payloads (<see cref="DraftMergeStrategy.Rfc7396"/> by default;
+    /// opt-in <see cref="DraftMergeStrategy.KeyedArray"/> using <see cref="KeyedArrayMergeRules"/> or dialect defaults).
+    /// </summary>
+    public DraftMergeStrategy DraftMergeStrategy { get; init; } = DraftMergeStrategy.Rfc7396;
+
+    /// <summary>
+    /// Optional declarative keyed-array merge rules (array path -> key fields) used when merging incremental
+    /// draft payloads under <see cref="DraftMergeStrategy.KeyedArray"/> (or whenever populated).
+    /// </summary>
+    public IReadOnlyList<KeyedArrayMergeRule>? KeyedArrayMergeRules { get; init; }
+
+    /// <summary>
+    /// Optional declarative server-authoritative envelope stamping and anti-spoofing policy applied
+    /// during live submission draft/finalise operations.
+    /// </summary>
+    public ServerEnvelopePolicy? ServerEnvelope { get; init; }
+
+    /// <summary>
+    /// Optional opaque key-value options consumed by pluggable contract dialects
+    /// (keeps core <see cref="SchemaValidationPolicy"/> completely dialect-agnostic).
+    /// </summary>
+    public IReadOnlyDictionary<string, JsonNode?>? DialectOptions { get; init; }
+
+    /// <summary>
     /// Optional per-workflow-step activation and configuration overrides keyed by step address
     /// (e.g. "cross-submission-enrichment", "reference-data-enrichment").
     /// Steps omitted from this map fall back to instance defaults and each step's DefaultEnabled.
     /// </summary>
     public IReadOnlyDictionary<string, WorkflowStepPolicy> Steps { get; init; } =
         new Dictionary<string, WorkflowStepPolicy>(StringComparer.OrdinalIgnoreCase);
+
+    public bool TryGetDialectOptionBool(string key, out bool value)
+    {
+        value = false;
+        if (string.IsNullOrWhiteSpace(key) || DialectOptions is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        JsonNode? rawNode = null;
+        if (!DialectOptions.TryGetValue(key, out rawNode))
+        {
+            foreach (var (k, v) in DialectOptions)
+            {
+                if (string.Equals(k?.Trim(), key.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    rawNode = v;
+                    break;
+                }
+            }
+        }
+
+        if (rawNode is not JsonValue jv)
+        {
+            return false;
+        }
+
+        if (jv.TryGetValue<bool>(out value))
+        {
+            return true;
+        }
+
+        return jv.TryGetValue<string>(out var s) && bool.TryParse(s?.Trim(), out value);
+    }
 
     public bool TryGetStepPolicy(string stepName, out WorkflowStepPolicy? policy)
     {
@@ -79,8 +139,28 @@ public sealed record SchemaValidationPolicy
             }
         }
 
+        var normalisedMergeRules = KeyedArrayMergeRules is { Count: > 0 }
+            ? KeyedArrayMergeRules.Where(r => r is not null).Select(r => r.Normalise()).ToArray()
+            : null;
+
+        Dictionary<string, JsonNode?>? normalisedDialectOptions = null;
+        if (DialectOptions is { Count: > 0 })
+        {
+            normalisedDialectOptions = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, value) in DialectOptions)
+            {
+                if (!string.IsNullOrWhiteSpace(key))
+                {
+                    normalisedDialectOptions[key.Trim()] = value?.DeepClone();
+                }
+            }
+        }
+
         return this with
         {
+            KeyedArrayMergeRules = normalisedMergeRules,
+            ServerEnvelope = ServerEnvelope?.Normalise(),
+            DialectOptions = normalisedDialectOptions is { Count: > 0 } ? normalisedDialectOptions : null,
             Steps = normalisedSteps
         };
     }
@@ -106,6 +186,33 @@ public sealed record SchemaValidationPolicy
             return Error.Validation(
                 ErrorCodes.SchemaVerificationFailed,
                 errors: [new ValidationError("validationPolicy.numericToleranceOverride", DomainMessages.NumericToleranceMustBeNonNegative)]);
+        }
+
+        if (KeyedArrayMergeRules is { Count: > 0 })
+        {
+            for (var i = 0; i < KeyedArrayMergeRules.Count; i++)
+            {
+                var rule = KeyedArrayMergeRules[i];
+                if (rule is null)
+                {
+                    continue;
+                }
+
+                var ruleVal = rule.ValidateDefinition($"validationPolicy.keyedArrayMergeRules[{i}]");
+                if (ruleVal.IsFailure)
+                {
+                    return ruleVal;
+                }
+            }
+        }
+
+        if (ServerEnvelope is not null)
+        {
+            var envVal = ServerEnvelope.ValidateDefinition();
+            if (envVal.IsFailure)
+            {
+                return envVal;
+            }
         }
 
         if (Steps is { Count: > 0 })

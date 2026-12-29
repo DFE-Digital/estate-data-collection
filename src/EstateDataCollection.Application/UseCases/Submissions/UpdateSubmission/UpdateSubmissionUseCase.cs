@@ -1,7 +1,13 @@
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Pipelines;
@@ -9,6 +15,7 @@ using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 using Microsoft.Extensions.Options;
 
@@ -20,9 +27,12 @@ public class UpdateSubmissionUseCase(
     IIdentifierIndexRepository identifierIndexRepository,
     IOptions<ValidationOptions> validationOptions,
     IOptions<ContractGroupOptions> contractGroupOptions,
-    UpdateSubmissionUseCaseInstrumentation instrumentation
+    UpdateSubmissionUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
         instrumentation.UpdatingDraftPayload(request.SubmissionId);
@@ -70,16 +80,46 @@ public class UpdateSubmissionUseCase(
                 });
         }
 
+        var policy = schema.Value.Metadata.EffectiveValidationPolicy;
+        var dialect = _dialectRegistry.ResolveResolvedSchema(schema.Value);
+        var policyProvider = dialect.AsCapability<IDialectPolicyProvider>();
+        var keyedMergeRules = ResolveKeyedMergeRules(policy, policyProvider, schema.Value);
         var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-        var candidateResult = evaluationService.AssembleCandidateDraft(inventory, request.Payload);
+        var candidateResult = keyedMergeRules is { Count: > 0 }
+            ? evaluationService.AssembleCandidateDraft(inventory, request.Payload, keyedMergeRules)
+            : evaluationService.AssembleCandidateDraft(inventory, request.Payload);
         if (candidateResult.IsFailure)
         {
             return candidateResult.Error;
         }
 
         var draftCountAfterSave = candidateResult.Value.DraftCountAfterSave;
+        var payloadToEvaluate = candidateResult.Value.MergedPayloadJson;
+
+        var serverEnvelopePolicy = policy.ServerEnvelope ?? policyProvider?.GetDefaultServerEnvelopePolicy(schema.Value);
+        if (serverEnvelopePolicy is not null)
+        {
+            var normalised = ServerEnvelopeNormaliser.Normalise(
+                payloadToEvaluate,
+                serverEnvelopePolicy,
+                session.Value,
+                schema.Value,
+                actorContext,
+                isFinalise: false,
+                extraTokens: policyProvider?.GetServerBindingTokens(schema.Value));
+            if (normalised.IsFailure)
+            {
+                ExecutionScope.Current?.SetAuditContext(
+                    validationErrors: normalised.Error.ValidationErrors,
+                    message: normalised.Error.Description);
+                return normalised.Error;
+            }
+
+            payloadToEvaluate = normalised.Value;
+        }
+
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
-            candidateResult.Value.MergedPayloadJson,
+            payloadToEvaluate,
             schema.Value,
             session.Value,
             WorkflowOperationKind.SubmissionDraft,
@@ -97,12 +137,18 @@ public class UpdateSubmissionUseCase(
             identifier: auditIdentifier,
             validationErrors: errors);
 
+        var chunkPayloadToSave = serverEnvelopePolicy is not null && inventory.Count == 0
+            ? payloadToEvaluate
+            : request.Payload;
+
         var save = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SaveDraftPayload,
-            () => infrastructure.SaveDraftPayloadAsync(request.SubmissionId, request.Payload, cancellationToken),
+            () => keyedMergeRules is { Count: > 0 }
+                ? infrastructure.SaveDraftPayloadAsync(request.SubmissionId, chunkPayloadToSave, keyedMergeRules, cancellationToken)
+                : infrastructure.SaveDraftPayloadAsync(request.SubmissionId, chunkPayloadToSave, cancellationToken),
             () => new ProcessStepDetails(
                 ItemCount: draftCountAfterSave,
-                Summary: SubmissionMessages.SavedDraftChunkSummary(draftCountAfterSave, request.Payload.Length)));
+                Summary: SubmissionMessages.SavedDraftChunkSummary(draftCountAfterSave, chunkPayloadToSave.Length)));
 
         if (save.IsFailure)
         {
@@ -203,5 +249,27 @@ public class UpdateSubmissionUseCase(
 
         var operationName = operationKind.ToString();
         return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IReadOnlyList<KeyedArrayMergeRule>? ResolveKeyedMergeRules(
+        SchemaValidationPolicy policy,
+        IDialectPolicyProvider? policyProvider,
+        Models.Schemas.ResolvedSchema schema)
+    {
+        if (policy.KeyedArrayMergeRules is { Count: > 0 } explicitRules)
+        {
+            return explicitRules;
+        }
+
+        if (policy.DraftMergeStrategy != DraftMergeStrategy.Rfc7396)
+        {
+            var dialectRules = policyProvider?.GetDefaultKeyedArrayMergeRules(schema);
+            if (dialectRules is { Count: > 0 })
+            {
+                return dialectRules;
+            }
+        }
+
+        return null;
     }
 }

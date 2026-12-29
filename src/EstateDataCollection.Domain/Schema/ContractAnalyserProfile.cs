@@ -2,6 +2,7 @@ namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
 /// Per-contract-group severity profile controlling static analysis and verification checks (ADR 0029).
+/// Plugin/dialect checks can be overridden via <see cref="CheckSeverities"/> keyed by check name.
 /// </summary>
 public sealed class ContractAnalyserProfile
 {
@@ -14,6 +15,14 @@ public sealed class ContractAnalyserProfile
     public AnalyserCheckSeverity ThresholdInversions { get; set; } = AnalyserCheckSeverity.Warning;
     public AnalyserCheckSeverity RequiredVsOptionalConflicts { get; set; } = AnalyserCheckSeverity.Warning;
     public AnalyserCheckSeverity DisabledStepAmbientReferences { get; set; } = AnalyserCheckSeverity.Warning;
+    public AnalyserCheckSeverity UnknownRuleFunction { get; set; } = AnalyserCheckSeverity.Error;
+
+    /// <summary>
+    /// Optional per-check severity overrides keyed by check identifier (e.g. plugin/dialect checks).
+    /// Takes precedence over built-in and dialect defaults while preserving non-downgradable governance checks.
+    /// </summary>
+    public Dictionary<string, AnalyserCheckSeverity> CheckSeverities { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public static ContractAnalyserProfile CreateSubmissionDefault() => new()
     {
@@ -25,7 +34,8 @@ public sealed class ContractAnalyserProfile
         EnumLiterals = AnalyserCheckSeverity.Error,
         ThresholdInversions = AnalyserCheckSeverity.Warning,
         RequiredVsOptionalConflicts = AnalyserCheckSeverity.Warning,
-        DisabledStepAmbientReferences = AnalyserCheckSeverity.Warning
+        DisabledStepAmbientReferences = AnalyserCheckSeverity.Warning,
+        UnknownRuleFunction = AnalyserCheckSeverity.Error
     };
 
     public static ContractAnalyserProfile CreateInternalContractDefault() => new()
@@ -38,6 +48,7 @@ public sealed class ContractAnalyserProfile
         EnumLiterals = AnalyserCheckSeverity.Error,
         ThresholdInversions = AnalyserCheckSeverity.Warning,
         RequiredVsOptionalConflicts = AnalyserCheckSeverity.Warning,
-        DisabledStepAmbientReferences = AnalyserCheckSeverity.Warning
+        DisabledStepAmbientReferences = AnalyserCheckSeverity.Warning,
+        UnknownRuleFunction = AnalyserCheckSeverity.Error
     };
 }

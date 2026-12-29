@@ -92,9 +92,27 @@ public class BlobSubmissionInfrastructure(
         }
     }
 
+    public Task<Result> SaveDraftPayloadAsync(
+        Guid submissionId,
+        string rawPayloadJson,
+        CancellationToken cancellationToken = default)
+    {
+        return SaveDraftPayloadAsync(submissionId, rawPayloadJson, keyedArrayRules: null, cancellationToken);
+    }
+
+    public Task<Result> SaveDraftPayloadAsync(
+        Guid submissionId,
+        string rawPayloadJson,
+        DraftMergeStrategy mergeStrategy,
+        CancellationToken cancellationToken = default)
+    {
+        return SaveDraftPayloadAsync(submissionId, rawPayloadJson, keyedArrayRules: null, cancellationToken);
+    }
+
     public async Task<Result> SaveDraftPayloadAsync(
         Guid submissionId,
         string rawPayloadJson,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
         CancellationToken cancellationToken = default)
     {
         var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
@@ -153,7 +171,7 @@ public class BlobSubmissionInfrastructure(
                 .Append(rawPayloadJson)
                 .ToList();
 
-            var mergedResult = DraftPayloadMerger.MergeJsonPayloads(allPayloads);
+            var mergedResult = DraftPayloadMerger.MergeJsonPayloads(allPayloads, keyedArrayRules);
             var snapshotJson = mergedResult.IsSuccess ? mergedResult.Value : rawPayloadJson;
 
             draftUpload = await UploadDraftPayloadBlobAsync(payloadBlob, submissionId, snapshotJson, cancellationToken);
@@ -295,6 +313,28 @@ public class BlobSubmissionInfrastructure(
             cancellationToken);
     }
 
+    public Task<Result<string>> PromoteToProcessedAsync(
+        Guid submissionId,
+        string? identifierType,
+        string? identifierValue,
+        string schemaName,
+        int schemaVersion,
+        bool updateIdentifierIndex,
+        string? resolvedSemanticVersion,
+        CancellationToken cancellationToken = default)
+    {
+        return PromoteToProcessedAsync(
+            submissionId,
+            identifierType,
+            identifierValue,
+            schemaName,
+            schemaVersion,
+            updateIdentifierIndex,
+            resolvedSemanticVersion,
+            overridePayloadJson: null,
+            cancellationToken);
+    }
+
     public async Task<Result<string>> PromoteToProcessedAsync(
         Guid submissionId,
         string? identifierType,
@@ -303,6 +343,7 @@ public class BlobSubmissionInfrastructure(
         int schemaVersion,
         bool updateIdentifierIndex,
         string? resolvedSemanticVersion,
+        string? overridePayloadJson,
         CancellationToken cancellationToken = default)
     {
         var payloadContainer = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
@@ -344,7 +385,11 @@ public class BlobSubmissionInfrastructure(
 
             var chunks = await GetDraftChunkItemsSafeAsync(payloadContainer, submissionId, cancellationToken);
             string draftContent;
-            if (chunks.Count > 0)
+            if (!string.IsNullOrWhiteSpace(overridePayloadJson))
+            {
+                draftContent = overridePayloadJson;
+            }
+            else if (chunks.Count > 0)
             {
                 var merged = DraftPayloadMerger.Merge(chunks);
                 draftContent = merged.IsSuccess

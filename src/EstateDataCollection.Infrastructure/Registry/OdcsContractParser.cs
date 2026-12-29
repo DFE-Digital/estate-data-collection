@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Schemas;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
@@ -13,9 +16,13 @@ using YamlDotNet.Serialization;
 
 namespace EstateDataCollection.Infrastructure.Registry;
 
-public sealed class OdcsContractParser : IOdcsContractParser
+public sealed class OdcsContractParser(
+    IContractDialectRegistry? dialectRegistry = null
+) : IOdcsContractParser
 {
     private const int MaxYamlDepth = 64;
+
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder()
         .WithAttemptingUnquotedStringTypeDeserialization()
@@ -119,11 +126,45 @@ public sealed class OdcsContractParser : IOdcsContractParser
             return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsTargetSchemaNotFound);
         }
 
+        var topCustomProps = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+        CollectCustomProperties(contractObj, topCustomProps);
+        var matchedDialect = _dialectRegistry.MatchOdcsContract(contractObj, topCustomProps);
+        var dialectParser = matchedDialect.AsCapability<IDialectSchemaParser>();
+
         var validationPolicy = ExtractValidationPolicy(contractObj, selectedSchemaObj);
         var filePolicy = ExtractFilePolicy(contractObj, selectedSchemaObj);
 
         var extractedRules = new List<BusinessRule>();
-        var jsonSchemaObj = BuildJsonSchemaObject(selectedSchemaObj, currentPath: string.Empty, isRoot: true, isNullable: false, extractedRules, depth: 0);
+        var parseState = new SchemaBuildState(matchedDialect, dialectParser, topCustomProps);
+        var jsonSchemaObj = BuildJsonSchemaObject(
+            selectedSchemaObj,
+            currentPath: string.Empty,
+            isRoot: true,
+            isNullable: false,
+            extractedRules,
+            depth: 0,
+            parseState);
+
+        // Auto-attach ODCS primaryKey/unique inferred keyed-array merge rules when keyed merging is enabled without explicit rules
+        if (validationPolicy is { DraftMergeStrategy: not DraftMergeStrategy.Rfc7396, KeyedArrayMergeRules: null } &&
+            parseState.InferredKeyedMergeRules.Count > 0)
+        {
+            validationPolicy = (validationPolicy with
+            {
+                KeyedArrayMergeRules = parseState.InferredKeyedMergeRules.ToArray()
+            }).Normalise();
+        }
+
+        DialectAttachmentBag? dialectAttachments = null;
+        if (dialectParser is not null)
+        {
+            dialectAttachments = dialectParser.ExtractContractAttachments(
+                contractObj,
+                selectedSchemaObj,
+                topCustomProps,
+                parseState.HasNonStandardDateFormat);
+            filePolicy = dialectParser.EnrichFilePolicy(filePolicy, topCustomProps);
+        }
 
         var generatedSchemaJson = jsonSchemaObj.ToJsonString(IndentedJsonOptions);
         string? generatedRulesJson = null;
@@ -141,7 +182,64 @@ public sealed class OdcsContractParser : IOdcsContractParser
             GeneratedRulesJson: generatedRulesJson,
             ExtractedRules: extractedRules,
             ValidationPolicy: validationPolicy,
-            FilePolicy: filePolicy);
+            FilePolicy: filePolicy)
+        {
+            MatchedDialectId = matchedDialect?.DialectId,
+            DialectAttachments = dialectAttachments
+        };
+    }
+
+    public Result<DialectAttachmentBag> ParseReferenceData(string referenceDataYaml)
+    {
+        if (string.IsNullOrWhiteSpace(referenceDataYaml))
+        {
+            return Error.Validation(ErrorCodes.PayloadEmpty, SchemaValidationMessages.OdcsYamlCannotBeEmpty);
+        }
+
+        JsonNode? rootDoc;
+        try
+        {
+            using var reader = new StringReader(referenceDataYaml);
+            var yamlObject = YamlDeserializer.Deserialize(reader);
+            if (yamlObject is null)
+            {
+                return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlDocumentEmpty);
+            }
+
+            var jsonText = JsonCompatibleSerializer.Serialize(yamlObject);
+            rootDoc = JsonNode.Parse(jsonText, documentOptions: ParseDocumentOptions);
+        }
+        catch (Exception ex)
+        {
+            return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlMalformedSyntax(ex.Message));
+        }
+
+        if (rootDoc is not JsonObject refObj)
+        {
+            return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsRootMustBeObject);
+        }
+
+        foreach (var dialectParser in _dialectRegistry.GetAll().OfType<IDialectSchemaParser>())
+        {
+            if (dialectParser.TryParseReferenceData(refObj, referenceDataYaml, out var attachments))
+            {
+                return Result<DialectAttachmentBag>.Success(attachments);
+            }
+        }
+
+        return Result<DialectAttachmentBag>.Success(DialectAttachmentBag.Empty);
+    }
+
+    private sealed class SchemaBuildState(
+        IContractDialect? dialect,
+        IDialectSchemaParser? dialectParser,
+        IReadOnlyDictionary<string, JsonNode?> topCustomProperties)
+    {
+        public IContractDialect? Dialect { get; } = dialect;
+        public IDialectSchemaParser? DialectParser { get; } = dialectParser;
+        public IReadOnlyDictionary<string, JsonNode?> TopCustomProperties { get; } = topCustomProperties;
+        public bool HasNonStandardDateFormat { get; set; }
+        public List<KeyedArrayMergeRule> InferredKeyedMergeRules { get; } = [];
     }
 
     private static SchemaValidationPolicy? ExtractValidationPolicy(JsonObject contractObj, JsonObject schemaObj)
@@ -182,6 +280,58 @@ public sealed class OdcsContractParser : IOdcsContractParser
             hasAny = true;
         }
 
+        var draftMergeStrategy = DraftMergeStrategy.Rfc7396;
+        if (TryGetCustomString(props, ["draftMergeStrategy", "validation.draftMergeStrategy"], out var rawMergeStrategy) &&
+            Enum.TryParse<DraftMergeStrategy>(rawMergeStrategy, ignoreCase: true, out var parsedMergeStrategy))
+        {
+            draftMergeStrategy = parsedMergeStrategy;
+            hasAny = true;
+        }
+
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules = null;
+        if (props.TryGetValue("keyedArrayMergeRules", out var mergeRulesNode) && mergeRulesNode is JsonArray mergeRulesArr)
+        {
+            keyedArrayRules = ParseKeyedArrayMergeRules(mergeRulesArr);
+            if (keyedArrayRules.Count > 0)
+            {
+                hasAny = true;
+                if (draftMergeStrategy == DraftMergeStrategy.Rfc7396)
+                {
+                    draftMergeStrategy = DraftMergeStrategy.KeyedArray;
+                }
+            }
+        }
+
+        ServerEnvelopePolicy? serverEnvelope = null;
+        if (TryGetCustomObject(props, ["serverEnvelope", "validation.serverEnvelope"], out var serverEnvObj) && serverEnvObj is not null)
+        {
+            serverEnvelope = JsonSerializer.Deserialize<ServerEnvelopePolicy>(
+                serverEnvObj.ToJsonString(),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (serverEnvelope is not null)
+            {
+                hasAny = true;
+            }
+        }
+
+        Dictionary<string, JsonNode?>? dialectOptions = null;
+        if (TryGetCustomObject(props, ["dialectOptions", "validation.dialectOptions"], out var dialectOptsObj) && dialectOptsObj is { Count: > 0 })
+        {
+            dialectOptions = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in dialectOptsObj)
+            {
+                if (!string.IsNullOrWhiteSpace(k))
+                {
+                    dialectOptions[k.Trim()] = v?.DeepClone();
+                }
+            }
+
+            if (dialectOptions.Count > 0)
+            {
+                hasAny = true;
+            }
+        }
+
         var steps = ExtractWorkflowSteps(props);
         if (steps.Count > 0)
         {
@@ -198,8 +348,29 @@ public sealed class OdcsContractParser : IOdcsContractParser
             FailOnMinimumSeverity = failOn,
             CrossSubmissionDraftPolicy = draftPolicy,
             NumericToleranceOverride = numericTolerance,
+            DraftMergeStrategy = draftMergeStrategy,
+            KeyedArrayMergeRules = keyedArrayRules is { Count: > 0 } ? keyedArrayRules : null,
+            ServerEnvelope = serverEnvelope,
+            DialectOptions = dialectOptions is { Count: > 0 } ? dialectOptions : null,
             Steps = steps
         }.Normalise();
+    }
+
+    private static IReadOnlyList<KeyedArrayMergeRule> ParseKeyedArrayMergeRules(JsonArray arr)
+    {
+        var rules = new List<KeyedArrayMergeRule>();
+        foreach (var item in arr.OfType<JsonObject>())
+        {
+            var arrayPath = GetString(item, "arrayPath");
+            var keyFields = ExtractStringArray(item, "keyFields");
+            var fallbackFields = ExtractStringArray(item, "fallbackKeyFields");
+            if (!string.IsNullOrWhiteSpace(arrayPath) && keyFields is { Count: > 0 })
+            {
+                rules.Add(new KeyedArrayMergeRule(arrayPath, keyFields, fallbackFields));
+            }
+        }
+
+        return rules;
     }
 
     private static SchemaFilePolicy? ExtractFilePolicy(JsonObject contractObj, JsonObject schemaObj)
@@ -265,6 +436,24 @@ public sealed class OdcsContractParser : IOdcsContractParser
             }
         }
 
+        FileManifestBinding? manifestBinding = null;
+        if (policyObj["manifestBinding"] is JsonObject manifestObj)
+        {
+            var arrPtr = GetString(manifestObj, "arrayPointer");
+            var fileIdProp = GetString(manifestObj, "fileIdProperty");
+            if (!string.IsNullOrWhiteSpace(arrPtr) && !string.IsNullOrWhiteSpace(fileIdProp))
+            {
+                manifestBinding = new FileManifestBinding
+                {
+                    ArrayPointer = arrPtr,
+                    FileIdProperty = fileIdProp,
+                    Sha256Property = GetString(manifestObj, "sha256Property"),
+                    CategoryProperty = GetString(manifestObj, "categoryProperty"),
+                    RequireReadyOnFinalise = GetBool(manifestObj, "requireReadyOnFinalise") ?? true
+                };
+            }
+        }
+
         return new SchemaFilePolicy
         {
             Enabled = enabled,
@@ -275,7 +464,8 @@ public sealed class OdcsContractParser : IOdcsContractParser
             UnsafeFileFinalisationPolicy = unsafePolicy,
             InvalidFileFinalisationPolicy = invalidPolicy,
             ExtractGpsCoordinates = extractGps,
-            Categories = categories is { Count: > 0 } ? categories : null
+            Categories = categories is { Count: > 0 } ? categories : null,
+            ManifestBinding = manifestBinding
         }.Normalise();
     }
 
@@ -495,7 +685,8 @@ public sealed class OdcsContractParser : IOdcsContractParser
         bool isRoot,
         bool isNullable,
         List<BusinessRule> extractedRules,
-        int depth)
+        int depth,
+        SchemaBuildState buildState)
     {
         if (depth > MaxYamlDepth)
         {
@@ -505,7 +696,9 @@ public sealed class OdcsContractParser : IOdcsContractParser
         var schemaNode = new JsonObject();
         if (isRoot)
         {
-            schemaNode["$schema"] = "http://json-schema.org/draft-07/schema#";
+            schemaNode["$schema"] = buildState.Dialect is not null
+                ? "https://json-schema.org/draft/2020-12/schema"
+                : "http://json-schema.org/draft-07/schema#";
         }
 
         // Extract any quality rules attached at this node
@@ -525,7 +718,9 @@ public sealed class OdcsContractParser : IOdcsContractParser
             _ => "object"
         };
 
-        if (isNullable && !isRoot)
+        var useNonNullableOptional = buildState.DialectParser?.UseNonNullableOptionalProperties ?? false;
+        var effectiveNullable = isNullable && !isRoot && !useNonNullableOptional;
+        if (effectiveNullable)
         {
             schemaNode["type"] = new JsonArray(JsonValue.Create(baseJsonType), JsonValue.Create("null"));
         }
@@ -549,10 +744,28 @@ public sealed class OdcsContractParser : IOdcsContractParser
             {
                 schemaNode["pattern"] = pattern;
             }
+
             if (GetString(typeOpts, "format") is { } format && !string.IsNullOrWhiteSpace(format))
             {
-                schemaNode["format"] = format;
+                if (logicalType == "date" && !string.Equals(format, "date", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Preserve JSON Schema standard "date" format rather than overwriting with "yyyy-MM-dd",
+                    // and flag drift for ContractConsistencyAnalyser.
+                    buildState.HasNonStandardDateFormat = true;
+                }
+                else
+                {
+                    schemaNode["format"] = format;
+                }
             }
+
+            CopyIntOption(typeOpts, schemaNode, "maxLength");
+            CopyIntOption(typeOpts, schemaNode, "minLength");
+            CopyIntOption(typeOpts, schemaNode, "minItems");
+            CopyIntOption(typeOpts, schemaNode, "maxItems");
+            CopyNumberOption(typeOpts, schemaNode, "minimum");
+            CopyNumberOption(typeOpts, schemaNode, "maximum");
+            CopyBoolOption(typeOpts, schemaNode, "uniqueItems");
         }
 
         if (odcsNode["enum"] is JsonArray enumArr && enumArr.Count > 0)
@@ -570,7 +783,7 @@ public sealed class OdcsContractParser : IOdcsContractParser
                 }
             }
 
-            if (isNullable && !jsonEnum.Any(x => x is null))
+            if (effectiveNullable && !jsonEnum.Any(x => x is null))
             {
                 jsonEnum.Add(null);
             }
@@ -578,39 +791,66 @@ public sealed class OdcsContractParser : IOdcsContractParser
             schemaNode["enum"] = jsonEnum;
         }
 
-        if (baseJsonType == "object" && odcsNode["properties"] is JsonArray propsArr)
+        if (baseJsonType == "object")
         {
-            var propertiesObj = new JsonObject();
-            var requiredArr = new JsonArray();
+            var propsArr = odcsNode["properties"] as JsonArray;
+            var hasDeclaredProps = propsArr is { Count: > 0 };
 
-            foreach (var propNode in propsArr.OfType<JsonObject>())
+            if (propsArr is not null)
             {
-                var propName = GetString(propNode, "name");
-                if (string.IsNullOrWhiteSpace(propName))
+                var propertiesObj = new JsonObject();
+                var requiredArr = new JsonArray();
+
+                foreach (var propNode in propsArr.OfType<JsonObject>())
                 {
-                    continue;
+                    var propName = GetString(propNode, "name");
+                    if (string.IsNullOrWhiteSpace(propName))
+                    {
+                        continue;
+                    }
+
+                    var isRequired = GetBool(propNode, "required") ?? false;
+                    if (isRequired)
+                    {
+                        requiredArr.Add(propName);
+                    }
+
+                    var childPath = string.IsNullOrEmpty(currentPath) ? propName : $"{currentPath}.{propName}";
+                    var childSchema = BuildJsonSchemaObject(
+                        propNode,
+                        childPath,
+                        isRoot: false,
+                        isNullable: !isRequired,
+                        extractedRules,
+                        depth + 1,
+                        buildState);
+
+                    propertiesObj[propName] = childSchema;
                 }
 
-                var isRequired = GetBool(propNode, "required") ?? false;
-                if (isRequired)
+                schemaNode["properties"] = propertiesObj;
+                if (requiredArr.Count > 0 || !useNonNullableOptional)
                 {
-                    requiredArr.Add(propName);
+                    schemaNode["required"] = requiredArr;
                 }
-
-                var childPath = string.IsNullOrEmpty(currentPath) ? propName : $"{currentPath}.{propName}";
-                var childSchema = BuildJsonSchemaObject(
-                    propNode,
-                    childPath,
-                    isRoot: false,
-                    isNullable: !isRequired,
-                    extractedRules,
-                    depth + 1);
-
-                propertiesObj[propName] = childSchema;
             }
 
-            schemaNode["properties"] = propertiesObj;
-            schemaNode["required"] = requiredArr;
+            var nodeCustomProps = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            CollectCustomProperties(odcsNode, nodeCustomProps);
+            if (TryGetCustomBool(nodeCustomProps, ["additionalProperties"], out var explicitAddl) && explicitAddl.HasValue)
+            {
+                schemaNode["additionalProperties"] = explicitAddl.Value;
+            }
+            else if (useNonNullableOptional)
+            {
+                schemaNode["additionalProperties"] = !hasDeclaredProps;
+            }
+
+            // Allow matched contract dialect to enrich generated object schemas (e.g. answer allOf/oneOf)
+            buildState.DialectParser?.EnrichParsedSchemaNode(
+                GetString(odcsNode, "name"),
+                schemaNode,
+                buildState.TopCustomProperties);
         }
         else if (baseJsonType == "array" && odcsNode["items"] is JsonObject itemsObj)
         {
@@ -622,7 +862,39 @@ public sealed class OdcsContractParser : IOdcsContractParser
                 isRoot: false,
                 isNullable: !itemRequired,
                 extractedRules,
-                depth + 1);
+                depth + 1,
+                buildState);
+
+            // Auto-infer generic keyed-array merge rules from standard ODCS primaryKey / unique annotations
+            if (!string.IsNullOrWhiteSpace(currentPath) && itemsObj["properties"] is JsonArray itemProps)
+            {
+                var pkFields = itemProps
+                    .OfType<JsonObject>()
+                    .Where(p => GetBool(p, "primaryKey") == true)
+                    .Select(p => GetString(p, "name"))
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Cast<string>()
+                    .ToArray();
+
+                if (pkFields.Length == 0)
+                {
+                    var uniqueField = itemProps
+                        .OfType<JsonObject>()
+                        .Where(p => GetBool(p, "unique") == true)
+                        .Select(p => GetString(p, "name"))
+                        .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+                    if (!string.IsNullOrWhiteSpace(uniqueField))
+                    {
+                        pkFields = [uniqueField];
+                    }
+                }
+
+                if (pkFields.Length > 0)
+                {
+                    var pointerPath = "/" + currentPath.Replace("[]", "/*").Replace('.', '/');
+                    buildState.InferredKeyedMergeRules.Add(new KeyedArrayMergeRule(pointerPath, pkFields));
+                }
+            }
         }
 
         if (GetString(odcsNode, "description") is { } desc && !string.IsNullOrWhiteSpace(desc))
@@ -631,6 +903,43 @@ public sealed class OdcsContractParser : IOdcsContractParser
         }
 
         return schemaNode;
+    }
+
+    private static void CopyIntOption(JsonObject typeOpts, JsonObject schemaNode, string optionName)
+    {
+        if (TryReadInt(typeOpts, optionName) is { } intVal)
+        {
+            schemaNode[optionName] = intVal;
+        }
+    }
+
+    private static void CopyNumberOption(JsonObject typeOpts, JsonObject schemaNode, string optionName)
+    {
+        if (!typeOpts.TryGetPropertyValue(optionName, out var node) || node is not JsonValue val)
+        {
+            return;
+        }
+
+        if (val.TryGetValue<long>(out var l))
+        {
+            schemaNode[optionName] = l;
+        }
+        else if (val.TryGetValue<double>(out var d) && !double.IsNaN(d) && !double.IsInfinity(d))
+        {
+            schemaNode[optionName] = d;
+        }
+        else if (val.TryGetValue<string>(out var s) && double.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
+        {
+            schemaNode[optionName] = parsed;
+        }
+    }
+
+    private static void CopyBoolOption(JsonObject typeOpts, JsonObject schemaNode, string optionName)
+    {
+        if (GetBool(typeOpts, optionName) is { } boolVal)
+        {
+            schemaNode[optionName] = boolVal;
+        }
     }
 
     private static void ExtractQualityRules(
@@ -690,6 +999,15 @@ public sealed class OdcsContractParser : IOdcsContractParser
             else if (qObj.TryGetPropertyValue("assert", out var assertNode) && assertNode is not null)
             {
                 implementation = assertNode.DeepClone();
+            }
+
+            // ODCS v3.2.0 type: "text" quality entries without an executable implementation (e.g. COLLECTION-RULES)
+            // are prose documentation and must not be turned into failing rules with null assertions.
+            if (string.Equals(type, "text", StringComparison.OrdinalIgnoreCase) &&
+                implementation is null &&
+                fields is not { Count: > 0 })
+            {
+                continue;
             }
 
             extractedRules.Add(new BusinessRule

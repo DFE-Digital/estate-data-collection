@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Identifiers;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Dispatch;
@@ -26,10 +29,13 @@ public sealed partial class SchemaVerificationService(
     IPipelineDispatcher pipelineDispatcher,
     IOptions<ValidationOptions> validationOptions,
     SchemaVerificationServiceInstrumentation instrumentation,
-    IOptions<FileManagementOptions>? fileManagementOptions = null
+    IOptions<FileManagementOptions>? fileManagementOptions = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : ISchemaVerificationService
 {
     private static readonly JsonSerializerOptions RuleJsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     private readonly ValidationOptions _validationOptions =
         (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
@@ -78,7 +84,7 @@ public sealed partial class SchemaVerificationService(
             filePolicy: null);
     }
 
-    public async Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
+    public Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
         string? rawSchemaJson,
         string? rawRulesJson,
         IReadOnlyList<string> sampleValidPayloads,
@@ -89,6 +95,33 @@ public sealed partial class SchemaVerificationService(
         IReadOnlyDictionary<string, JsonNode?>? ambientFixtures,
         ContractGroupProfile? groupProfile,
         SchemaFilePolicy? filePolicy)
+    {
+        return VerifyCandidateSchemaAsync(
+            rawSchemaJson,
+            rawRulesJson,
+            sampleValidPayloads,
+            sampleInvalidPayloads,
+            identifierConfig,
+            cancellationToken,
+            validationPolicy,
+            ambientFixtures,
+            groupProfile,
+            filePolicy,
+            extras: null);
+    }
+
+    public async Task<Result<SchemaVerificationResult>> VerifyCandidateSchemaAsync(
+        string? rawSchemaJson,
+        string? rawRulesJson,
+        IReadOnlyList<string> sampleValidPayloads,
+        IReadOnlyList<string> sampleInvalidPayloads,
+        SchemaIdentifierConfig? identifierConfig,
+        CancellationToken cancellationToken,
+        SchemaValidationPolicy? validationPolicy,
+        IReadOnlyDictionary<string, JsonNode?>? ambientFixtures,
+        ContractGroupProfile? groupProfile,
+        SchemaFilePolicy? filePolicy,
+        SchemaVerificationExtras? extras)
     {
         var effectiveAnalyserProfile = groupProfile?.AnalyserProfile ?? ContractAnalyserProfile.CreateSubmissionDefault();
 
@@ -157,6 +190,9 @@ public sealed partial class SchemaVerificationService(
 
         SchemaValidationPolicy? odcsValidationPolicy = null;
         SchemaFilePolicy? odcsFilePolicy = null;
+        DialectAttachmentBag? dialectAttachments = extras?.DialectAttachments;
+        var externalSchemaJson = extras?.ExternalSchemaJson;
+
         if (!string.IsNullOrWhiteSpace(rawSchemaJson) && _odcsParser.IsOdcsYaml(rawSchemaJson))
         {
             var odcsResult = _odcsParser.Parse(rawSchemaJson);
@@ -183,9 +219,27 @@ public sealed partial class SchemaVerificationService(
             rawSchemaJson = odcsResult.Value.GeneratedSchemaJson;
             odcsValidationPolicy = odcsResult.Value.ValidationPolicy;
             odcsFilePolicy = odcsResult.Value.FilePolicy;
+            dialectAttachments = _dialectRegistry.MergeCompanionAttachments(odcsResult.Value.DialectAttachments, dialectAttachments);
             if (string.IsNullOrWhiteSpace(rawRulesJson) && !string.IsNullOrWhiteSpace(odcsResult.Value.GeneratedRulesJson))
             {
                 rawRulesJson = odcsResult.Value.GeneratedRulesJson;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(extras?.RawReferenceDataYaml))
+        {
+            var refParseResult = _odcsParser.ParseReferenceData(extras.RawReferenceDataYaml);
+            if (refParseResult.IsFailure)
+            {
+                syntaxErrors.Add(ValidationMessage.For(
+                    ValidationSources.Odcs,
+                    refParseResult.Error.Description ?? "Malformed companion reference-data YAML.",
+                    identifier: "referenceData",
+                    engineType: _odcsParser.GetType()));
+            }
+            else
+            {
+                dialectAttachments = _dialectRegistry.MergeCompanionAttachments(dialectAttachments, refParseResult.Value);
             }
         }
 
@@ -228,12 +282,18 @@ public sealed partial class SchemaVerificationService(
             ? SchemaIdentifierConfig.Disabled()
             : identifierConfig;
 
+        var dialectDefaultIdentifier = ResolveDialectDefaultIdentifierConfig(
+            candidateSchema is not null ? rawSchemaJson : null,
+            dialectAttachments);
+
         var idAlignStart = Stopwatch.GetTimestamp();
         var identifierAlignment = IdentifierSchemaValidator.ValidateAndAlign(
             candidateSchema is not null ? rawSchemaJson : null,
             alignmentInputConfig,
             _validationOptions.DefaultIdentifierJsonPaths,
-            _validationOptions.RequireIdentifierOnFinalise);
+            _validationOptions.RequireIdentifierOnFinalise,
+            dialectDefaultConfig: dialectDefaultIdentifier,
+            dialectRegistry: _dialectRegistry);
         identifierTrace.ElapsedTicks += Stopwatch.GetTimestamp() - idAlignStart;
 
         if (identifierAlignment.IsEnabled && candidateSchema is not null)
@@ -268,7 +328,8 @@ public sealed partial class SchemaVerificationService(
             }
         }
 
-        if (candidateRules is { Count: > 0 } || effectivePolicy.Steps is { Count: > 0 } || effectiveFilePolicy is not null)
+        var hasDialectAttachments = dialectAttachments.HasAttachments();
+        if (candidateRules is { Count: > 0 } || effectivePolicy.Steps is { Count: > 0 } || effectiveFilePolicy is not null || hasDialectAttachments)
         {
             RunConsistencyCheck(
                 candidateSchema is not null ? rawSchemaJson : null,
@@ -277,6 +338,8 @@ public sealed partial class SchemaVerificationService(
                 effectivePolicy,
                 groupProfile,
                 effectiveFilePolicy,
+                dialectAttachments,
+                externalSchemaJson,
                 consistencyTrace,
                 analyserFindings,
                 syntaxErrors,
@@ -325,7 +388,10 @@ public sealed partial class SchemaVerificationService(
                 Metadata: transientMeta,
                 Schema: candidateSchema,
                 Rules: candidateRules,
-                RawRulesJson: rawRulesJson);
+                RawRulesJson: rawRulesJson)
+            {
+                DialectAttachments = dialectAttachments
+            };
         }
 
         for (var i = 0; i < sampleValidPayloads.Count; i++)
@@ -518,13 +584,15 @@ public sealed partial class SchemaVerificationService(
         SchemaValidationPolicy effectivePolicy,
         ContractGroupProfile? groupProfile,
         SchemaFilePolicy? effectiveFilePolicy,
+        DialectAttachmentBag? dialectAttachments,
+        string? externalSchemaJson,
         EngineRunState consistencyTrace,
         List<ValidationError> analyserFindings,
         List<ValidationMessage> syntaxErrors,
         List<ValidationMessage> warnings)
     {
         var consistencyStart = Stopwatch.GetTimestamp();
-        var consistencyReport = effectiveFilePolicy is not null
+        var consistencyReport = effectiveFilePolicy is not null || dialectAttachments.HasAttachments()
             ? _consistencyAnalyser.Analyse(new ContractConsistencyAnalysisRequest(
                 RawSchemaJson: rawSchemaJson,
                 Rules: candidateRules,
@@ -533,7 +601,11 @@ public sealed partial class SchemaVerificationService(
                 ValidationOptions: _validationOptions,
                 GroupProfile: groupProfile,
                 FilePolicy: effectiveFilePolicy,
-                FileManagementOptions: _fileManagementOptions))
+                FileManagementOptions: _fileManagementOptions)
+            {
+                DialectAttachments = dialectAttachments,
+                ExternalSchemaJson = externalSchemaJson
+            })
             : _consistencyAnalyser.Analyse(
                 rawSchemaJson,
                 candidateRules,
@@ -591,5 +663,40 @@ public sealed partial class SchemaVerificationService(
         }
 
         return MetaSchemas.Draft202012;
+    }
+
+    private SchemaIdentifierConfig? ResolveDialectDefaultIdentifierConfig(
+        string? rawSchemaJson,
+        DialectAttachmentBag? dialectAttachments)
+    {
+        if (dialectAttachments.HasAttachments())
+        {
+            var matchedByAttachments = _dialectRegistry.ResolveAttachments(dialectAttachments);
+            var config = matchedByAttachments.AsCapability<IDialectPolicyProvider>()?.GetDefaultIdentifierConfig(dialectAttachments: dialectAttachments);
+            if (config is not null)
+            {
+                return config;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawSchemaJson))
+        {
+            try
+            {
+                if (JsonNode.Parse(rawSchemaJson) is JsonObject rootSchemaObj)
+                {
+                    return _dialectRegistry
+                        .ResolveJsonSchema(rootSchemaObj)
+                        .AsCapability<IDialectPolicyProvider>()
+                        ?.GetDefaultIdentifierConfig(dialectAttachments: dialectAttachments);
+                }
+            }
+            catch
+            {
+                // Ignore parse failures here; syntax validation already reported them.
+            }
+        }
+
+        return null;
     }
 }

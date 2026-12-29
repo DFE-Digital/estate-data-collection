@@ -105,7 +105,8 @@ internal static class SchemaCandidatePersistence
         CancellationToken cancellationToken,
         string? group = null,
         string? semanticVersion = null,
-        SchemaFilePolicy? filePolicy = null)
+        SchemaFilePolicy? filePolicy = null,
+        string? rawReferenceDataYaml = null)
     {
         var errorReport = report.ToErrorReport(schemaName, version);
         var invalidMeta = SchemaMetadata.CreateInvalid(
@@ -126,7 +127,8 @@ internal static class SchemaCandidatePersistence
             rawOdcsYaml,
             validFixtures,
             invalidFixtures,
-            cancellationToken);
+            cancellationToken,
+            rawReferenceDataYaml);
 
         if (saveInvalidResult.IsFailure)
         {
@@ -178,29 +180,38 @@ internal static class SchemaCandidatePersistence
         return metadata;
     }
 
-    public static Task<Result> SaveWithArtifactsAsync(
+    public static async Task<Result> SaveWithArtifactsAsync(
         ISchemaRegistry schemaRegistry,
         SchemaMetadata metadata,
         string? rulesJson,
         string? rawOdcsYaml,
         IReadOnlyList<string> validFixtures,
         IReadOnlyList<string> invalidFixtures,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? rawReferenceDataYaml = null)
     {
         var hasFixtures = validFixtures.Count > 0 || invalidFixtures.Count > 0;
-        if (hasFixtures)
-        {
-            return schemaRegistry.SaveSchemaAsync(
+        var saveResult = hasFixtures
+            ? await schemaRegistry.SaveSchemaAsync(
                 metadata,
                 rulesJson,
                 rawOdcsYaml,
                 validFixtures,
                 invalidFixtures,
-                cancellationToken);
+                cancellationToken)
+            : rulesJson is not null || rawOdcsYaml is not null
+                ? await schemaRegistry.SaveSchemaAsync(metadata, rulesJson, rawOdcsYaml, cancellationToken)
+                : await schemaRegistry.SaveSchemaAsync(metadata, cancellationToken);
+
+        if (saveResult.IsFailure || string.IsNullOrWhiteSpace(rawReferenceDataYaml))
+        {
+            return saveResult;
         }
 
-        return rulesJson is not null || rawOdcsYaml is not null
-            ? schemaRegistry.SaveSchemaAsync(metadata, rulesJson, rawOdcsYaml, cancellationToken)
-            : schemaRegistry.SaveSchemaAsync(metadata, cancellationToken);
+        return await schemaRegistry.SaveReferenceDataAsync(
+            metadata.Name,
+            metadata.Version,
+            rawReferenceDataYaml,
+            cancellationToken);
     }
 }
