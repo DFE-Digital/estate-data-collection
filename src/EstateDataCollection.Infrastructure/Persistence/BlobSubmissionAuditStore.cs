@@ -10,6 +10,7 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence;
@@ -20,14 +21,6 @@ public sealed class BlobSubmissionAuditStore(
     BlobSubmissionAuditStoreInstrumentation instrumentation
 ) : ISubmissionAuditStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = true
-    };
-
     public async Task<Result<string>> AppendAsync(SubmissionAuditEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -40,7 +33,8 @@ public sealed class BlobSubmissionAuditStore(
             var blobName = $"{prefix}{fileName}";
             var blobClient = payloadContainer.GetBlobClient(blobName);
 
-            var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(entry, JsonOptions));
+            var jsonBytes = Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(entry, CamelCasePersistenceJsonSerializerContext.Default.SubmissionAuditEntry));
             using var stream = new MemoryStream(jsonBytes);
 
             var metadata = new Dictionary<string, string>
@@ -137,7 +131,9 @@ public sealed class BlobSubmissionAuditStore(
                 {
                     var blobClient = container.GetBlobClient(name);
                     var download = await blobClient.DownloadContentAsync(ct);
-                    var entry = JsonSerializer.Deserialize<SubmissionAuditEntry>(download.Value.Content.ToString(), JsonOptions);
+                    var entry = JsonSerializer.Deserialize(
+                        download.Value.Content.ToString(),
+                        CamelCasePersistenceJsonSerializerContext.Default.SubmissionAuditEntry);
                     if (entry is not null)
                     {
                         entries.Add(entry);

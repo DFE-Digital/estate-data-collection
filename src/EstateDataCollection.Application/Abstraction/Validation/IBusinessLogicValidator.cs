@@ -46,3 +46,9 @@ public interface IBusinessLogicValidator : IInfrastructure
             cancellationToken);
     }
 }
+
+/// <summary>
+/// Optional marker interface implemented by rule coordinators that natively support
+/// <see cref="BusinessRuleValidationOptions.PreparsedRootNode"/> without reparsing the raw payload string.
+/// </summary>
+public interface IPreparsedBusinessLogicValidator : IBusinessLogicValidator;

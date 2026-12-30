@@ -1,7 +1,12 @@
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.UseCases.Submissions;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
@@ -17,13 +22,16 @@ using EstateDataCollection.Domain.Submission;
 namespace EstateDataCollection.Application.Workflow.Steps;
 
 public sealed class CrossSubmissionEnrichmentWorkflowStep(
-    IIdentifierIndexRepository indexRepository
+    IIdentifierIndexRepository indexRepository,
+    ISchemaRegistry? schemaRegistry = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : WorkflowStepBase
 {
     public const string Address = "cross-submission-enrichment";
 
     private readonly IIdentifierIndexRepository _indexRepository =
         indexRepository ?? throw new ArgumentNullException(nameof(indexRepository));
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     public override string StepName => Address;
 
@@ -140,11 +148,38 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 var submissionsArray = new JsonArray();
                 var bySchemaObj = new JsonObject();
 
+                var siblingMergeRuleCache = new Dictionary<(string SchemaName, int SchemaVersion), IReadOnlyList<KeyedArrayMergeRule>?>();
+
                 foreach (var entry in siblings)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var payloadResult = await _indexRepository.ReadSiblingPayloadAsync(entry, cancellationToken);
+                    IReadOnlyList<KeyedArrayMergeRule>? siblingKeyedRules = null;
+                    if (entry.Status == SubmissionLifecycleState.Draft && schemaRegistry is not null)
+                    {
+                        var cacheKey = (entry.SchemaName, entry.SchemaVersion);
+                        if (!siblingMergeRuleCache.TryGetValue(cacheKey, out siblingKeyedRules))
+                        {
+                            var siblingSchema = await schemaRegistry.GetExplicitSchemaAsync(
+                                entry.SchemaName,
+                                entry.SchemaVersion,
+                                cancellationToken);
+                            if (siblingSchema is { IsSuccess: true, Value: not null })
+                            {
+                                var provider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, siblingSchema.Value);
+                                siblingKeyedRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(
+                                    siblingSchema.Value.Metadata.EffectiveValidationPolicy,
+                                    provider,
+                                    siblingSchema.Value);
+                            }
+
+                            siblingMergeRuleCache[cacheKey] = siblingKeyedRules;
+                        }
+                    }
+
+                    var payloadResult = siblingKeyedRules is { Count: > 0 }
+                        ? await _indexRepository.ReadSiblingPayloadAsync(entry, siblingKeyedRules, cancellationToken)
+                        : await _indexRepository.ReadSiblingPayloadAsync(entry, cancellationToken);
                     if (payloadResult is null || payloadResult.IsFailure || string.IsNullOrWhiteSpace(payloadResult.Value))
                     {
                         continue;
@@ -373,13 +408,12 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
 
     private static void InjectCrossSubmissionAmbient(WorkflowContext context, JsonObject crossObj)
     {
-        context.AmbientContext["cross_submission"] = crossObj.DeepClone();
-
         var ambientRoot = context.AmbientContext.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject existingObj
             ? existingObj
             : new JsonObject();
         ambientRoot["cross_submission"] = crossObj;
         context.AmbientContext["ambient"] = ambientRoot;
+        context.AmbientContext["cross_submission"] = crossObj;
     }
 
     private static void HarvestEstateEntities(

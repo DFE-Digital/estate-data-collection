@@ -53,7 +53,8 @@ public static class DependencyInjection
         typeof(NullFileInspectorCoordinator),
         typeof(NullLandingBlobStore),
         typeof(NullSasTokenGenerator),
-        typeof(NullSubmissionLeaseProvider)
+        typeof(NullSubmissionLeaseProvider),
+        typeof(NullSubmissionReadIndex)
     ];
 
     /// <summary>
@@ -265,6 +266,7 @@ public static class DependencyInjection
         services.TryAddSingleton<ILandingBlobStore>(NullLandingBlobStore.Instance);
         services.TryAddSingleton<ISasTokenGenerator>(NullSasTokenGenerator.Instance);
         services.TryAddSingleton<ISubmissionLeaseProvider>(NullSubmissionLeaseProvider.Instance);
+        services.TryAddSingleton<ISubmissionReadIndex>(NullSubmissionReadIndex.Instance);
         return services;
     }
 

@@ -184,12 +184,11 @@ public sealed class ReferenceDataEnrichmentWorkflowStep(
 
     private static void InjectReferenceAmbient(WorkflowContext context, JsonObject refObj)
     {
-        context.AmbientContext["reference"] = refObj.DeepClone();
-
         var ambientRoot = context.AmbientContext.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject existingObj
             ? existingObj
             : new JsonObject();
         ambientRoot["reference"] = refObj;
         context.AmbientContext["ambient"] = ambientRoot;
+        context.AmbientContext["reference"] = refObj;
     }
 }

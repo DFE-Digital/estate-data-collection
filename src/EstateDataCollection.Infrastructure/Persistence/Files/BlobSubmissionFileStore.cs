@@ -11,6 +11,7 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
+using EstateDataCollection.Infrastructure.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence.Files;
@@ -35,7 +36,7 @@ public sealed class BlobSubmissionFileStore(
 
     private sealed record ScopedEnvelopeListCache(Guid SubmissionId, IReadOnlyList<SubmissionFileRecord> Records);
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions EnvelopeJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -65,7 +66,8 @@ public sealed class BlobSubmissionFileStore(
                 envelope.FileId);
             var blobClient = container.GetBlobClient(blobName);
 
-            var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope, JsonOptions));
+            var jsonBytes = Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(envelope, EnvelopeJsonOptions));
             using var stream = new MemoryStream(jsonBytes);
 
             var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -132,7 +134,7 @@ public sealed class BlobSubmissionFileStore(
 
             var envelope = JsonSerializer.Deserialize<SubmissionFileEnvelope>(
                 download.Value.Content.ToString(),
-                JsonOptions);
+                EnvelopeJsonOptions);
 
             if (envelope is null)
             {
@@ -215,7 +217,7 @@ public sealed class BlobSubmissionFileStore(
 
                         var envelope = JsonSerializer.Deserialize<SubmissionFileEnvelope>(
                             download.Value.Content.ToString(),
-                            JsonOptions);
+                            EnvelopeJsonOptions);
                         if (envelope is null)
                         {
                             return;
@@ -410,9 +412,9 @@ public sealed class BlobSubmissionFileStore(
                 return (SubmissionFileManifest?)null;
             }
 
-            var manifest = JsonSerializer.Deserialize<SubmissionFileManifest>(
+            var manifest = JsonSerializer.Deserialize(
                 download.Value.Content.ToString(),
-                JsonOptions);
+                CamelCasePersistenceJsonSerializerContext.Default.SubmissionFileManifest);
 
             return manifest;
         }

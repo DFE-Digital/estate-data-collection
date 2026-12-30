@@ -1,6 +1,7 @@
 using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.Abstraction.Submissions;
 
@@ -20,4 +21,12 @@ public interface IIdentifierIndexRepository : IInfrastructure
     Task<Result<string?>> ReadSiblingPayloadAsync(
         IdentifierIndexEntry entry,
         CancellationToken cancellationToken = default);
+
+    Task<Result<string?>> ReadSiblingPayloadAsync(
+        IdentifierIndexEntry entry,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadSiblingPayloadAsync(entry, cancellationToken);
+    }
 }

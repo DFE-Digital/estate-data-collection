@@ -14,4 +14,5 @@ public sealed record BusinessRuleValidationOptions(
     DialectAttachmentBag? DialectAttachments = null,
     SchemaValidationPolicy? ValidationPolicy = null,
     WorkflowOperationKind? OperationKind = null,
-    SchemaFilePolicy? FilePolicy = null);
+    SchemaFilePolicy? FilePolicy = null,
+    JsonNode? PreparsedRootNode = null);

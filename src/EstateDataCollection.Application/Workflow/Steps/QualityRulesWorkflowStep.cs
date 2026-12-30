@@ -6,6 +6,7 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Models;
@@ -90,9 +91,17 @@ public sealed class QualityRulesWorkflowStep(
         var needsExtendedOptions = !dialect.IsNullDialect() ||
                                    context.Schema.Metadata.FilePolicy is { Enabled: true, ManifestBinding: not null };
 
+        System.Text.Json.Nodes.JsonNode? preparsedNode = null;
+        if (logicValidator is IPreparsedBusinessLogicValidator &&
+            context.TryGetItem<PayloadContextItem>(out var payloadItem) &&
+            payloadItem.TryGetOrParseNode(out var cachedNode, out _))
+        {
+            preparsedNode = cachedNode;
+        }
+
         var logicResult = await ExecutionScope.StepAsync(
             ProcessDescriptor,
-            () => needsExtendedOptions
+            () => needsExtendedOptions || preparsedNode is not null
                 ? logicValidator.ValidateAsync(
                     context.RawPayloadJson,
                     rules,
@@ -102,7 +111,8 @@ public sealed class QualityRulesWorkflowStep(
                         DialectAttachments: context.Schema.DialectAttachments,
                         ValidationPolicy: context.Policy,
                         OperationKind: context.OperationKind,
-                        FilePolicy: context.Schema.Metadata.FilePolicy),
+                        FilePolicy: context.Schema.Metadata.FilePolicy,
+                        PreparsedRootNode: preparsedNode),
                     cancellationToken)
                 : context.AmbientContext.Count > 0 || context.Policy.NumericToleranceOverride.HasValue
                     ? logicValidator.ValidateAsync(

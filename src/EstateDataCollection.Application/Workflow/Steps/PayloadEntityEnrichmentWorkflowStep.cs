@@ -89,10 +89,12 @@ public sealed class PayloadEntityEnrichmentWorkflowStep(
 
     private static JsonNode? ResolvePayloadRoot(WorkflowContext context)
     {
-        var rawJson = context.TryGetItem<PayloadContextItem>(out var payloadItem)
-            ? payloadItem.RawPayloadJson
-            : context.RawPayloadJson;
+        if (context.TryGetItem<PayloadContextItem>(out var payloadItem))
+        {
+            return payloadItem.TryGetOrParseNode(out var cachedNode, out _) ? cachedNode : null;
+        }
 
+        var rawJson = context.RawPayloadJson;
         if (string.IsNullOrWhiteSpace(rawJson))
         {
             return null;

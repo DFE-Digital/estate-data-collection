@@ -539,10 +539,12 @@ public sealed class CdeViewEnrichmentWorkflowStep(
 
     private static JsonNode? ResolvePayloadRoot(WorkflowContext context)
     {
-        var rawJson = context.TryGetItem<PayloadContextItem>(out var payloadItem)
-            ? payloadItem.RawPayloadJson
-            : context.RawPayloadJson;
+        if (context.TryGetItem<PayloadContextItem>(out var payloadItem))
+        {
+            return payloadItem.TryGetOrParseNode(out var cachedNode, out _) ? cachedNode : null;
+        }
 
+        var rawJson = context.RawPayloadJson;
         if (string.IsNullOrWhiteSpace(rawJson))
         {
             return null;
@@ -595,14 +597,13 @@ public sealed class CdeViewEnrichmentWorkflowStep(
 
     private static void InjectCdeAmbient(WorkflowContext context, JsonObject cdeObj)
     {
-        context.AmbientContext["cde"] = cdeObj.DeepClone();
-
         var ambientRoot = context.AmbientContext.TryGetValue("ambient", out var existingAmbient) &&
                           existingAmbient is JsonObject existingObj
             ? existingObj
             : new JsonObject();
         ambientRoot["cde"] = cdeObj;
         context.AmbientContext["ambient"] = ambientRoot;
+        context.AmbientContext["cde"] = cdeObj;
     }
 
     private static bool TryExtractFixtureCdeData(

@@ -16,24 +16,33 @@ public sealed class GetSubmissionsUseCase(
         GetSubmissionsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var schemasResult = await schemaRegistry.ListSchemasAsync(null, cancellationToken);
-        if (schemasResult.IsFailure)
-        {
-            return schemasResult.Error;
-        }
-
         var ownerOrgKey = string.IsNullOrWhiteSpace(request.OwnerOrgKey)
             ? null
             : request.OwnerOrgKey.Trim();
 
-        var submissionsResult = await queryRepository.ListSubmissionsAsync(
+        // Execute independent storage listings concurrently to cut Admin page latency.
+        var schemasTask = schemaRegistry.ListSchemasAsync(null, cancellationToken);
+        var submissionsTask = queryRepository.ListSubmissionsAsync(
             schemaName: request.SchemaName,
             schemaVersion: request.SchemaVersion,
             status: request.Status,
             searchQuery: request.Query,
             cancellationToken: cancellationToken,
             ownerOrgKey: ownerOrgKey);
+        var envelopesTask = organisationEnvelopeStore is not null
+            ? organisationEnvelopeStore.ListAsync(cancellationToken: cancellationToken)
+            : Task.FromResult<Result<IReadOnlyList<Domain.Organisations.OrganisationEnvelope>>>(
+                Array.Empty<Domain.Organisations.OrganisationEnvelope>());
 
+        await Task.WhenAll(schemasTask, submissionsTask, envelopesTask);
+
+        var schemasResult = schemasTask.Result;
+        if (schemasResult.IsFailure)
+        {
+            return schemasResult.Error;
+        }
+
+        var submissionsResult = submissionsTask.Result;
         if (submissionsResult.IsFailure)
         {
             return submissionsResult.Error;
@@ -52,13 +61,10 @@ public sealed class GetSubmissionsUseCase(
             .Cast<string>()
             .ToList();
 
-        if (organisationEnvelopeStore is not null)
+        var envelopesResult = envelopesTask.Result;
+        if (envelopesResult is { IsSuccess: true, Value: not null })
         {
-            var envelopesResult = await organisationEnvelopeStore.ListAsync(cancellationToken: cancellationToken);
-            if (envelopesResult is { IsSuccess: true, Value: not null })
-            {
-                orgKeyCandidates.AddRange(envelopesResult.Value.Select(e => e.OrgKey));
-            }
+            orgKeyCandidates.AddRange(envelopesResult.Value.Select(e => e.OrgKey));
         }
 
         if (ownerOrgKey is not null)

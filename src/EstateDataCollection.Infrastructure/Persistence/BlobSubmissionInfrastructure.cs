@@ -1078,22 +1078,62 @@ public class BlobSubmissionInfrastructure(
     {
         var json = JsonSerializer.Serialize(session);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var metadata = new Dictionary<string, string>
+        {
+            ["meta_v"] = "2",
+            ["submission_id"] = session.SubmissionId.ToString(),
+            ["schema_name"] = SanitiseHeaderMetadata(session.SchemaName),
+            ["schema_version"] = session.EffectiveSchemaVersion.ToString(CultureInfo.InvariantCulture),
+            ["created_at_utc"] = session.CreatedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["is_finalised"] = session.IsFinalised ? "true" : "false"
+        };
+
+        if (session.FinalisedAtUtc.HasValue)
+        {
+            metadata["finalised_at_utc"] = session.FinalisedAtUtc.Value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        }
+
+        if (!string.IsNullOrWhiteSpace(session.OwnerOrgKey))
+        {
+            metadata["owner_org_key"] = SanitiseHeaderMetadata(session.OwnerOrgKey);
+        }
+
+        if (!string.IsNullOrWhiteSpace(session.IdentifierType))
+        {
+            metadata["identifier_type"] = SanitiseHeaderMetadata(session.IdentifierType);
+        }
+
+        if (!string.IsNullOrWhiteSpace(session.IdentifierValue))
+        {
+            metadata["identifier_value"] = SanitiseHeaderMetadata(session.IdentifierValue);
+        }
+
         var uploadOptions = new BlobUploadOptions
         {
             HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
-            Metadata = new Dictionary<string, string>
-            {
-                ["submission_id"] = session.SubmissionId.ToString(),
-                ["schema_name"] = session.SchemaName,
-                ["schema_version"] = session.EffectiveSchemaVersion.ToString(),
-                ["created_at_utc"] = session.CreatedAtUtc.ToString("O")
-            },
+            Metadata = metadata,
             Conditions = !string.IsNullOrWhiteSpace(leaseId)
                 ? new BlobRequestConditions { LeaseId = leaseId }
                 : null
         };
 
         return await blobClient.UploadAsync(stream, uploadOptions, cancellationToken);
+    }
+
+    private static string SanitiseHeaderMetadata(string value)
+    {
+        var trimmed = value.Trim();
+        var needsEscape = false;
+        foreach (var ch in trimmed)
+        {
+            if (ch < 0x20 || ch > 0x7E)
+            {
+                needsEscape = true;
+                break;
+            }
+        }
+
+        return needsEscape ? Uri.EscapeDataString(trimmed) : trimmed;
     }
 
     private static async Task<Response<BlobContentInfo>> UploadDraftPayloadBlobAsync(

@@ -217,8 +217,6 @@ public sealed class SubmissionFilesEnrichmentWorkflowStep(
 
     private static void InjectFilesAmbient(WorkflowContext context, JsonNode filesNode)
     {
-        context.AmbientContext["files"] = filesNode.DeepClone();
-
         if (!context.AmbientContext.TryGetValue("ambient", out var existingAmbient) ||
             existingAmbient is not JsonObject ambientObj)
         {
@@ -226,7 +224,8 @@ public sealed class SubmissionFilesEnrichmentWorkflowStep(
             context.AmbientContext["ambient"] = ambientObj;
         }
 
-        ambientObj["files"] = filesNode.DeepClone();
+        ambientObj["files"] = filesNode;
+        context.AmbientContext["files"] = filesNode;
     }
 
     private static bool TryExtractFixtureFilesNode(

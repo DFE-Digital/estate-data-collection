@@ -22,7 +22,7 @@ using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 
-public partial class QualityRuleCoordinator : IBusinessLogicValidator
+public partial class QualityRuleCoordinator : IPreparsedBusinessLogicValidator
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -248,15 +248,18 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             var effectiveRules = rules ?? [];
             _instrumentation.ValidationStarted(effectiveRules.Count);
 
-            JsonNode? rootNode;
-            try
+            JsonNode? rootNode = validationOptions.PreparsedRootNode;
+            if (rootNode is null)
             {
-                rootNode = JsonNode.Parse(payloadJson);
-            }
-            catch (JsonException ex)
-            {
-                _instrumentation.ValidationMalformedJson(ex.Message);
-                return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+                try
+                {
+                    rootNode = JsonNode.Parse(payloadJson);
+                }
+                catch (JsonException ex)
+                {
+                    _instrumentation.ValidationMalformedJson(ex.Message);
+                    return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+                }
             }
 
             if (rootNode is null)
@@ -698,39 +701,57 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
         {
             foreach (var (key, value) in additionalAmbientContext)
             {
-                merged[key] = value?.DeepClone();
+                merged[key] = value;
             }
         }
 
-        var ambientRoot = merged.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject existingObj
-            ? existingObj.DeepClone().AsObject()
-            : new JsonObject();
+        var existingAmbientObj = merged.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject obj
+            ? obj
+            : null;
 
-        if (merged.TryGetValue("reference", out var refNode) && refNode is not null && !ambientRoot.ContainsKey("reference"))
+        // Avoid cloning ambient subtrees when all nested keys are already present on existingAmbientObj.
+        var needsAmbientMutation =
+            (merged.TryGetValue("reference", out var refNode) && refNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("reference"))) ||
+            (merged.TryGetValue("cross_submission", out var crossNode) && crossNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("cross_submission"))) ||
+            (merged.TryGetValue("cde", out var cdeNode) && cdeNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("cde")));
+
+        JsonObject ambientRoot;
+        if (needsAmbientMutation)
         {
-            ambientRoot["reference"] = refNode.DeepClone();
+            ambientRoot = existingAmbientObj is not null ? existingAmbientObj.DeepClone().AsObject() : new JsonObject();
+            if (merged.TryGetValue("reference", out var r) && r is not null && !ambientRoot.ContainsKey("reference"))
+            {
+                ambientRoot["reference"] = r.DeepClone();
+            }
+
+            if (merged.TryGetValue("cross_submission", out var cs) && cs is not null && !ambientRoot.ContainsKey("cross_submission"))
+            {
+                ambientRoot["cross_submission"] = cs.DeepClone();
+            }
+
+            if (merged.TryGetValue("cde", out var c) && c is not null && !ambientRoot.ContainsKey("cde"))
+            {
+                ambientRoot["cde"] = c.DeepClone();
+            }
         }
-        else if (ambientRoot.TryGetPropertyValue("reference", out var nestedRef) && nestedRef is not null && !merged.ContainsKey("reference"))
+        else
         {
-            merged["reference"] = nestedRef.DeepClone();
+            ambientRoot = existingAmbientObj ?? new JsonObject();
         }
 
-        if (merged.TryGetValue("cross_submission", out var crossNode) && crossNode is not null && !ambientRoot.ContainsKey("cross_submission"))
+        if (ambientRoot.TryGetPropertyValue("reference", out var nestedRef) && nestedRef is not null && !merged.ContainsKey("reference"))
         {
-            ambientRoot["cross_submission"] = crossNode.DeepClone();
-        }
-        else if (ambientRoot.TryGetPropertyValue("cross_submission", out var nestedCross) && nestedCross is not null && !merged.ContainsKey("cross_submission"))
-        {
-            merged["cross_submission"] = nestedCross.DeepClone();
+            merged["reference"] = nestedRef;
         }
 
-        if (merged.TryGetValue("cde", out var cdeNode) && cdeNode is not null && !ambientRoot.ContainsKey("cde"))
+        if (ambientRoot.TryGetPropertyValue("cross_submission", out var nestedCross) && nestedCross is not null && !merged.ContainsKey("cross_submission"))
         {
-            ambientRoot["cde"] = cdeNode.DeepClone();
+            merged["cross_submission"] = nestedCross;
         }
-        else if (ambientRoot.TryGetPropertyValue("cde", out var nestedCde) && nestedCde is not null && !merged.ContainsKey("cde"))
+
+        if (ambientRoot.TryGetPropertyValue("cde", out var nestedCde) && nestedCde is not null && !merged.ContainsKey("cde"))
         {
-            merged["cde"] = nestedCde.DeepClone();
+            merged["cde"] = nestedCde;
         }
 
         if (ambientRoot.Count > 0)
