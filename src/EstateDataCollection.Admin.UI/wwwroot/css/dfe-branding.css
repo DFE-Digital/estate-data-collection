@@ -368,3 +368,40 @@
 .govuk-tabs__panel > :last-child {
   margin-bottom: 0 !important;
 }
+
+.dfe-page-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 16px;
+  background-color: #f3f2f1;
+  border-left: 4px solid #003a69;
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 0.95rem;
+}
+
+.dfe-policy-accordion .govuk-accordion__section-button {
+  font-size: 1.15rem;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.dfe-policy-accordion .govuk-accordion__section-content {
+  padding-top: 12px;
+  padding-bottom: 20px;
+}
+
+.dfe-policy-table .govuk-table__cell {
+  vertical-align: middle;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.dfe-policy-table__status-col {
+  width: 210px;
+}
+
+.dfe-policy-table__ops-col {
+  width: 270px;
+}

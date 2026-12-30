@@ -597,7 +597,52 @@ public class SchemaMetadata
             }
         }
 
-        return policy with { Steps = clonedSteps };
+        KeyedArrayMergeRule[]? clonedMergeRules = policy.KeyedArrayMergeRules is { Count: > 0 }
+            ? policy.KeyedArrayMergeRules
+                .Where(r => r is not null)
+                .Select(r => new KeyedArrayMergeRule(
+                    r.ArrayPath,
+                    r.KeyFields?.ToArray() ?? [],
+                    r.FallbackKeyFields?.ToArray()))
+                .ToArray()
+            : null;
+
+        ServerEnvelopePolicy? clonedServerEnvelope = policy.ServerEnvelope is null
+            ? null
+            : new ServerEnvelopePolicy
+            {
+                OnlyStampSchemaDeclaredProperties = policy.ServerEnvelope.OnlyStampSchemaDeclaredProperties,
+                FieldBindings = (policy.ServerEnvelope.FieldBindings ?? [])
+                    .Where(b => b is not null)
+                    .Select(b => b with { })
+                    .ToArray(),
+                StatusBinding = policy.ServerEnvelope.StatusBinding is null
+                    ? null
+                    : new ServerStatusBinding(
+                        policy.ServerEnvelope.StatusBinding.TargetPointer,
+                        policy.ServerEnvelope.StatusBinding.DraftValue,
+                        policy.ServerEnvelope.StatusBinding.FinaliseValue,
+                        policy.ServerEnvelope.StatusBinding.ForbiddenClientValues?.ToArray()),
+                ForbiddenClientPaths = (policy.ServerEnvelope.ForbiddenClientPaths ?? []).ToArray()
+            };
+
+        Dictionary<string, JsonNode?>? clonedDialectOptions = null;
+        if (policy.DialectOptions is { Count: > 0 })
+        {
+            clonedDialectOptions = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (dKey, dVal) in policy.DialectOptions)
+            {
+                clonedDialectOptions[dKey] = dVal?.DeepClone();
+            }
+        }
+
+        return policy with
+        {
+            KeyedArrayMergeRules = clonedMergeRules,
+            ServerEnvelope = clonedServerEnvelope,
+            DialectOptions = clonedDialectOptions,
+            Steps = clonedSteps
+        };
     }
 
     #endregion

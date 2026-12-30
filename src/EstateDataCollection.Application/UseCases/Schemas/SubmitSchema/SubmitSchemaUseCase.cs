@@ -116,6 +116,17 @@ public class SubmitSchemaUseCase(
             }
         }
 
+        if (request.ValidationPolicyPatch is { HasAnyOverride: true })
+        {
+            var patchValidation = request.ValidationPolicyPatch.ValidateDefinition();
+            if (patchValidation.IsFailure)
+            {
+                return await PersistInvalidRequestAsync(
+                    request, validFixtures, invalidFixtures, patchValidation.Error, "validationPolicy",
+                    normalisedGroup, validatedRequestSemVer, cancellationToken);
+            }
+        }
+
         if (request.FilePolicy is not null)
         {
             var filePolicyValidation = request.FilePolicy.ValidateDefinition();
@@ -181,7 +192,10 @@ public class SubmitSchemaUseCase(
             effectiveSemanticVersion = evaluation.EffectiveSemanticVersion;
         }
 
-        var effectiveValidationPolicy = request.ValidationPolicy ?? parsedValidationPolicy;
+        var effectiveValidationPolicy = request.ValidationPolicy
+            ?? (request.ValidationPolicyPatch is { HasAnyOverride: true }
+                ? request.ValidationPolicyPatch.ApplyTo(parsedValidationPolicy)
+                : parsedValidationPolicy);
         var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var rulesParam = string.IsNullOrWhiteSpace(effectiveRulesJson) ? null : effectiveRulesJson;
         var hasExtras = dialectAttachments is { Count: > 0 } || !string.IsNullOrWhiteSpace(request.ReferenceDataYaml);
@@ -350,7 +364,9 @@ public class SubmitSchemaUseCase(
             validFixtures,
             invalidFixtures,
             request.IdentifierConfig,
-            request.ValidationPolicy,
+            request.ValidationPolicy ?? (request.ValidationPolicyPatch is { HasAnyOverride: true }
+                ? request.ValidationPolicyPatch.ApplyTo(null)
+                : null),
             error,
             defaultPath,
             cancellationToken,

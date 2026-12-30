@@ -18,6 +18,7 @@
       .then((mod: { initAll?: () => void }) => {
         if (mod && typeof mod.initAll === "function") {
           mod.initAll();
+          syncDefaultTabs();
         }
       })
       .catch(() => {

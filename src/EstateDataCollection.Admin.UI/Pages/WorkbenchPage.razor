@@ -7,8 +7,8 @@
     <div class="govuk-grid-row">
         <div class="govuk-grid-column-full">
             <h1 class="govuk-heading-xl govuk-!-margin-bottom-2">Contract Workbench</h1>
-            <p class="govuk-body-l">
-                Allows you to: dry-run and verify ODCS YAML contracts or JSON Schemas; identifier paths; quality rules; and sample fixtures before saving a new ingested version.
+            <p class="govuk-body">
+                Dry-run verify or save ODCS v3 YAML contracts and JSON Schemas with fixtures, identifier extraction, and contract policies.
             </p>
         </div>
     </div>
@@ -22,14 +22,54 @@
         {
             <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
         }
-        <div class="govuk-grid-row">
-            <div class="govuk-grid-column-two-thirds">
-                <div class="govuk-form-group">
+        <input type="hidden" id="fileName" name="fileName" value="@Model.FileName" />
+
+        <div class="dfe-pane govuk-!-margin-bottom-5">
+            <div class="govuk-grid-row dfe-row-align-end">
+                <div class="govuk-grid-column-one-half">
+                    <div class="govuk-form-group govuk-!-margin-bottom-0">
+                        <label class="govuk-label govuk-label--s" for="schemaName">
+                            Schema name
+                        </label>
+                        <div class="govuk-hint govuk-!-margin-bottom-1">Required when saving (e.g. <code class="dfe-code-badge">edc-school-site</code>).</div>
+                        <input class="govuk-input" id="schemaName" name="schemaName" type="text" value="@Model.SchemaName" />
+                    </div>
+                </div>
+                <div class="govuk-grid-column-one-quarter">
+                    <div class="govuk-form-group govuk-!-margin-bottom-0">
+                        <label class="govuk-label govuk-label--s" for="version">
+                            Version
+                        </label>
+                        <div class="govuk-hint govuk-!-margin-bottom-1">Integer (&ge; 1).</div>
+                        <input class="govuk-input govuk-input--width-5" id="version" name="version" type="number" min="1" value="@Model.Version" />
+                    </div>
+                </div>
+                <div class="govuk-grid-column-one-quarter">
+                    <div class="dfe-actions-inline dfe-actions-inline--end">
+                        <button type="submit"
+                                formaction="@AppRoutes.AdminUi.WorkbenchVerify"
+                                class="govuk-button govuk-button--secondary govuk-!-margin-bottom-0"
+                                data-module="govuk-button">
+                            Dry-Run Verify
+                        </button>
+                        <button type="submit" class="govuk-button govuk-!-margin-bottom-0" data-module="govuk-button">
+                            Save as Validated
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="govuk-tabs govuk-!-margin-bottom-5" data-module="govuk-tabs" id="@Model.EditorTabs.ContainerId" data-default-tab="@Model.EditorTabs.DefaultTabId">
+            <GovUkTabStrip Model="Model.EditorTabs" />
+
+            <GovUkTabPanel Tab="Model.ContractTab">
+                <div class="govuk-form-group govuk-!-margin-bottom-4">
                     <fieldset class="govuk-fieldset">
-                        <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+                        <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                             Contract format
                         </legend>
-                        <div class="govuk-radios govuk-radios--inline" data-module="govuk-radios">
+                        <div class="govuk-radios govuk-radios--inline govuk-radios--small" data-module="govuk-radios">
                             <div class="govuk-radios__item">
                                 <input class="govuk-radios__input" id="mode-odcs" name="inputMode" type="radio" value="odcs"
                                        checked="@Model.IsOdcsMode" />
@@ -48,61 +88,48 @@
                     </fieldset>
                 </div>
 
-                <div class="govuk-grid-row">
-                    <div class="govuk-grid-column-two-thirds">
-                        <div class="govuk-form-group">
-                            <label class="govuk-label govuk-label--s" for="schemaName">
-                                Schema name
-                            </label>
-                            <div class="govuk-hint">Required when committing (e.g. <code class="dfe-code-badge">edc-school-site</code>).</div>
-                            <input class="govuk-input" id="schemaName" name="schemaName" type="text" value="@Model.SchemaName" />
-                        </div>
-                    </div>
-                    <div class="govuk-grid-column-one-third">
-                        <div class="govuk-form-group">
-                            <label class="govuk-label govuk-label--s" for="version">
-                                Version
-                            </label>
-                            <div class="govuk-hint">Integer (&ge; 1).</div>
-                            <input class="govuk-input govuk-input--width-5" id="version" name="version" type="number" min="1" value="@Model.Version" />
-                        </div>
-                    </div>
-                </div>
-
-                <input type="hidden" id="fileName" name="fileName" value="@Model.FileName" />
-
                 <div data-workbench-panel="odcs" hidden="@Model.IsJsonMode">
-                    <div class="govuk-form-group">
+                    <div class="govuk-form-group govuk-!-margin-bottom-3">
                         <label class="govuk-label govuk-label--s" for="odcsFile">
                             Load <code class="dfe-code-badge">.odcs.yaml</code> from disk (optional)
                         </label>
                         <input class="govuk-file-upload" id="odcsFile" type="file" accept=".yaml,.yml" data-load-target="odcsYaml" />
                     </div>
-                    <div class="govuk-form-group">
+                    <div class="govuk-form-group govuk-!-margin-bottom-4">
                         <label class="govuk-label govuk-label--s" for="odcsYaml">
                             ODCS YAML Content
                         </label>
-                        <textarea class="govuk-textarea dfe-code-textarea" id="odcsYaml" name="odcsYaml" rows="16">@Model.OdcsYaml</textarea>
+                        <textarea class="govuk-textarea dfe-code-textarea" id="odcsYaml" name="odcsYaml" rows="12">@Model.OdcsYaml</textarea>
                     </div>
-                    <div class="govuk-form-group">
-                        <label class="govuk-label govuk-label--s" for="referenceDataFile">
-                            Load <code class="dfe-code-badge">.reference-data.yaml</code> from disk (optional)
-                        </label>
-                        <input class="govuk-file-upload" id="referenceDataFile" type="file" accept=".yaml,.yml" data-load-target="referenceDataYaml" />
-                    </div>
-                    <div class="govuk-form-group">
-                        <label class="govuk-label govuk-label--s" for="referenceDataYaml">
-                            Companion Reference Data YAML (optional)
-                        </label>
-                        <div class="govuk-hint">
-                            Optional <code class="dfe-code-badge">.reference-data.yaml</code> companion catalogue for contracts using external reference lists.
+
+                    <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.IsReferenceDataExpanded">
+                        <summary class="govuk-details__summary">
+                            <span class="govuk-details__summary-text">
+                                Companion Reference Data YAML (optional)
+                            </span>
+                        </summary>
+                        <div class="govuk-details__text">
+                            <div class="govuk-form-group govuk-!-margin-bottom-3">
+                                <label class="govuk-label govuk-label--s" for="referenceDataFile">
+                                    Load <code class="dfe-code-badge">.reference-data.yaml</code> from disk (optional)
+                                </label>
+                                <input class="govuk-file-upload" id="referenceDataFile" type="file" accept=".yaml,.yml" data-load-target="referenceDataYaml" />
+                            </div>
+                            <div class="govuk-form-group govuk-!-margin-bottom-0">
+                                <label class="govuk-label govuk-label--s" for="referenceDataYaml">
+                                    Companion Reference Data YAML
+                                </label>
+                                <div class="govuk-hint">
+                                    Optional <code class="dfe-code-badge">.reference-data.yaml</code> companion catalogue for contracts using external reference lists.
+                                </div>
+                                <textarea class="govuk-textarea dfe-code-textarea" id="referenceDataYaml" name="referenceDataYaml" rows="6">@Model.ReferenceDataYaml</textarea>
+                            </div>
                         </div>
-                        <textarea class="govuk-textarea dfe-code-textarea" id="referenceDataYaml" name="referenceDataYaml" rows="6">@Model.ReferenceDataYaml</textarea>
-                    </div>
+                    </details>
                 </div>
 
                 <div data-workbench-panel="json" hidden="@Model.IsOdcsMode">
-                    <div class="govuk-form-group">
+                    <div class="govuk-form-group govuk-!-margin-bottom-3">
                         <label class="govuk-label govuk-label--s" for="schemaFile">
                             Load <code class="dfe-code-badge">.schema.json</code> from disk (optional)
                         </label>
@@ -112,59 +139,62 @@
                         <label class="govuk-label govuk-label--s" for="schemaJson">
                             JSON Schema (Draft 2020-12 / Draft-07)
                         </label>
-                        <textarea class="govuk-textarea dfe-code-textarea" id="schemaJson" name="schemaJson" rows="12">@Model.SchemaJson</textarea>
+                        <textarea class="govuk-textarea dfe-code-textarea" id="schemaJson" name="schemaJson" rows="10">@Model.SchemaJson</textarea>
                     </div>
 
-                    <div class="govuk-form-group">
+                    <div class="govuk-form-group govuk-!-margin-bottom-0">
                         <label class="govuk-label govuk-label--s" for="rulesJson">
-                            Quality Rules JSON Array (JsonLogic / CEL — optional)
+                            Quality Rules JSON Array (JsonLogic / CEL &mdash; optional)
                         </label>
-                        <textarea class="govuk-textarea dfe-code-textarea" id="rulesJson" name="rulesJson" rows="8">@Model.RulesJson</textarea>
+                        <textarea class="govuk-textarea dfe-code-textarea" id="rulesJson" name="rulesJson" rows="6">@Model.RulesJson</textarea>
                     </div>
                 </div>
+            </GovUkTabPanel>
 
-                <details class="govuk-details govuk-!-margin-bottom-5" data-module="govuk-details"
-                         open="@Model.AreFixturesExpanded">
-                    <summary class="govuk-details__summary">
-                        <span class="govuk-details__summary-text">
-                            Optional sample payload fixtures (valid &amp; invalid golden test cases)
-                        </span>
-                    </summary>
-                    <div class="govuk-details__text">
-                        <div class="govuk-form-group">
+            <GovUkTabPanel Tab="Model.FixturesTab">
+                <h2 class="govuk-heading-m govuk-!-margin-bottom-2">Sample Payload Fixtures (optional)</h2>
+                <p class="govuk-hint govuk-!-margin-bottom-4">
+                    Supply valid and invalid golden JSON payloads (single object or JSON array) to dry-run and save as regression tests.
+                </p>
+                <div class="govuk-grid-row">
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
                             <label class="govuk-label govuk-label--s" for="validFixtureJson">
                                 Sample valid payload JSON (single object or array)
                             </label>
-                            <textarea class="govuk-textarea dfe-code-textarea" id="validFixtureJson" name="validFixtureJson" rows="6">@Model.ValidFixtureJson</textarea>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="validFixtureJson" name="validFixtureJson" rows="10">@Model.ValidFixtureJson</textarea>
                         </div>
-                        <div class="govuk-form-group">
+                    </div>
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
                             <label class="govuk-label govuk-label--s" for="invalidFixtureJson">
                                 Sample invalid payload JSON (must fail validation)
                             </label>
-                            <textarea class="govuk-textarea dfe-code-textarea" id="invalidFixtureJson" name="invalidFixtureJson" rows="6">@Model.InvalidFixtureJson</textarea>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="invalidFixtureJson" name="invalidFixtureJson" rows="10">@Model.InvalidFixtureJson</textarea>
                         </div>
                     </div>
-                </details>
-
-                <IdentifierConfigFieldset Model="Model.IdentifierConfig" />
-
-                <FilePolicyFieldset Model="Model.FilePolicyConfig" />
-
-                <div class="govuk-button-group">
-                    <button type="submit"
-                            formaction="@AppRoutes.AdminUi.WorkbenchVerify"
-                            class="govuk-button govuk-button--secondary"
-                            data-module="govuk-button">
-                        Dry-Run Verify
-                    </button>
-                    <button type="submit" class="govuk-button" data-module="govuk-button">
-                        Save as Validated
-                    </button>
                 </div>
-            </div>
+            </GovUkTabPanel>
 
-            <div class="govuk-grid-column-one-third">
-            </div>
+            <GovUkTabPanel Tab="Model.IdentifierTab">
+                <IdentifierConfigFieldset Model="Model.IdentifierConfig" />
+            </GovUkTabPanel>
+
+            <GovUkTabPanel Tab="Model.PoliciesTab">
+                <ContractPoliciesAccordion Model="Model.ContractPolicies" />
+            </GovUkTabPanel>
+        </div>
+
+        <div class="govuk-button-group">
+            <button type="submit"
+                    formaction="@AppRoutes.AdminUi.WorkbenchVerify"
+                    class="govuk-button govuk-button--secondary"
+                    data-module="govuk-button">
+                Dry-Run Verify
+            </button>
+            <button type="submit" class="govuk-button" data-module="govuk-button">
+                Save as Validated
+            </button>
         </div>
     </form>
 </DfeAdminLayout>

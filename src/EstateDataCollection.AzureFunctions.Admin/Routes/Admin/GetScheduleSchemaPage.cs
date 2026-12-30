@@ -98,7 +98,8 @@ public sealed class GetScheduleSchemaPage(
             IdentifierLabel: label,
             IdentifierRequired: effectiveRequired,
             AvailableIdentifierProperties: availableProperties,
-            FilePolicyForm: FilePolicyFormValues.FromDomain(detail.FilePolicy));
+            FilePolicyForm: FilePolicyFormValues.FromDomain(detail.FilePolicy),
+            ContractPoliciesForm: ContractPoliciesFormValues.FromDomain(detail.ValidationPolicy, detail.FilePolicy));
 
         return await RenderPageAsync<ScheduleSchemaPage, ScheduleSchemaViewModel>(EndpointName, model);
     }

@@ -60,7 +60,8 @@ public sealed class PostWorkbenchVerifyEndpoint(
             {
                 ReferenceDataYaml = input.InputMode == "odcs" && !string.IsNullOrWhiteSpace(input.ReferenceDataYaml)
                     ? input.ReferenceDataYaml
-                    : null
+                    : null,
+                ValidationPolicyPatch = input.ValidationPolicyPatch
             },
             cancellationToken);
 

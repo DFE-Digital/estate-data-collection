@@ -23,7 +23,8 @@ public sealed record ScheduleSchemaViewModel(
     Error? PageError = null,
     ActiveVersionConflictResolution? SelectedConflictResolution = null,
     bool ConfirmMissingEffectiveDate = false,
-    FilePolicyFormValues? FilePolicyForm = null)
+    FilePolicyFormValues? FilePolicyForm = null,
+    ContractPoliciesFormValues? ContractPoliciesForm = null)
 {
     public ErrorSummaryViewModel? ErrorSummary => HasActivationConfirmation
         ? null
@@ -124,11 +125,75 @@ public sealed record ScheduleSchemaViewModel(
         }
     }
 
-    public FilePolicyFieldsetViewModel FilePolicyConfig =>
-        _filePolicyConfig ??= FilePolicyFieldsetViewModel.Create(FilePolicyForm);
+    public ContractPoliciesAccordionViewModel ContractPolicies =>
+        _contractPolicies ??= ContractPoliciesAccordionViewModel.Create(
+            accordionId: "schedule-contract-policies",
+            policies: ContractPoliciesForm,
+            fallbackFilePolicy: FilePolicyForm,
+            pageError: PageError);
+
+    public FilePolicyFieldsetViewModel FilePolicyConfig => ContractPolicies.FilePolicy;
+
+    public static class TabIds
+    {
+        public const string Lifecycle = "schedule-tab-lifecycle";
+        public const string Identifier = "schedule-tab-identifier";
+        public const string Policies = "schedule-tab-policies";
+    }
+
+    public GovUkTabsViewModel EditorTabs =>
+        _editorTabs ??= GovUkTabsViewModel.Create(
+            "schedule-editor-tabs",
+            [
+                (TabIds.Lifecycle, "Schedule & lifecycle", true),
+                (TabIds.Identifier, "Identifier", true),
+                (TabIds.Policies, ContractPolicies.HasConfiguredPolicies ? $"Policies ({ContractPolicies.ConfiguredPolicyCount})" : "Policies", true)
+            ],
+            preferredSelectedId: ResolvePreferredTabId(PageError, HasActivationConfirmation),
+            title: "Schedule sections");
+
+    public GovUkTabItemViewModel? LifecycleTab => EditorTabs.Find(TabIds.Lifecycle);
+    public GovUkTabItemViewModel? IdentifierTab => EditorTabs.Find(TabIds.Identifier);
+    public GovUkTabItemViewModel? PoliciesTab => EditorTabs.Find(TabIds.Policies);
+
+    private static string ResolvePreferredTabId(Error? error, bool hasActivationConfirmation)
+    {
+        if (hasActivationConfirmation)
+        {
+            return TabIds.Lifecycle;
+        }
+
+        var paths = error?.ValidationErrors.Select(e => e.PropertyPath ?? string.Empty).ToArray() ?? [];
+        if (paths.Length == 0)
+        {
+            return TabIds.Lifecycle;
+        }
+
+        if (paths.Any(p =>
+                p.StartsWith("lifecycleAction", StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith("effectiveFromUtc", StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith("effectiveToUtc", StringComparison.OrdinalIgnoreCase) ||
+                p.StartsWith("conflictResolution", StringComparison.OrdinalIgnoreCase)))
+        {
+            return TabIds.Lifecycle;
+        }
+
+        if (paths.Any(p => p.StartsWith("identifier", StringComparison.OrdinalIgnoreCase)))
+        {
+            return TabIds.Identifier;
+        }
+
+        if (paths.Any(ContractPoliciesAccordionViewModel.IsPolicyErrorPath))
+        {
+            return TabIds.Policies;
+        }
+
+        return TabIds.Lifecycle;
+    }
 
     private IdentifierConfigFieldsetViewModel? _identifierConfig;
-    private FilePolicyFieldsetViewModel? _filePolicyConfig;
+    private ContractPoliciesAccordionViewModel? _contractPolicies;
+    private GovUkTabsViewModel? _editorTabs;
 
     private static string GetResolutionLabel(ActiveVersionConflictResolution resolution) => resolution switch
     {

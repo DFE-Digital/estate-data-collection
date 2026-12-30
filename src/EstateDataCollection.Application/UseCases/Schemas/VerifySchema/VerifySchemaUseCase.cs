@@ -38,6 +38,15 @@ public class VerifySchemaUseCase(
             }
         }
 
+        if (request.ValidationPolicyPatch is { HasAnyOverride: true })
+        {
+            var patchValidation = request.ValidationPolicyPatch.ValidateDefinition();
+            if (patchValidation.IsFailure)
+            {
+                return BuildErrorReportResult(patchValidation.Error, nameof(request.ValidationPolicy));
+            }
+        }
+
         if (request.FilePolicy is not null)
         {
             var filePolicyValidation = request.FilePolicy.ValidateDefinition();
@@ -60,7 +69,10 @@ public class VerifySchemaUseCase(
 
         var (schemaInput, rulesInput, _, _, _, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
         var dialectAttachments = resolvedInputs.Value.DialectAttachments;
-        var effectivePolicy = request.ValidationPolicy ?? parsedValidationPolicy;
+        var effectivePolicy = request.ValidationPolicy
+            ?? (request.ValidationPolicyPatch is { HasAnyOverride: true }
+                ? request.ValidationPolicyPatch.ApplyTo(parsedValidationPolicy)
+                : parsedValidationPolicy);
         var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var effectiveRulesInput = string.IsNullOrWhiteSpace(rulesInput) && !string.IsNullOrWhiteSpace(schemaInput)
             ? null

@@ -16,7 +16,12 @@ public sealed record FilePolicyFormValues(
     string UnsafeFinalisationPolicy = "",
     string InvalidFinalisationPolicy = "",
     bool ExtractGpsCoordinates = false,
-    string CategoriesJson = "")
+    string CategoriesJson = "",
+    string ManifestArrayPointer = "",
+    string ManifestFileIdProperty = "",
+    string ManifestSha256Property = "",
+    string ManifestCategoryProperty = "",
+    bool ManifestRequireReadyOnFinalise = true)
 {
     private static readonly JsonSerializerOptions CategoryJsonOptions = new()
     {
@@ -50,7 +55,12 @@ public sealed record FilePolicyFormValues(
             ExtractGpsCoordinates: policy.ExtractGpsCoordinates,
             CategoriesJson: policy.Categories is { Count: > 0 }
                 ? JsonSerializer.Serialize(policy.Categories, CategoryJsonOptions)
-                : string.Empty);
+                : string.Empty,
+            ManifestArrayPointer: policy.ManifestBinding?.ArrayPointer ?? string.Empty,
+            ManifestFileIdProperty: policy.ManifestBinding?.FileIdProperty ?? string.Empty,
+            ManifestSha256Property: policy.ManifestBinding?.Sha256Property ?? string.Empty,
+            ManifestCategoryProperty: policy.ManifestBinding?.CategoryProperty ?? string.Empty,
+            ManifestRequireReadyOnFinalise: policy.ManifestBinding?.RequireReadyOnFinalise ?? true);
     }
 }
 
@@ -72,7 +82,14 @@ public sealed record FilePolicyFieldsetViewModel(
     IReadOnlyList<FilePolicySelectOptionViewModel> InvalidPolicyOptions,
     bool ExtractGpsCoordinates,
     string CategoriesJsonInput,
-    bool AreCategoriesExpanded)
+    bool AreCategoriesExpanded,
+    string ManifestArrayPointerInput = "",
+    string ManifestFileIdPropertyInput = "",
+    string ManifestSha256PropertyInput = "",
+    string ManifestCategoryPropertyInput = "",
+    bool ManifestRequireReadyOnFinalise = true,
+    bool IsManifestBindingExpanded = false,
+    string SummaryText = "")
 {
     public static FilePolicyFieldsetViewModel Create(FilePolicyFormValues? formValues)
     {
@@ -87,6 +104,12 @@ public sealed record FilePolicyFieldsetViewModel(
             ? "govuk-radios__conditional"
             : "govuk-radios__conditional govuk-radios__conditional--hidden";
 
+        var hasManifestInput =
+            !string.IsNullOrWhiteSpace(values.ManifestArrayPointer) ||
+            !string.IsNullOrWhiteSpace(values.ManifestFileIdProperty) ||
+            !string.IsNullOrWhiteSpace(values.ManifestSha256Property) ||
+            !string.IsNullOrWhiteSpace(values.ManifestCategoryProperty);
+
         return new FilePolicyFieldsetViewModel(
             IsDefault: isDefault,
             IsEnabled: isEnabled,
@@ -100,7 +123,56 @@ public sealed record FilePolicyFieldsetViewModel(
             InvalidPolicyOptions: BuildFinalisationPolicyOptions(values.InvalidFinalisationPolicy),
             ExtractGpsCoordinates: values.ExtractGpsCoordinates,
             CategoriesJsonInput: values.CategoriesJson ?? string.Empty,
-            AreCategoriesExpanded: !string.IsNullOrWhiteSpace(values.CategoriesJson));
+            AreCategoriesExpanded: !string.IsNullOrWhiteSpace(values.CategoriesJson),
+            ManifestArrayPointerInput: values.ManifestArrayPointer ?? string.Empty,
+            ManifestFileIdPropertyInput: values.ManifestFileIdProperty ?? string.Empty,
+            ManifestSha256PropertyInput: values.ManifestSha256Property ?? string.Empty,
+            ManifestCategoryPropertyInput: values.ManifestCategoryProperty ?? string.Empty,
+            ManifestRequireReadyOnFinalise: values.ManifestRequireReadyOnFinalise,
+            IsManifestBindingExpanded: hasManifestInput,
+            SummaryText: BuildSummaryText(isDefault, isDisabled, values, hasManifestInput));
+    }
+
+    private static string BuildSummaryText(
+        bool isDefault,
+        bool isDisabled,
+        FilePolicyFormValues values,
+        bool hasManifestInput)
+    {
+        if (isDefault)
+        {
+            return AdminUiMessages.PolicyDefaultSummary;
+        }
+
+        if (isDisabled)
+        {
+            return AdminUiMessages.PolicyDisabledSummary;
+        }
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(values.AllowedExtensions))
+        {
+            parts.Add($"extensions: {values.AllowedExtensions.Trim()}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(values.MaxFileSizeMb))
+        {
+            parts.Add($"max {values.MaxFileSizeMb.Trim()} MB/file");
+        }
+
+        if (!string.IsNullOrWhiteSpace(values.MaxFilesPerSubmission))
+        {
+            parts.Add($"max {values.MaxFilesPerSubmission.Trim()} files");
+        }
+
+        if (hasManifestInput)
+        {
+            parts.Add($"manifest {values.ManifestArrayPointer.Trim()}");
+        }
+
+        return parts.Count > 0
+            ? $"Enabled — {string.Join(", ", parts)}"
+            : "Enabled (inheriting environment limits)";
     }
 
     private static IReadOnlyList<FilePolicySelectOptionViewModel> BuildFinalisationPolicyOptions(string? selected)

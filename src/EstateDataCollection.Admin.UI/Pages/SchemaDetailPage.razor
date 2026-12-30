@@ -207,6 +207,62 @@
                         </dd>
                     </div>
                     <div class="govuk-summary-list__row">
+                        <dt class="govuk-summary-list__key">Draft merge policy</dt>
+                        <dd class="govuk-summary-list__value">
+                            Strategy: <strong>@Model.DraftMergeStrategyDisplay</strong>
+                            @if (Model.HasKeyedArrayMergeRules)
+                            {
+                                <br />
+                                <span>Keyed array rules: <code class="dfe-code-badge">@Model.KeyedArrayMergeRulesSummaryDisplay</code></span>
+                            }
+                        </dd>
+                    </div>
+                    <div class="govuk-summary-list__row">
+                        <dt class="govuk-summary-list__key">Workflow steps policy</dt>
+                        <dd class="govuk-summary-list__value">
+                            @if (Model.HasWorkflowStepOverrides)
+                            {
+                                <div class="dfe-actions-inline">
+                                    @foreach (var step in Model.WorkflowStepOverrideSummaries)
+                                    {
+                                        <strong class="@step.TagCssClass">@step.DisplayText</strong>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="govuk-hint">Default (no per-schema overrides)</span>
+                            }
+                        </dd>
+                    </div>
+                    <div class="govuk-summary-list__row">
+                        <dt class="govuk-summary-list__key">Server envelope policy</dt>
+                        <dd class="govuk-summary-list__value">
+                            <strong class="@Model.ServerEnvelopeTagCssClass govuk-!-margin-bottom-1">@Model.ServerEnvelopeTagText</strong> <br />
+                            @foreach (var line in Model.ServerEnvelopeSummaryLines)
+                            {
+                                @if (line.HasLabel)
+                                {
+                                    <span>@line.Label</span>
+                                }
+                                <strong>@line.Value</strong> <br />
+                            }
+                        </dd>
+                    </div>
+                    <div class="govuk-summary-list__row">
+                        <dt class="govuk-summary-list__key">Dialect options policy</dt>
+                        <dd class="govuk-summary-list__value">
+                            @if (Model.HasDialectOptions)
+                            {
+                                <code class="dfe-code-badge">@Model.DialectOptionsSummaryDisplay</code>
+                            }
+                            else
+                            {
+                                <span class="govuk-hint">None</span>
+                            }
+                        </dd>
+                    </div>
+                    <div class="govuk-summary-list__row">
                         <dt class="govuk-summary-list__key">File attachments policy</dt>
                         <dd class="govuk-summary-list__value">
                             <strong class="@Model.FilePolicyTagCssClass govuk-!-margin-bottom-1">@Model.FilePolicyTagText</strong> <br />

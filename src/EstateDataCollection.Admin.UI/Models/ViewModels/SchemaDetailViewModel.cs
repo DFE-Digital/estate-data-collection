@@ -124,6 +124,116 @@ public sealed record SchemaDetailViewModel(
 
     public string NumericToleranceOverrideDisplay => EffectivePolicy.NumericToleranceOverride?.ToString(CultureInfo.InvariantCulture) ?? AdminUiMessages.NoneLabel;
 
+    public string DraftMergeStrategyDisplay => EffectivePolicy.DraftMergeStrategy.ToString();
+
+    public bool HasKeyedArrayMergeRules => EffectivePolicy.KeyedArrayMergeRules is { Count: > 0 };
+
+    public string KeyedArrayMergeRulesSummaryDisplay =>
+        EffectivePolicy.KeyedArrayMergeRules is { Count: > 0 } rules
+            ? string.Join(", ", rules.Select(r => $"{r.ArrayPath} [{string.Join("+", r.KeyFields)}]"))
+            : AdminUiMessages.NoneLabel;
+
+    public bool HasWorkflowStepOverrides => EffectivePolicy.Steps is { Count: > 0 };
+
+    public IReadOnlyList<WorkflowStepOverrideSummaryViewModel> WorkflowStepOverrideSummaries =>
+        _workflowStepOverrideSummaries ??= EffectivePolicy.Steps is { Count: > 0 } steps
+            ? steps
+                .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv =>
+                {
+                    var label = $"{kv.Key}: {(kv.Value.Enabled ? "Enabled" : "Disabled")}";
+                    if (kv.Value.Operations is { Count: > 0 } ops)
+                    {
+                        label += $" ({string.Join(", ", ops)})";
+                    }
+                    else if (kv.Value.Settings is { Count: > 0 })
+                    {
+                        label += " (with settings)";
+                    }
+
+                    return new WorkflowStepOverrideSummaryViewModel(
+                        DisplayText: label,
+                        TagCssClass: kv.Value.Enabled ? "govuk-tag govuk-tag--green" : "govuk-tag govuk-tag--grey");
+                })
+                .ToArray()
+            : [];
+
+    private IReadOnlyList<WorkflowStepOverrideSummaryViewModel>? _workflowStepOverrideSummaries;
+
+    public string ServerEnvelopeTagText
+    {
+        get
+        {
+            var env = Detail?.ValidationPolicy?.ServerEnvelope;
+            if (env is null)
+            {
+                return AdminUiMessages.DefaultLabel;
+            }
+
+            var isEmpty = (env.FieldBindings is null || env.FieldBindings.Count == 0) &&
+                          env.StatusBinding is null &&
+                          (env.ForbiddenClientPaths is null || env.ForbiddenClientPaths.Count == 0);
+            return isEmpty ? "Disabled" : "Custom";
+        }
+    }
+
+    public string ServerEnvelopeTagCssClass => ServerEnvelopeTagText switch
+    {
+        "Custom" => "govuk-tag govuk-tag--blue",
+        "Disabled" => "govuk-tag govuk-tag--grey",
+        _ => "govuk-tag govuk-tag--grey"
+    };
+
+    public IReadOnlyList<PolicySummaryLineViewModel> ServerEnvelopeSummaryLines
+    {
+        get
+        {
+            var env = Detail?.ValidationPolicy?.ServerEnvelope;
+            if (env is null)
+            {
+                return [new PolicySummaryLineViewModel(string.Empty, "Inheriting contract or dialect default.", HasLabel: false)];
+            }
+
+            var isEmpty = (env.FieldBindings is null || env.FieldBindings.Count == 0) &&
+                          env.StatusBinding is null &&
+                          (env.ForbiddenClientPaths is null || env.ForbiddenClientPaths.Count == 0);
+            if (isEmpty)
+            {
+                return [new PolicySummaryLineViewModel(string.Empty, "Server envelope stamping explicitly disabled.", HasLabel: false)];
+            }
+
+            var parts = new List<PolicySummaryLineViewModel>
+            {
+                new("Only stamp schema-declared properties:", env.OnlyStampSchemaDeclaredProperties ? "Yes" : "No", HasLabel: true)
+            };
+
+            if (env.FieldBindings is { Count: > 0 })
+            {
+                parts.Add(new("Field bindings:", $"{env.FieldBindings.Count} binding(s)", HasLabel: true));
+            }
+
+            if (env.StatusBinding is { } sb)
+            {
+                parts.Add(new("Status binding:", $"{sb.TargetPointer} ({sb.DraftValue} \u2192 {sb.FinaliseValue})", HasLabel: true));
+            }
+
+            if (env.ForbiddenClientPaths is { Count: > 0 })
+            {
+                parts.Add(new("Forbidden client paths:", string.Join(", ", env.ForbiddenClientPaths), HasLabel: true));
+            }
+
+            return parts;
+        }
+    }
+
+    public bool HasDialectOptions => Detail?.ValidationPolicy?.DialectOptions is { Count: > 0 };
+
+    public string DialectOptionsSummaryDisplay =>
+        Detail?.ValidationPolicy?.DialectOptions is { Count: > 0 } opts
+            ? string.Join(", ", opts.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => $"{kv.Key}={kv.Value?.ToJsonString() ?? "null"}"))
+            : AdminUiMessages.NoneLabel;
+
     public bool IsFileAttachmentsEnabled => Detail?.FilePolicy?.Enabled == true;
 
     public string FilePolicyTagText => IsFileAttachmentsEnabled ? "Enabled" : "Disabled";
@@ -156,11 +266,23 @@ public sealed record SchemaDetailViewModel(
             {
                 parts.Add(("Max files", fp.MaxFilesPerSubmission.Value.ToString()));
             }
+            if (fp.UnsafeFileFinalisationPolicy.HasValue)
+            {
+                parts.Add(("Unsafe file policy", fp.UnsafeFileFinalisationPolicy.Value.ToString()));
+            }
+            if (fp.InvalidFileFinalisationPolicy.HasValue)
+            {
+                parts.Add(("Invalid file policy", fp.InvalidFileFinalisationPolicy.Value.ToString()));
+            }
             if (fp.Categories is { Count: > 0 })
             {
                 parts.Add(("Categories", string.Join(", ", fp.Categories.Select(c => c.Name))));
             }
-            parts.Add(($"GPS extraction",fp.ExtractGpsCoordinates ? "Requested (subject to platform gate)" : "Off"));
+            if (fp.ManifestBinding is { } mb)
+            {
+                parts.Add(("Manifest binding", $"{mb.ArrayPointer} ({mb.FileIdProperty})"));
+            }
+            parts.Add(("GPS extraction", fp.ExtractGpsCoordinates ? "Requested (subject to environment gate)" : "Off"));
             
             return parts;
         }

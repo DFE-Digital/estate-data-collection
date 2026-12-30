@@ -65,6 +65,8 @@ public sealed class ScheduleSchemaUseCase(
             return Error.Validation(ErrorCodes.SchemaRetired, new { request.SchemaName, request.Version });
         }
 
+        SchemaValidationPolicy? validationPolicyToApply = null;
+        var hasValidationPolicyUpdate = false;
         if (request.ValidationPolicy is not null)
         {
             var policyValidation = request.ValidationPolicy.ValidateDefinition();
@@ -72,6 +74,25 @@ public sealed class ScheduleSchemaUseCase(
             {
                 return policyValidation.Error;
             }
+
+            validationPolicyToApply = request.ValidationPolicy;
+            hasValidationPolicyUpdate = true;
+        }
+        else if (request.ValidationPolicyPatch is { HasAnyOverride: true })
+        {
+            var patchValidation = request.ValidationPolicyPatch.ValidateDefinition();
+            if (patchValidation.IsFailure)
+            {
+                return patchValidation.Error;
+            }
+
+            validationPolicyToApply = request.ValidationPolicyPatch.ApplyTo(metadata.ValidationPolicy);
+            hasValidationPolicyUpdate = true;
+        }
+        else if (request.ClearValidationPolicy)
+        {
+            validationPolicyToApply = null;
+            hasValidationPolicyUpdate = true;
         }
 
         if (request.FilePolicy is not null)
@@ -86,13 +107,13 @@ public sealed class ScheduleSchemaUseCase(
         var groupProfile = contractGroupOptions.Value.ResolveProfile(metadata.Group);
 
         if (consistencyAnalyser is not null &&
-            (request.ValidationPolicy is not null || request.FilePolicy is not null))
+            (validationPolicyToApply is not null || request.FilePolicy is not null))
         {
             var governanceReport = consistencyAnalyser.Analyse(new ContractConsistencyAnalysisRequest(
                 RawSchemaJson: metadata.RawJsonSchema,
                 Rules: [],
                 Profile: groupProfile.AnalyserProfile,
-                ValidationPolicy: request.ValidationPolicy,
+                ValidationPolicy: validationPolicyToApply,
                 ValidationOptions: validationOptions.Value,
                 GroupProfile: groupProfile,
                 FilePolicy: request.FilePolicy,
@@ -151,9 +172,9 @@ public sealed class ScheduleSchemaUseCase(
             }
         }
 
-        if (request.ValidationPolicy is not null)
+        if (hasValidationPolicyUpdate)
         {
-            metadata.ConfigureValidationPolicy(request.ValidationPolicy);
+            metadata.ConfigureValidationPolicy(validationPolicyToApply);
         }
 
         if (request.FilePolicy is not null)
@@ -173,7 +194,7 @@ public sealed class ScheduleSchemaUseCase(
         if (!action.HasValue &&
             !request.EffectiveFromUtc.HasValue &&
             request.IdentifierConfig is null &&
-            request.ValidationPolicy is null &&
+            !hasValidationPolicyUpdate &&
             request.FilePolicy is null)
         {
             var msg = SchemaValidationMessages.ScheduleRequiresInputField;

@@ -59,7 +59,8 @@ public sealed class PostWorkbenchSubmitEndpoint(
             {
                 ReferenceDataYaml = input.InputMode == "odcs" && !string.IsNullOrWhiteSpace(input.ReferenceDataYaml)
                     ? input.ReferenceDataYaml
-                    : null
+                    : null,
+                ValidationPolicyPatch = input.ValidationPolicyPatch
             },
             cancellationToken);
 

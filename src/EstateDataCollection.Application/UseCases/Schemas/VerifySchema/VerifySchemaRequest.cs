@@ -18,4 +18,5 @@ public sealed record VerifySchemaRequest(
 )
 {
     public string? ReferenceDataYaml { get; init; }
+    public SchemaValidationPolicyPatch? ValidationPolicyPatch { get; init; }
 }
