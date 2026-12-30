@@ -20,7 +20,7 @@
                     Use identifier property
                 </label>
             </div>
-            <div class="govuk-radios__conditional @(Model.IsNone ? "govuk-radios__conditional--hidden" : string.Empty)"
+            <div class="@Model.ConditionalPanelCssClass"
                  id="identifier-config-panel">
                 <div class="govuk-form-group" id="identifier-property-group">
                     <label class="govuk-label govuk-label--s" for="identifierProperty">

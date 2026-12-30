@@ -24,8 +24,12 @@ flowchart TD
     EG["Azure Event Grid<br/>(BlobCreated on draft-schemas)"]:::input
 
     subgraph Hosts["Azure Functions v4 (.NET 10 Isolated Worker)"]
-        F_PUB["<b>AzureFunctions.Public</b> (:7071)<br/>• /api/schemas* (active default + upcoming/retired filters)<br/>• /api/submissions*<br/>• /api/about &amp; /api/openapi/*"]:::host
-        F_ADM["<b>AzureFunctions.Admin</b> (:7072)<br/>• /api/schemas* &amp; /api/schemas/verify (Always 200)<br/>• /api/schemas/.../signoff &amp; DELETE .../versions/{v}<br/>• /api/schemas/tests/run &amp; .../tests &amp; /schemas/engines<br/>• /manage/* (SSR HTML) &amp; /assets/*<br/>• IngestDraftSchemaEvent"]:::host
+        F_PUB["<b>AzureFunctions.Public</b> (:7071)<br/>• /api/contracts* (active default + upcoming/retired filters)<br/>• /api/submissions* &amp; /api/submissions/{id}/files*<br/>• /api/about &amp; /api/openapi/*<br/>• Defender Scan Event Grid Handlers"]:::host
+        F_ADM["<b>AzureFunctions.Admin</b> (:7072)<br/>• /api/contracts* &amp; /api/contracts/verify (Always 200)<br/>• /api/contracts/.../signoff &amp; DELETE .../versions/{v}<br/>• /api/contracts/tests/run &amp; .../tests &amp; /contracts/engines<br/>• /manage/* (SSR HTML) &amp; /assets/*<br/>• IngestDraftSchemaEvent"]:::host
+    end
+
+    subgraph Dialects["Contract Dialect Plugins (ADR 0035)"]
+        DIA["EstateDataCollection.Dialects.EdcSurveyV1<br/>Isolated IContractDialect + Built-in Rule Functions<br/>&amp; Companion Reference-Data Parsing"]:::app
     end
 
     subgraph AdminUI["EstateDataCollection.Admin.UI (Razor Class Library)"]
@@ -64,6 +68,9 @@ flowchart TD
     F_ADM --> AdminUI
     F_PUB --> Application
     F_ADM --> Application
+    F_PUB --> Dialects
+    F_ADM --> Dialects
+    Dialects --> Application
 
     Application --> Domain
     Application --> Infrastructure
@@ -118,21 +125,20 @@ graph LR
 
 ---
 
-## 3. Pluggable Validation Workflow Pipeline
+## 3. Pluggable Validation Workflow Pipeline, Governance & File Triage
 
-> For a complete breakdown of every workflow step, validation engine, enricher, trigger, and pipeline, see [Validation Workflow Steps, Engines & Pipelines](docs/VALIDATION-WORKFLOW.md).
+> For a complete breakdown of every workflow step, validation engine, enricher, trigger, governance tier, and pipeline, see [Validation Workflow Steps, Engines & Pipelines](docs/VALIDATION-WORKFLOW.md).
 
-Payloads submitted via the Public API and fixtures evaluated during contract verification/regression testing share a modular, data-driven pipeline orchestrated by `IValidationWorkflowRunner` (`WorkflowRunner`) and `IWorkflowStep` bindings (resolved per operation and optional `SchemaValidationPolicy.WorkflowPipelineKey ?? "Default"`):
+Payloads, file uploads, and contract verification fixtures share a modular, context-item-driven workflow engine (`IValidationWorkflowRunner` / `WorkflowStepBase` / `WorkflowContext`) governed by three security tiers (`SecurityInvariant`, `PlatformGoverned`, `GroupGoverned` — [ADR 0032](docs/decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md)), durable workflow bookmarks ([ADR 0031](docs/decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md)), and automated `IGuardedRequest` / `IActorPolicy` multi-tenant guards ([ADR 0034](docs/decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md)):
 
 1. **Step 1 — `json-schema` (`JsonSchemaWorkflowStep` → `JsonSchemaNetValidator`):** Evaluates JSON Schema Draft 2020-12 or Draft-07 using isolated per-compile registries (`JsonSchemaCompiler`) so repeated `$id` URIs across versions never collide.
-2. **Step 2 — `identifier-extraction` (`IdentifierExtractionWorkflowStep` → `PayloadIdentifierExtractor`):** Runs **before** enrichers so sibling and reference lookups know the submission's establishment identifier (`SchemaIdentifierConfig`, supporting any scalar identifier type or `"None"` to disable).
-3. **Step 3 — `cross-submission-enrichment` (`CrossSubmissionEnrichmentWorkflowStep` → `BlobIdentifierIndexRepository`):** Reads `identifier-index/{type}/{value}.json` to load sibling draft and finalised payloads for the same establishment, injecting `ambient.cross_submission.*` and enforcing `SchemaValidationPolicy.CrossSubmissionDraftPolicy` (`BlockFinaliseOnDraftReferences`, `WarnOnDraftReferences`, `AllowDraftReferences`) on `/finalise`.
-4. **Step 4 — `reference-data-enrichment` (`ReferenceDataEnrichmentWorkflowStep` → `BlobReferenceDataProvider`):** Loads cached reference datasets from `reference-data` (or local fallback / `ambientFixtures` during dry-run verification) into `ambient.reference.*`.
+2. **Step 2 — `identifier-extraction` & `identifier-access-check` (`IdentifierExtractionWorkflowStep`, `IdentifierAccessCheckWorkflowStep`):** Extracts the submission's establishment identifier (`SchemaIdentifierConfig`, supporting direct or indirect pointer lookup) and verifies organisation allocation against multi-connector CDE views (`CompositeCdeViewProvider`, `PlatformGoverned`).
+3. **Step 3 — `cross-submission-enrichment` (`CrossSubmissionEnrichmentWorkflowStep` → `BlobIdentifierIndexRepository`):** Reads tenant-isolated (`OwnerOrgKey`) sibling draft and finalised payloads for the same establishment, injecting `ambient.cross_submission.*` and enforcing `CrossSubmissionDraftPolicy` on `/finalise`.
+4. **Step 4 — `reference-data-enrichment`, `payload-entity-enrichment` & `submission-files-enrichment`:** Injects cached reference datasets (`ambient.reference.*`), extracted payload entities, and verified uploaded file metadata (`ambient.files.*`).
 5. **Step 5 — `quality-rules` (`QualityRulesWorkflowStep` → `QualityRuleCoordinator`):**
-   - Evaluates **all four `RuleSeverity` tiers** (`Critical`, `Error`, `Warning`, `Info`) and groups results into an `issues` dictionary (`critical`, `error`, `warning`, `info`), determining `isSuccessful` / `isReadyToFinalise` via `SchemaValidationPolicy.FailOnMinimumSeverity` (default `Error`).
-   - Topologically sorts rules by `(Stage, Order)` honoring `DependsOn` (skipping dependents of failed upstream rules) and `StopOnFailure` (default `true` for `Critical` rules, halting subsequent stages).
-   - `RuleTargetResolver` injects `$parent`, `$ancestors`, `$root`, and `$index` for nested array traversal.
-   - Dispatches uniformly across **`jsonlogic`** (`JsonLogicQualityEngine`), **`cel`** (`CelQualityEngine`), and **`O(N)` `unique`** (`UniqueCombinationQualityEngine`), with automatic floating-point artifact tolerance (`FloatArtifactEpsilon = 1e-9`, plus optional `CurrencyRoundingTolerance`).
+   - Evaluates **all four `RuleSeverity` tiers** (`Critical`, `Error`, `Warning`, `Info`), topologically sorted by `(Stage, Order)` honoring `DependsOn` and `StopOnFailure`.
+   - Dispatches uniformly across **`jsonlogic`** (`JsonLogicQualityEngine`), **`cel`** (`CelQualityEngine`), **`O(N)` `unique`** (`UniqueCombinationQualityEngine`), **`file-manifest`** cross-verification, and pluggable **`IContractDialect`** dynamic rule evaluators ([ADR 0035](docs/decisions/0035-contract-dialect-plugin-pattern.md)).
+6. **File Upload & Defender Triage Pipelines ([ADR 0023](docs/decisions/0023-dual-storage-file-management-and-defender-triage.md), [ADR 0033](docs/decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md)):** Direct-to-Landing uploads via Entra User Delegation SAS trigger Event Grid handlers (`MarkFileScanning`, `ProcessFileScanVerdict`) that verify ETag integrity, run pluggable validators/inspectors (`MagicByte`, `PdfHeader`, `OoxmlMacro`, `CsvUtf8`, `PdfFileInspector`), and promote verified files into `processed/{bundlePrefix}files/` alongside `manifest.json`.
 
 ```mermaid
 flowchart TD
@@ -170,7 +176,7 @@ flowchart TD
 
 ## 4. Schema Lifecycle, Verification, Contract Consistency & Stored Regression Tests
 
-Schemas support ODCS v3.2.0 YAML contracts or raw JSON Schema + companion `.rules.json` arrays. `POST /api/schemas/verify` **always returns `200 OK`** with a full structured diagnostic report (`issues` grouped by severity, `ContractConsistencyAnalyser` findings covering path/casing mismatches, enum/literal mismatches, runbook dependency cycles, severity threshold inversions, and required-vs-conditional conflicts, plus fixture outcomes and per-engine traces).
+Schemas support ODCS v3.2.0 YAML contracts or raw JSON Schema + companion `.rules.json` arrays. `POST /api/contracts/verify` **always returns `200 OK`** with a full structured diagnostic report (`issues` grouped by severity, `ContractConsistencyAnalyser` findings covering path/casing mismatches, enum/literal mismatches, runbook dependency cycles, severity threshold inversions, and required-vs-conditional conflicts, plus fixture outcomes and per-engine traces).
 
 ```mermaid
 stateDiagram-v2
@@ -197,8 +203,8 @@ stateDiagram-v2
 
 ### Stored Regression Test Suites & Soft Warnings ([ADR 0020](docs/decisions/0020-schema-regression-test-suites-and-soft-warnings.md) & [ADR 0022](docs/decisions/0022-authoring-schema-test-fixtures-and-expected-errors.md))
 
-- **Live Test Runs (`RunSchemaTestsUseCase` / `POST /api/schemas/tests/run`):** Evaluates all non-retired/non-deleted schemas (or a single schema version) through the verification pipeline and persists `LastTestRunAtUtc`, `LastTestRunAppVersion`, `LastTestRunPassed`, `LastTestRunErrors`, `LastTestRunInvalidFixtures`, `LastTestRunWarnings`, and `LastTestRunEngineTraces` onto `SchemaMetadata`.
-- **Fixture Mutability (`UpdateSchemaTestsUseCase` / `PUT /api/schemas/{schemaName}/versions/{version}/tests`):** Allows teams to add or update `.valid.json` and `.invalid.json` test suites for existing schema versions after passing full verification—with automatic blob rollback on write failure—without altering the immutable contract.
+- **Live Test Runs (`RunSchemaTestsUseCase` / `POST /api/contracts/tests/run`):** Evaluates all non-retired/non-deleted schemas (or a single schema version) through the verification pipeline and persists `LastTestRunAtUtc`, `LastTestRunAppVersion`, `LastTestRunPassed`, `LastTestRunErrors`, `LastTestRunInvalidFixtures`, `LastTestRunWarnings`, and `LastTestRunEngineTraces` onto `SchemaMetadata`.
+- **Fixture Mutability (`UpdateSchemaTestsUseCase` / `PUT /api/contracts/{schemaName}/versions/{version}/tests`):** Allows teams to add or update `.valid.json` and `.invalid.json` test suites for existing schema versions after passing full verification—with automatic blob rollback on write failure—without altering the immutable contract.
 - **Expected-Error Assertions & Soft Warnings (`InvalidFixtureParser`):**
   - Negative test entries support an annotated wrapper: `{"description": "...", "payload": {...}, "expectedErrors": ["RULE-..."]}`.
   - Assertions match case-insensitive substrings against runtime diagnostics (`[Rule:<Id>]`, `[Schema]`, `[Identifier]`, `[JSON]`). Every token in `expectedErrors` must match.
@@ -214,10 +220,11 @@ stateDiagram-v2
 - **Portal Routes:**
   - `GET /manage` — Schema catalogue dashboard with `SchemaSectionCard` lifecycle/test status badges (`Invalid`, `Unvalidated`, `Validated`, `Scheduled`, `Active`, `Deprecated`, `Retired`, `Deleted`) and global `POST /manage/tests/run` trigger.
   - `GET/POST /manage/workbench` & `POST /manage/workbench/verify` — Interactive ODCS/JSON Schema authoring, auto-discovered identifier selection, severity-grouped `issues` & consistency analyser diagnostics, and dry-run verification.
-  - `GET /manage/schemas/{schemaName}/` & `.../details` — Version overview, `.error.json` diagnostics panel, interactive schema field tree, quality rules viewer, `Unvalidated` sign-off (`POST .../signoff`), `Deleted` tombstone action (`POST .../delete`), and raw contract preview.
-  - `GET/POST /manage/schemas/{schemaName}/{version}/schedule` — Lifecycle window, validation policy, and identifier configuration management.
-  - `GET/POST /manage/schemas/{schemaName}/{version}/tests` & `.../tests/run` — Stored fixture viewer, inline test editor, and per-version test execution.
+  - `GET /manage/contracts/{schemaName}/` & `.../details` — Version overview, `.error.json` diagnostics panel, interactive schema field tree, quality rules viewer, `Unvalidated` sign-off (`POST .../signoff`), `Deleted` tombstone action (`POST .../delete`), and raw contract preview.
+  - `GET/POST /manage/contracts/{schemaName}/{version}/schedule` — Lifecycle window, validation policy, and identifier configuration management.
+  - `GET/POST /manage/contracts/{schemaName}/{version}/tests` & `.../tests/run` — Stored fixture viewer, inline test editor, and per-version test execution.
   - `GET /manage/submissions` & `GET /manage/submissions/{submissionId}` — Submission inspector displaying severity-grouped pending/audit issues, per-step workflow traces, processed bundle path, and caller actor metadata.
+  - `GET /manage/workflows`, `GET /manage/workflows/bookmarks`, `GET /manage/alerts` — Workflow/engine/dialect catalogue, durable workflow bookmarks, and organisation security alerts.
 
 ---
 

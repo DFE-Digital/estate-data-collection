@@ -22,23 +22,29 @@ public static class ContractDialectServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dialectAssembly);
 
-        foreach (var type in GetConcreteDiscoverableTypes(dialectAssembly))
-        {
-            if (typeof(IContractDialect).IsAssignableFrom(type) && type != typeof(NullContractDialect))
-            {
-                services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IContractDialect), type));
-            }
+        // Snapshot already-registered (ServiceType, ImplementationType) pairs so Scrutor scanning
+        // remains strictly idempotent even when AddContractDialect is called multiple times (ADR 0011).
+        var existingRegistrations = new HashSet<(Type ServiceType, Type? ImplType)>(
+            services.Select(d => (d.ServiceType, d.ImplementationType)));
 
-            if (typeof(IBuiltInRuleFunction).IsAssignableFrom(type))
-            {
-                services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IBuiltInRuleFunction), type));
-            }
-
-            if (typeof(IRuleFunctionContextInitializer).IsAssignableFrom(type))
-            {
-                services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IRuleFunctionContextInitializer), type));
-            }
-        }
+        services.Scan(scan => scan
+            .FromAssemblies(dialectAssembly)
+            .AddClasses(classes => classes
+                .AssignableTo<IContractDialect>()
+                .Where(t => t != typeof(NullContractDialect) &&
+                            !existingRegistrations.Contains((typeof(IContractDialect), t))))
+            .As<IContractDialect>()
+            .WithSingletonLifetime()
+            .AddClasses(classes => classes
+                .AssignableTo<IBuiltInRuleFunction>()
+                .Where(t => !existingRegistrations.Contains((typeof(IBuiltInRuleFunction), t))))
+            .As<IBuiltInRuleFunction>()
+            .WithSingletonLifetime()
+            .AddClasses(classes => classes
+                .AssignableTo<IRuleFunctionContextInitializer>()
+                .Where(t => !existingRegistrations.Contains((typeof(IRuleFunctionContextInitializer), t))))
+            .As<IRuleFunctionContextInitializer>()
+            .WithSingletonLifetime());
 
         return services;
     }

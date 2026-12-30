@@ -171,30 +171,44 @@ public sealed class QualityRulesWorkflowStep(
         WorkflowStepExecutionContext stepContext,
         string reason)
     {
-        if (context.Schema.Rules is not { Count: > 0 } rules)
+        var rules = context.Schema.Rules ?? [];
+        var dialect = _dialectRegistry.ResolveResolvedSchema(context.Schema);
+        var ruleEvaluator = dialect.AsCapability<IDialectRuleEvaluator>();
+        var dialectEngines = ruleEvaluator?.GetAdditionalRuleEngines(context.Schema) ?? [];
+        var dialectRuleCount = ruleEvaluator?.GetAdditionalRuleCount(context.Schema) ?? 0;
+        var hasFileManifestBinding = context.Schema.Metadata.FilePolicy is { Enabled: true } fp &&
+                                     (fp.ManifestBinding is not null || dialect.AsCapability<IDialectPolicyProvider>()?.GetDefaultFileManifestBinding(context.Schema) is not null);
+
+        var totalItemCount = rules.Count + dialectRuleCount + (hasFileManifestBinding ? 1 : 0);
+        if (totalItemCount == 0)
         {
             return;
         }
 
         var distinctEngines = rules
             .Select(r => r.ResolveEngine(context.Options.DefaultEngine))
+            .Concat(dialectEngines)
+            .Concat(hasFileManifestBinding ? ["file-manifest"] : [])
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var engineList = string.Join(", ", distinctEngines);
-        RecordSkippedInternal(context, stepContext, rules, distinctEngines, engineList, reason);
+        RecordSkippedInternal(context, stepContext, rules, dialectRuleCount, hasFileManifestBinding, distinctEngines, engineList, reason);
     }
 
     private void RecordSkippedInternal(
         WorkflowContext context,
         WorkflowStepExecutionContext stepContext,
         IReadOnlyList<BusinessRule> rules,
+        int dialectRuleCount,
+        bool hasFileManifestBinding,
         string[] distinctEngines,
         string engineList,
         string summary)
     {
+        var totalItemCount = rules.Count + dialectRuleCount + (hasFileManifestBinding ? 1 : 0);
         ExecutionScope.Current?.RecordSkipped(
             ProcessDescriptor,
-            itemCount: rules.Count,
+            itemCount: totalItemCount,
             summary: summary,
             engineOverride: engineList,
             runtimeAddress: stepContext.RuntimeAddress);
@@ -203,6 +217,13 @@ public sealed class QualityRulesWorkflowStep(
         {
             var countForEngine = rules.Count(r =>
                 string.Equals(r.ResolveEngine(context.Options.DefaultEngine), engineId, StringComparison.OrdinalIgnoreCase));
+
+            if (countForEngine == 0)
+            {
+                countForEngine = string.Equals(engineId, "file-manifest", StringComparison.OrdinalIgnoreCase)
+                    ? (hasFileManifestBinding ? 1 : 0)
+                    : dialectRuleCount;
+            }
 
             context.EngineTraces.Add(new ValidationEngineTrace(
                 Descriptor: ResolveRuleEngineDescriptor(engineId),

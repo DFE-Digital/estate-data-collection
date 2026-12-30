@@ -18,6 +18,10 @@ public sealed record IdentifierConfigFieldsetViewModel(
     string RequiredPreview,
     IReadOnlyList<IdentifierPropertySelectOptionViewModel> Options)
 {
+    public string ConditionalPanelCssClass =>
+        IsNone
+            ? "govuk-radios__conditional govuk-radios__conditional--hidden"
+            : "govuk-radios__conditional";
     public static IdentifierConfigFieldsetViewModel Create(
         string mode,
         string selectedProperty,

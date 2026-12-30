@@ -30,6 +30,19 @@
         <File Path="docs/decisions/0020-schema-regression-test-suites-and-soft-warnings.md" />
         <File Path="docs/decisions/0021-isolated-ephemeral-azurite-test-containers.md" />
         <File Path="docs/decisions/0022-authoring-schema-test-fixtures-and-expected-errors.md" />
+        <File Path="docs/decisions/0023-dual-storage-file-management-and-defender-triage.md" />
+        <File Path="docs/decisions/0024-strict-domain-enums-and-typed-node-boundaries.md" />
+        <File Path="docs/decisions/0025-authentication-hardening-easyauth-and-actor-context.md" />
+        <File Path="docs/decisions/0026-composable-validation-workflow-and-contract-consistency.md" />
+        <File Path="docs/decisions/0027-decorator-based-submission-audit-trail.md" />
+        <File Path="docs/decisions/0028-standardised-workflow-step-base-runner-factory-and-context-items.md" />
+        <File Path="docs/decisions/0029-contract-groups-semver-update-policies-and-analyser-profiles.md" />
+        <File Path="docs/decisions/0030-medal-agnostic-cde-view-provider-datasets-and-null-object-providers.md" />
+        <File Path="docs/decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md" />
+        <File Path="docs/decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md" />
+        <File Path="docs/decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md" />
+        <File Path="docs/decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md" />
+        <File Path="docs/decisions/0035-contract-dialect-plugin-pattern.md" />
     </Folder>
     <Folder Name="/src/">
         <Project Path="src/EstateDataCollection.Common/EstateDataCollection.Common.csproj" />

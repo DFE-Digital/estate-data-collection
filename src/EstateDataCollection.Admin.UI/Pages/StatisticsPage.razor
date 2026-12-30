@@ -106,7 +106,7 @@
                             </td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">@row.TotalSubmissions</td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">
-                                @if (row.DraftSubmissions > 0)
+                                @if (row.HasDraftSubmissions)
                                 {
                                     <a href="@row.DraftSubmissionsUrl" class="govuk-link">@row.DraftSubmissions</a>
                                 }
@@ -116,7 +116,7 @@
                                 }
                             </td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">
-                                @if (row.FinalisedSubmissions > 0)
+                                @if (row.HasFinalisedSubmissions)
                                 {
                                     <a href="@row.FinalisedSubmissionsUrl" class="govuk-link">@row.FinalisedSubmissions</a>
                                 }

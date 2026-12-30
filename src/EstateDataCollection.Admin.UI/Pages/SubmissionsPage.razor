@@ -62,7 +62,7 @@
                 </div>
             </div>
         </div>
-        @if (!string.IsNullOrWhiteSpace(Model.SelectedVersionDisplay))
+        @if (Model.HasSelectedVersion)
         {
             <input type="hidden" name="version" value="@Model.SelectedVersionDisplay" />
         }

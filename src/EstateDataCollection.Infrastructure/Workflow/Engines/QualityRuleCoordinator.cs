@@ -248,7 +248,17 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             var effectiveRules = rules ?? [];
             _instrumentation.ValidationStarted(effectiveRules.Count);
 
-            var rootNode = JsonNode.Parse(payloadJson);
+            JsonNode? rootNode;
+            try
+            {
+                rootNode = JsonNode.Parse(payloadJson);
+            }
+            catch (JsonException ex)
+            {
+                _instrumentation.ValidationMalformedJson(ex.Message);
+                return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+            }
+
             if (rootNode is null)
             {
                 return Error.Validation(ErrorCodes.JsonEmptyPayload);
@@ -664,10 +674,17 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 EngineTraces: engineTraces,
                 Issues: groupedIssues);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (JsonException ex)
         {
             _instrumentation.ValidationMalformedJson(ex.Message);
             return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _instrumentation.ValidationMalformedJson(ex.Message);
+            return Error.Failure(
+                ErrorCodes.SchemaVerificationFailed.GetName(),
+                $"Unexpected error during quality rule evaluation: {ex.Message}");
         }
     }
 

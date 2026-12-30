@@ -1,21 +1,12 @@
-using EstateDataCollection.Common.Markers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EstateDataCollection.Domain;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddDomain(this IServiceCollection services)
-    {
-        services.Scan(scan => scan
-            .FromAssemblies(typeof(DependencyInjection).Assembly)
-            .AddClasses(classes => classes.AssignableTo<IDomain>())
-            .AsImplementedInterfaces()
-            .WithScopedLifetime()
-            .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
-            .AsSelf()
-            .WithTransientLifetime());
-
-        return services;
-    }
+    /// <summary>
+    /// Reserved domain DI extension point (ADR 0001). The Domain layer contains pure domain models
+    /// and invariants with no runtime service registrations.
+    /// </summary>
+    public static IServiceCollection AddDomain(this IServiceCollection services) => services;
 }

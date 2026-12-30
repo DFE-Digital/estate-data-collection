@@ -4,10 +4,12 @@ Data ingestion, dynamic contract governance, pluggable validation workflow engin
 
 ## Key Capabilities
 
-- **Dynamic Contract Validation:** Evaluates survey and estate payloads against versioned **JSON Schema (Draft 2020-12 / Draft-07)** and **ODCS v3.2.0 YAML** contracts via a 5-step **Validation Workflow Pipeline**.
-- **Quality Rule Engines:** Runs **JsonLogic**, **CEL**, and **`O(N)` `unique`** rules with 4-tier severity (`Critical`, `Error`, `Warning`, `Info`), runbook ordering (`Stage`/`Order`/`DependsOn`/`StopOnFailure`), nested traversal (`$parent`/`$ancestors`/`$root`/`$index`), automatic floating-point tolerance, and cross-submission / reference-data enrichment.
-- **Establishment Identifier Partitioning & CDE Bundles:** Extracts schema-verified establishment identifiers (`URN`, `LAEstab`, `UKPRN`, custom pointer, or `None`) and promotes finalised submissions into self-contained `processed/` bundle folders (`payload.json`, `session.json`, `audit/*.json`).
-- **GOV.UK / DfE SSR Admin Portal:** Provides Always-200 contract verification, static consistency analysis, `Invalid`/`Unvalidated`/`Deleted` lifecycle governance, scheduling, submission inspection, and automated regression test execution at `/manage`.
+- **Dynamic Contract Validation & Dialect Plugins:** Evaluates survey and estate payloads against versioned **JSON Schema (Draft 2020-12 / Draft-07)** and **ODCS v3.2.0 YAML** contracts via a pluggable **Validation Workflow Pipeline** with isolated contract dialect plugin assemblies ([ADR 0035](docs/decisions/0035-contract-dialect-plugin-pattern.md)).
+- **Quality Rule Engines:** Runs **JsonLogic**, **CEL**, and **`O(N)` `unique`** rules with 4-tier severity (`Critical`, `Error`, `Warning`, `Info`), runbook ordering (`Stage`/`Order`/`DependsOn`/`StopOnFailure`), nested traversal (`$parent`/`$ancestors`/`$root`/`$index`), automatic floating-point tolerance, and cross-submission / reference-data / CDE enrichment.
+- **Dual-Storage File Management & Defender Triage:** Issues Entra User Delegation SAS tokens for direct-to-Landing uploads, runs Event Grid-triggered Microsoft Defender malware verdicts and composable file inspection pipelines (`PdfHeader`, `OoxmlMacro`, `MagicByte`, `CsvUtf8`), and promotes verified attachments into immutable `processed/` bundles ([ADR 0023](docs/decisions/0023-dual-storage-file-management-and-defender-triage.md), [ADR 0033](docs/decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md)).
+- **Multi-Tenant Security & Governance:** Enforces pluggable `IActorPolicy` / `ISecurityGuard` tenant isolation, `OrganisationEnvelope` allowlists, three-tier workflow governance (`SecurityInvariant`, `PlatformGoverned`, `GroupGoverned`), durable workflow bookmarks, and immutable submission audit trails ([ADR 0025](docs/decisions/0025-authentication-hardening-easyauth-and-actor-context.md), [ADR 0031](docs/decisions/0031-context-item-workflow-context-typed-info-state-and-durable-bookmarks.md), [ADR 0032](docs/decisions/0032-workflow-step-governance-tiers-and-dual-gate-enforcement.md), [ADR 0034](docs/decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md)).
+- **Establishment Identifier Partitioning & CDE Bundles:** Extracts schema-verified establishment identifiers (`URN`, `LAEstab`, `UKPRN`, custom pointer, or `None`) and promotes finalised submissions into self-contained `processed/` bundle folders (`payload.json`, `session.json`, `manifest.json`, `files/*`, `audit/*.json`).
+- **GOV.UK / DfE SSR Admin Portal:** Provides Always-200 contract verification, static consistency analysis, `Invalid`/`Unvalidated`/`Deleted` lifecycle governance, scheduling, submission & bookmark inspection, security alerts, and automated regression test execution at `/manage`.
 
 ---
 
@@ -22,7 +24,7 @@ Data ingestion, dynamic contract governance, pluggable validation workflow engin
 | [Validation Workflow Guide](docs/VALIDATION-WORKFLOW.md) | Deep-dive into every workflow step, rule engine (`jsonlogic`, `cel`, `unique`), enricher, and static consistency analyser |
 | [Deployment Guide](docs/DEPLOYMENT.md) | Azure Functions Flex Consumption packaging, multi-environment GitHub Actions CI/CD, and manual deployment |
 | [Postman Kit](docs/POSTMAN.md) | Postman collection and local/dev environment walkthroughs |
-| [Architecture Decision Records](docs/DECISIONS.md) | Index of all ADRs, including [ADR 0022: Authoring Schema Test Fixtures & Expected Errors](docs/decisions/0022-authoring-schema-test-fixtures-and-expected-errors.md) |
+| [Architecture Decision Records](docs/DECISIONS.md) | Index of all ADRs (`0001`–`0035`), including [ADR 0034: Actor Policies & CDE Access](docs/decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md) and [ADR 0035: Contract Dialect Plugin Pattern](docs/decisions/0035-contract-dialect-plugin-pattern.md) |
 
 ---
 
@@ -34,8 +36,9 @@ The solution uses Clean Architecture across two isolated **.NET 10 Azure Functio
 | :--- | :--- | :--- |
 | `src/EstateDataCollection.Domain` | Core entities, lifecycle state machine, validation policy, identifier config, and domain invariants | — |
 | `src/EstateDataCollection.Application` | `IUseCase<TResult, TRequest>` handlers, `IValidationWorkflowRunner` / `IWorkflowStep` pipeline, and `ContractConsistencyAnalyser` | — |
-| `src/EstateDataCollection.Infrastructure` | `JsonSchema.Net`, `OdcsContractParser`, `QualityRuleCoordinator` (`jsonlogic`/`cel`/`unique`), and Azure Blob Storage repositories | — |
-| `src/EstateDataCollection.Common` & `Common.Web` | `Result<T>`, `RuleSeverity`, centralised messages, CalVer versioning, `FunctionEndpointBase`, and shared JWT/worker middleware | — |
+| `src/EstateDataCollection.Infrastructure` | `JsonSchema.Net`, `OdcsContractParser`, `QualityRuleCoordinator` (`jsonlogic`/`cel`/`unique`), file triage validators/inspectors, and Azure Blob Storage repositories | — |
+| `src/EstateDataCollection.Dialects.EdcSurveyV1` | Isolated DfE EDC Survey Envelope v1.1.0 contract dialect plugin (`IContractDialect`, 21 EDC rule functions, companion reference-data & consistency checks; ADR 0035) | — |
+| `src/EstateDataCollection.Common` & `Common.Web` | `Result<T>`, `RuleSeverity`, `Node<TEnum>`, centralised messages, CalVer versioning, `FunctionEndpointBase`, and shared JWT/worker middleware | — |
 | `src/EstateDataCollection.Admin.UI` | Server-Side Rendered GOV.UK / DfE Razor pages, Zero-Logic Presentation ViewModels, and embedded static assets | — |
 | `src/EstateDataCollection.AzureFunctions.Public` | Public M2M ingestion (`/api/submissions*`), active schema discovery (`/api/contracts*`), `/api/about`, and OpenAPI/Scalar docs | `http://localhost:7071` |
 | `src/EstateDataCollection.AzureFunctions.Admin` | Admin API (`/api/contracts*`), SSR Admin Portal (`/manage/*`, `/assets/*`), and Event Grid draft ingestion | `http://localhost:7072` |

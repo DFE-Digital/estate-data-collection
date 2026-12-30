@@ -157,8 +157,9 @@ public sealed partial class IngestDraftSchemaUseCase(
         if (!string.IsNullOrWhiteSpace(effectiveSchemaJson) && !string.IsNullOrWhiteSpace(artifact.RawSchemaJson))
         {
             ExtractJsonSchemaMetadata(effectiveSchemaJson, out var jsonSchemaId, out var jsonVersion, out var jsonRawVersion);
-            var preferOdcsMetadata = matchedDialect.AsCapability<IDialectSchemaParser>()?.PreferOdcsMetadataOverExternalSchema(jsonSchemaId, dialectAttachments) == true ||
-                                     _dialectRegistry.GetAll().OfType<IDialectSchemaParser>().Any(d => d.PreferOdcsMetadataOverExternalSchema(jsonSchemaId, dialectAttachments));
+            // Consult ONLY the priority-resolved dialect (never broadcast across unrelated dialects).
+            var preferOdcsMetadata = !matchedDialect.IsNullDialect() &&
+                                     matchedDialect.AsCapability<IDialectSchemaParser>()?.PreferOdcsMetadataOverExternalSchema(jsonSchemaId, dialectAttachments) == true;
 
             if (!preferOdcsMetadata)
             {

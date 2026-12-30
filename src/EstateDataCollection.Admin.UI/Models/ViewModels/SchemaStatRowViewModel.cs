@@ -27,6 +27,10 @@ public sealed record SchemaStatRowViewModel(
 {
     public bool HasSubmissions => TotalSubmissions > 0;
 
+    public bool HasDraftSubmissions => DraftSubmissions > 0;
+
+    public bool HasFinalisedSubmissions => FinalisedSubmissions > 0;
+
     public static SchemaStatRowViewModel From(SchemaSubmissionStatistic stat)
     {
         return new SchemaStatRowViewModel(
