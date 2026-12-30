@@ -1,5 +1,5 @@
 name: 'Deploy EDC Functions to Azure'
-description: 'Authenticates via OIDC and deploys pre-built zip artifact to Azure Functions Flex Consumption'
+description: 'Authenticates via OIDC, deploys pre-built zip artifact (with optional staging slot + swap), and enforces a hard-failing health check'
 
 inputs:
   environment-name:
@@ -25,9 +25,13 @@ inputs:
     required: false
     default: './edc-functions-linux-x64.zip'
   health-path:
-    description: 'Relative HTTP path used for the post-deploy smoke test'
+    description: 'Relative HTTP path used for the post-deploy readiness health check'
     required: false
-    default: '/api/about'
+    default: '/api/health'
+  slot-name:
+    description: 'Optional Azure Functions deployment slot to deploy & verify before swapping into production'
+    required: false
+    default: ''
 
 outputs:
   app-url:
@@ -38,7 +42,7 @@ runs:
   using: 'composite'
   steps:
     - name: Azure Login via OIDC
-      uses: azure/login@v2
+      uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
       with:
         client-id: ${{ inputs.azure-client-id }}
         tenant-id: ${{ inputs.azure-tenant-id }}
@@ -52,41 +56,107 @@ runs:
         FUNCTION_APP_NAME: ${{ inputs.function-app-name }}
         RESOURCE_GROUP: ${{ inputs.resource-group }}
         ENVIRONMENT_NAME: ${{ inputs.environment-name }}
+        SLOT_NAME: ${{ inputs.slot-name }}
       run: |
-        echo "Deploying ${PACKAGE_PATH} to ${FUNCTION_APP_NAME} in ${RESOURCE_GROUP} (${ENVIRONMENT_NAME})"
-        
-        az functionapp deployment source config-zip \
-          --resource-group "${RESOURCE_GROUP}" \
-          --name "${FUNCTION_APP_NAME}" \
-          --src "${PACKAGE_PATH}"
-        
+        if [ -n "${SLOT_NAME}" ]; then
+          echo "Deploying ${PACKAGE_PATH} to slot '${SLOT_NAME}' of ${FUNCTION_APP_NAME} in ${RESOURCE_GROUP} (${ENVIRONMENT_NAME})"
+          az functionapp deployment source config-zip \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${FUNCTION_APP_NAME}" \
+            --slot "${SLOT_NAME}" \
+            --src "${PACKAGE_PATH}"
+
+          SLOT_HOSTNAME=$(az functionapp show \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${FUNCTION_APP_NAME}" \
+            --slot "${SLOT_NAME}" \
+            --query defaultHostName -o tsv)
+
+          if [ -z "${SLOT_HOSTNAME}" ]; then
+            SLOT_HOSTNAME="${FUNCTION_APP_NAME}-${SLOT_NAME}.azurewebsites.net"
+          fi
+          PROBE_URL="https://${SLOT_HOSTNAME}"
+        else
+          echo "Deploying ${PACKAGE_PATH} to ${FUNCTION_APP_NAME} in ${RESOURCE_GROUP} (${ENVIRONMENT_NAME})"
+          az functionapp deployment source config-zip \
+            --resource-group "${RESOURCE_GROUP}" \
+            --name "${FUNCTION_APP_NAME}" \
+            --src "${PACKAGE_PATH}"
+          PROBE_URL=""
+        fi
+
         HOSTNAME=$(az resource show \
           --resource-group "${RESOURCE_GROUP}" \
           --resource-type Microsoft.Web/sites \
           --name "${FUNCTION_APP_NAME}" \
           --query properties.defaultHostName -o tsv)
-        
+
         if [ -z "$HOSTNAME" ]; then
           HOSTNAME="${FUNCTION_APP_NAME}.azurewebsites.net"
         fi
-        
-        APP_URL="https://${HOSTNAME}"
-        echo "app_url=$APP_URL" >> "$GITHUB_OUTPUT"
-        echo "Deployed successfully to: $APP_URL"
 
-    - name: Smoke Test & Health Check
+        APP_URL="https://${HOSTNAME}"
+        if [ -z "${PROBE_URL}" ]; then
+          PROBE_URL="${APP_URL}"
+        fi
+
+        echo "app_url=${APP_URL}" >> "$GITHUB_OUTPUT"
+        echo "probe_url=${PROBE_URL}" >> "$GITHUB_OUTPUT"
+        echo "Deployed artifact; health probe target: ${PROBE_URL}"
+
+    - name: Enforce Readiness Health Check
       shell: bash
       env:
+        PROBE_URL: ${{ steps.deploy.outputs.probe_url }}
+        HEALTH_PATH: ${{ inputs.health-path }}
+      run: |
+        TARGET="${PROBE_URL}${HEALTH_PATH}"
+        echo "Running readiness health probe against ${TARGET} (max 12 attempts, 10s interval)"
+
+        MAX_ATTEMPTS=12
+        LAST_STATUS="000"
+        for attempt in $(seq 1 "${MAX_ATTEMPTS}"); do
+          BODY_FILE="$(mktemp)"
+          HTTP_STATUS=$(curl -sS --max-time 15 -o "${BODY_FILE}" -w "%{http_code}" "${TARGET}" || echo "000")
+          LAST_STATUS="${HTTP_STATUS}"
+          echo "Attempt ${attempt}/${MAX_ATTEMPTS}: HTTP ${HTTP_STATUS}"
+
+          if [ "${HTTP_STATUS}" = "200" ]; then
+            echo "Readiness health check passed (200 OK)."
+            cat "${BODY_FILE}" || true
+            rm -f "${BODY_FILE}"
+            exit 0
+          fi
+
+          rm -f "${BODY_FILE}"
+          if [ "${attempt}" -lt "${MAX_ATTEMPTS}" ]; then
+            sleep 10
+          fi
+        done
+
+        echo "::error::Deployment readiness health check FAILED for ${TARGET} after ${MAX_ATTEMPTS} attempts (last HTTP status: ${LAST_STATUS})."
+        exit 1
+
+    - name: Swap Verified Staging Slot to Production
+      if: inputs.slot-name != ''
+      shell: bash
+      env:
+        FUNCTION_APP_NAME: ${{ inputs.function-app-name }}
+        RESOURCE_GROUP: ${{ inputs.resource-group }}
+        SLOT_NAME: ${{ inputs.slot-name }}
         APP_URL: ${{ steps.deploy.outputs.app_url }}
         HEALTH_PATH: ${{ inputs.health-path }}
       run: |
-        echo "Running smoke test against ${APP_URL}${HEALTH_PATH}"
-        
-        HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${APP_URL}${HEALTH_PATH}" || echo "000")
-        echo "Endpoint HTTP Status: $HTTP_STATUS"
-        
-        if [ "$HTTP_STATUS" = "200" ]; then
-          echo "Health check passed with 200 OK"
-        else
-          echo "Health check returned status $HTTP_STATUS (warming up instance or auth gated)"
+        echo "Swapping healthy slot '${SLOT_NAME}' into production for ${FUNCTION_APP_NAME}"
+        az functionapp deployment slot swap \
+          --resource-group "${RESOURCE_GROUP}" \
+          --name "${FUNCTION_APP_NAME}" \
+          --slot "${SLOT_NAME}" \
+          --target-slot production
+
+        HTTP_STATUS=$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "${APP_URL}${HEALTH_PATH}" || echo "000")
+        echo "Post-swap production health status: ${HTTP_STATUS}"
+        if [ "${HTTP_STATUS}" != "200" ]; then
+          echo "::error::Post-swap production health probe returned HTTP ${HTTP_STATUS} on ${APP_URL}${HEALTH_PATH}."
+          exit 1
         fi

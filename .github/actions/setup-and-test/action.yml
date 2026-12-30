@@ -1,5 +1,5 @@
 name: 'Setup, Test & Package EDC Functions'
-description: 'Sets up .NET 10, executes automated tests with TRX metrics, stamps CalVer, and packages self-contained Linux x64 artifacts for Public and Admin Function Apps'
+description: 'Sets up .NET 10, audits dependencies, executes automated tests with TRX & Cobertura coverage metrics, stamps CalVer, and packages ReadyToRun self-contained Linux x64 artifacts for Public and Admin Function Apps'
 
 inputs:
   dotnet-version:
@@ -35,6 +35,12 @@ outputs:
   tests-duration:
     description: 'Test execution duration'
     value: ${{ steps.test-metrics.outputs.duration }}
+  line-coverage:
+    description: 'Aggregated Cobertura line coverage percentage'
+    value: ${{ steps.test-metrics.outputs.line_coverage }}
+  branch-coverage:
+    description: 'Aggregated Cobertura branch coverage percentage'
+    value: ${{ steps.test-metrics.outputs.branch_coverage }}
   package-path:
     description: 'Path to the compiled Public Function App zip package'
     value: 'edc-functions-public-linux-x64.zip'
@@ -49,10 +55,9 @@ runs:
   using: 'composite'
   steps:
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ inputs.dotnet-version }}
-        dotnet-quality: 'preview'
 
     - name: Compute CalVer Version
       id: calver
@@ -71,9 +76,19 @@ runs:
         echo "full_version=$FULL_VERSION" >> "$GITHUB_OUTPUT"
         echo "Generated CalVer: $CALVER ($FULL_VERSION)"
 
-    - name: Restore Dependencies
+    - name: Restore Dependencies & Run NuGet Audit
       shell: bash
       run: dotnet restore EstateDataCollection.slnx
+
+    - name: Report Vulnerable Packages
+      shell: bash
+      run: |
+        AUDIT_OUT="$(dotnet list EstateDataCollection.slnx package --vulnerable --include-transitive 2>&1)"
+        echo "$AUDIT_OUT"
+        if echo "$AUDIT_OUT" | grep -qE "has the following vulnerable packages"; then
+          echo "::error::Vulnerable NuGet package(s) detected in dependency graph."
+          exit 1
+        fi
 
     - name: Run Tests with TRX Logger & Coverage
       shell: bash
@@ -85,7 +100,7 @@ runs:
           --results-directory ./test-results \
           --collect:"XPlat Code Coverage"
 
-    - name: Parse Test Metrics from TRX
+    - name: Parse Test & Coverage Metrics
       id: test-metrics
       shell: bash
       run: |
@@ -128,20 +143,47 @@ runs:
                     except ValueError:
                         pass
 
+        # Aggregate Cobertura XML coverage across all test projects (unioning line/branch hits by file+line)
+        cov_files = sorted(glob.glob("./test-results/**/coverage.cobertura.xml", recursive=True))
+        line_hits = {}
+        branch_covered = 0
+        branch_valid = 0
+        for cov_path in cov_files:
+            cov_root = ET.parse(cov_path).getroot()
+            for cls in cov_root.findall(".//class"):
+                fname = cls.attrib.get("filename", "")
+                if "/test/" in fname.replace("\\", "/"):
+                    continue
+                for line in cls.findall("./lines/line"):
+                    key = (fname, line.attrib.get("number", ""))
+                    hits = int(line.attrib.get("hits", "0"))
+                    line_hits[key] = max(line_hits.get(key, 0), hits)
+            bc = int(cov_root.attrib.get("branches-covered", "0"))
+            bv = int(cov_root.attrib.get("branches-valid", "0"))
+            branch_covered += bc
+            branch_valid += bv
+
+        lines_valid = len(line_hits)
+        lines_covered = sum(1 for h in line_hits.values() if h > 0)
+        line_pct = f"{(lines_covered / lines_valid * 100):.1f}%" if lines_valid > 0 else "N/A"
+        branch_pct = f"{(branch_covered / branch_valid * 100):.1f}%" if branch_valid > 0 else "N/A"
+
         duration = f"{elapsed_seconds:.2f}s" if has_duration else "N/A"
         print(f"total={total}")
         print(f"passed={passed}")
         print(f"failed={failed}")
         print(f"skipped={skipped}")
         print(f"duration={duration}")
+        print(f"line_coverage={line_pct}")
+        print(f"branch_coverage={branch_pct}")
         print(
-            f"Test Results ({len(trx_files)} TRX files): {passed} passed / {total} total, {failed} failed, {skipped} skipped ({duration})",
+            f"Test Results ({len(trx_files)} TRX, {len(cov_files)} Cobertura): {passed}/{total} passed, {failed} failed ({duration}); Line coverage: {line_pct}, Branch coverage: {branch_pct}",
             flush=True,
             file=sys.stderr,
         )
         PY
 
-    - name: Publish Self-Contained Linux x64 Bundle (Public Function App)
+    - name: Publish ReadyToRun Self-Contained Linux x64 Bundle (Public Function App)
       shell: bash
       env:
         CALVER_VERSION: ${{ steps.calver.outputs.version }}
@@ -151,6 +193,7 @@ runs:
           --configuration Release \
           --runtime linux-x64 \
           --self-contained true \
+          /p:PublishReadyToRun=true \
           /p:Version="${CALVER_VERSION}" \
           /p:AssemblyVersion="${CALVER_VERSION}" \
           /p:FileVersion="${CALVER_VERSION}" \
@@ -164,7 +207,7 @@ runs:
         zip -r ../edc-functions-public-linux-x64.zip . -x "local.settings.json" "*.http" "*.pdb"
         cd ..
 
-    - name: Publish Self-Contained Linux x64 Bundle (Admin Function App)
+    - name: Publish ReadyToRun Self-Contained Linux x64 Bundle (Admin Function App)
       shell: bash
       env:
         CALVER_VERSION: ${{ steps.calver.outputs.version }}
@@ -174,6 +217,7 @@ runs:
           --configuration Release \
           --runtime linux-x64 \
           --self-contained true \
+          /p:PublishReadyToRun=true \
           /p:Version="${CALVER_VERSION}" \
           /p:AssemblyVersion="${CALVER_VERSION}" \
           /p:FileVersion="${CALVER_VERSION}" \

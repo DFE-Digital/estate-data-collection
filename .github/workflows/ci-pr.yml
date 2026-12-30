@@ -24,16 +24,18 @@ jobs:
       tests-passed: ${{ steps.build.outputs.tests-passed }}
       tests-failed: ${{ steps.build.outputs.tests-failed }}
       tests-duration: ${{ steps.build.outputs.tests-duration }}
+      line-coverage: ${{ steps.build.outputs.line-coverage }}
+      branch-coverage: ${{ steps.build.outputs.branch-coverage }}
     services:
       azurite:
-        image: mcr.microsoft.com/azure-storage/azurite:latest
+        image: mcr.microsoft.com/azure-storage/azurite:3.35.0@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37
         ports:
           - 10000:10000
           - 10001:10001
           - 10002:10002
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup, Test & Package
         id: build
@@ -51,6 +53,8 @@ jobs:
           TESTS_PASSED: ${{ steps.build.outputs.tests-passed }}
           TESTS_FAILED: ${{ steps.build.outputs.tests-failed }}
           TESTS_DURATION: ${{ steps.build.outputs.tests-duration }}
+          LINE_COVERAGE: ${{ steps.build.outputs.line-coverage }}
+          BRANCH_COVERAGE: ${{ steps.build.outputs.branch-coverage }}
           PUBLIC_PKG: ${{ steps.build.outputs.public-package-path }}
           ADMIN_PKG: ${{ steps.build.outputs.admin-package-path }}
         run: |
@@ -64,10 +68,12 @@ jobs:
             echo "| **Total Tests** | \`${TESTS_TOTAL}\` |"
             echo "| **Passed** | \`${TESTS_PASSED}\` |"
             echo "| **Failed** | \`${TESTS_FAILED}\` |"
+            echo "| **Line Coverage** | \`${LINE_COVERAGE}\` |"
+            echo "| **Branch Coverage** | \`${BRANCH_COVERAGE}\` |"
             echo "| **Duration** | \`${TESTS_DURATION}\` |"
             echo "| **Public Artifact** | \`${PUBLIC_PKG}\` |"
             echo "| **Admin Artifact** | \`${ADMIN_PKG}\` |"
-            echo "| **Packaging** | \`.NET 10 Self-Contained Linux x64 Verified\` |"
+            echo "| **Packaging** | \`.NET 10 ReadyToRun Self-Contained Linux x64 Verified\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   comment-pr:
@@ -81,13 +87,15 @@ jobs:
       issues: write
     steps:
       - name: Post or Update PR Sticky Comment
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CALVER: ${{ needs.test-and-verify.outputs.calver-version }}
           PASSED: ${{ needs.test-and-verify.outputs.tests-passed }}
           TOTAL: ${{ needs.test-and-verify.outputs.tests-total }}
           FAILED: ${{ needs.test-and-verify.outputs.tests-failed }}
           DURATION: ${{ needs.test-and-verify.outputs.tests-duration }}
+          LINE_COV: ${{ needs.test-and-verify.outputs.line-coverage }}
+          BRANCH_COV: ${{ needs.test-and-verify.outputs.branch-coverage }}
         with:
           script: |
             const marker = '<!-- edc-pr-test-status -->';
@@ -96,34 +104,37 @@ jobs:
             const total = process.env.TOTAL || '0';
             const failed = process.env.FAILED || '0';
             const duration = process.env.DURATION || 'N/A';
+            const lineCov = process.env.LINE_COV || 'N/A';
+            const branchCov = process.env.BRANCH_COV || 'N/A';
             const sha = context.sha.substring(0, 7);
-            
+
             const isFailed = parseInt(failed, 10) > 0;
             const statusIcon = isFailed ? '**FAILED**' : '**PASSED**';
-            
+
             const body = `${marker}
             ### EDC PR Quality Gate: ${statusIcon}
-            
+
             | Metric | Details |
             | :--- | :--- |
             | **CalVer Preview** | \`${calver}\` (\`${sha}\`) |
             | **Test Suite** | **${passed} / ${total} passed** (${failed} failed) |
+            | **Code Coverage** | Line: **${lineCov}** / Branch: **${branchCov}** |
             | **Duration** | ${duration} |
-            | **Public Artifact** | \`edc-functions-public-linux-x64.zip\` (.NET 10 Self-Contained) |
-            | **Admin Artifact** | \`edc-functions-admin-linux-x64.zip\` (.NET 10 Self-Contained) |
-            
+            | **Public Artifact** | \`edc-functions-public-linux-x64.zip\` (.NET 10 R2R Self-Contained) |
+            | **Admin Artifact** | \`edc-functions-admin-linux-x64.zip\` (.NET 10 R2R Self-Contained) |
+
             > *This check only validates quality. Automated promotion begins once merged to \`main\`.*
-            
+
             *Last updated for commit \`${sha}\` at ${new Date().toISOString()}*`;
-            
+
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number
             });
-            
+
             const existingComment = comments.find(c => c.body.includes(marker));
-            
+
             if (existingComment) {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,

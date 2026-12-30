@@ -9,7 +9,7 @@ namespace EstateDataCollection.Infrastructure.Registry;
 /// Hardened YAML parsing wrapper that blocks YAML alias-expansion ("Billion Laughs") attacks,
 /// caps parser event count and nesting depth, and bounds serialised JSON output size.
 /// </summary>
-internal static class BoundedYamlParser
+public static class BoundedYamlParser
 {
     public const int DefaultMaxDepth = 64;
     public const int DefaultMaxEvents = 500_000;

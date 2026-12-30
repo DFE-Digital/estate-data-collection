@@ -20,6 +20,7 @@ public static class AppRoutes
         public static class Templates
         {
             public const string Dashboard = Prefix;
+            public const string Health = $"{Prefix}/health";
             public const string SignedOut = $"{Prefix}/signed-out";
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
@@ -42,6 +43,7 @@ public static class AppRoutes
         }
 
         public const string Dashboard = $"/{Templates.Dashboard}";
+        public const string Health = $"/{Templates.Health}";
         public const string SignedOut = $"/{Templates.SignedOut}";
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
@@ -350,6 +352,7 @@ public static class AppRoutes
         public static class Templates
         {
             public const string About = "about";
+            public const string Health = "health";
             public const string OpenApiJson = "openapi/{documentName}.json";
             public const string OpenApiYaml = "openapi/{documentName}.yaml";
             public const string ScalarDocs = "scalar/{*path}";
@@ -367,6 +370,7 @@ public static class AppRoutes
         }
 
         public const string About = $"{Root}/{Templates.About}";
+        public const string Health = $"{Root}/{Templates.Health}";
         public const string ScalarDocs = $"{Root}/scalar";
         public const string Schemas = $"{Root}/{Templates.Schemas}";
         public const string CreateSubmissionTemplate = $"{Root}/submissions/{{schemaName}}";

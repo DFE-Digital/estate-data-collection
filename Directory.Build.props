@@ -4,5 +4,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <!-- Microsoft.Azure.Functions.Worker.Sdk generates a net8.0 WorkerExtensions bridge csproj in obj/
+         that does not inherit Central Package Management pins; keep strict NuGetAudit errors on all real projects. -->
+    <WarningsNotAsErrors Condition="'$(MSBuildProjectName)' == 'WorkerExtensions'">NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
 </Project>
