@@ -17,56 +17,52 @@ public sealed class CountEvidenceFunction : IBuiltInRuleFunction
         }
 
         var currentEntityId = context?.CurrentEntityId;
-        var matchedAnswerIds = new HashSet<string>(StringComparer.Ordinal);
-        var matchedEvidenceIds = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? matchedEvidenceIds = null;
 
         if (!string.IsNullOrWhiteSpace(currentEntityId) &&
             idx.AnswersByEntityAndQuestion.TryGetValue((currentEntityId, questionId), out var entityAnswers))
         {
             foreach (var ans in entityAnswers)
             {
-                if (!string.IsNullOrWhiteSpace(ans.AnswerId))
-                {
-                    matchedAnswerIds.Add(ans.AnswerId);
-                }
-
                 foreach (var evId in ans.ValueEvidenceIds)
                 {
                     if (idx.EvidenceById.TryGetValue(evId, out var ev) &&
                         string.Equals(ev.EvidenceTag, tag, StringComparison.OrdinalIgnoreCase))
                     {
+                        matchedEvidenceIds ??= new HashSet<string>(StringComparer.Ordinal);
                         matchedEvidenceIds.Add(evId);
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(ans.AnswerId) &&
+                    idx.EvidenceByAnswerId.TryGetValue(ans.AnswerId, out var answerLinkedEvidence))
+                {
+                    foreach (var ev in answerLinkedEvidence)
+                    {
+                        if (string.Equals(ev.EvidenceTag, tag, StringComparison.OrdinalIgnoreCase))
+                        {
+                            matchedEvidenceIds ??= new HashSet<string>(StringComparer.Ordinal);
+                            matchedEvidenceIds.Add(ev.EvidenceId);
+                        }
                     }
                 }
             }
         }
 
-        foreach (var ev in idx.EvidenceById.Values)
+        if (!string.IsNullOrWhiteSpace(currentEntityId) &&
+            idx.EvidenceByEntityId.TryGetValue(currentEntityId, out var entityLinkedEvidence))
         {
-            if (!string.Equals(ev.EvidenceTag, tag, StringComparison.OrdinalIgnoreCase))
+            foreach (var (ev, linkQId) in entityLinkedEvidence)
             {
-                continue;
-            }
-
-            foreach (var (targetType, targetId, linkQId) in ev.Links)
-            {
-                if (string.Equals(targetType, "answer", StringComparison.OrdinalIgnoreCase) &&
-                    matchedAnswerIds.Contains(targetId))
-                {
-                    matchedEvidenceIds.Add(ev.EvidenceId);
-                    break;
-                }
-
-                if (string.Equals(targetType, "entity", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(targetId, currentEntityId, StringComparison.Ordinal) &&
+                if (string.Equals(ev.EvidenceTag, tag, StringComparison.OrdinalIgnoreCase) &&
                     (string.IsNullOrWhiteSpace(linkQId) || string.Equals(linkQId, questionId, StringComparison.Ordinal)))
                 {
+                    matchedEvidenceIds ??= new HashSet<string>(StringComparer.Ordinal);
                     matchedEvidenceIds.Add(ev.EvidenceId);
-                    break;
                 }
             }
         }
 
-        return (long)matchedEvidenceIds.Count;
+        return (long)(matchedEvidenceIds?.Count ?? 0);
     }
 }

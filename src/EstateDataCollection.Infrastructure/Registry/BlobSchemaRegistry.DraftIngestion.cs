@@ -180,7 +180,7 @@ public sealed partial class BlobSchemaRegistry
                 errors
             };
 
-            var errorJson = JsonSerializer.Serialize(diagnosticPayload, new JsonSerializerOptions { WriteIndented = true });
+            var errorJson = JsonSerializer.Serialize(diagnosticPayload, IndentedJsonOptions);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(errorJson));
             errorBlobUpload = await errorBlob.UploadAsync(stream, new BlobUploadOptions
             {

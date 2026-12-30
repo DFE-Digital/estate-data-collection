@@ -86,7 +86,7 @@ public static class DependencyInjection
         services.TryAddScoped<IUserContext>(sp => sp.GetRequiredService<UserContext>());
 
 
-        services.AddMemoryCache();
+        services.AddMemoryCache(opts => opts.SizeLimit = 2_048);
         services.AddAzureBlobStorage(configuration);
 
         services
@@ -131,7 +131,7 @@ public static class DependencyInjection
                 .WithScopedLifetime()
                 .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
                 .AsSelf()
-                .WithTransientLifetime())
+                .WithSingletonLifetime())
             .AddNullWorkflowProviders();
 
         return services;
@@ -268,12 +268,14 @@ public static class DependencyInjection
 
     public static void AddAzureBlobStorage(this IServiceCollection services, IConfiguration configuration)
     {
-        // Resolve user-assigned managed identity client ID if configured
+        // Resolve user-assigned managed identity client ID if configured and register a single shared TokenCredential
         var clientId = configuration["AZURE_CLIENT_ID"];
 
-        var credential = !string.IsNullOrWhiteSpace(clientId)
+        Azure.Core.TokenCredential credential = !string.IsNullOrWhiteSpace(clientId)
             ? new DefaultAzureCredential(new DefaultAzureCredentialOptions { ManagedIdentityClientId = clientId })
             : new DefaultAzureCredential();
+
+        services.TryAddSingleton(credential);
 
         // Check for Entra ID / Managed Identity application blob storage endpoint
         var blobEndpoint = configuration["EDC_STORAGE_BLOB_ENDPOINT"];

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -6,6 +7,8 @@ namespace EstateDataCollection.Common.Extensions;
 
 public static partial class StringExtensions
 {
+    private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, PropertyInfo>> PropertyMapCache = new();
+
     public static string FormatWith(this string template, object values)
     {
         if (string.IsNullOrEmpty(template))
@@ -30,16 +33,25 @@ public static partial class StringExtensions
             });
         }
 
-        // If it's an object/POCO/anonymous type, search properties case-insensitively
-        var properties = values.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        // Cache reflected properties per POCO/anonymous type for O(1) case-insensitive lookup.
+        var propertyMap = PropertyMapCache.GetOrAdd(values.GetType(), static type =>
+        {
+            var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+            var map = new Dictionary<string, PropertyInfo>(props.Length, StringComparer.OrdinalIgnoreCase);
+            foreach (var p in props)
+            {
+                map.TryAdd(p.Name, p);
+            }
+
+            return map;
+        });
 
         return FormatWithNodeWrapperRegex().Replace(template, m =>
         {
             var key = m.Groups[1].Value;
-            var prop = properties.FirstOrDefault(p => 
-                string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
-
-            return prop?.GetValue(values)?.ToString() ?? m.Value;
+            return propertyMap.TryGetValue(key, out var prop)
+                ? prop.GetValue(values)?.ToString() ?? m.Value
+                : m.Value;
         });
     }
 

@@ -63,7 +63,7 @@ public static class DependencyInjection
             .WithScopedLifetime()
             .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
             .AsSelf()
-            .WithTransientLifetime());
+            .WithSingletonLifetime());
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IWorkflowDefinitionProvider, BuiltInWorkflowDefinitionProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IRuleFunctionProvider, BuiltInRuleFunctionProvider>());

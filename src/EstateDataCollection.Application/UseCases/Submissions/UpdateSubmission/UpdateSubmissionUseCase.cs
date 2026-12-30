@@ -149,6 +149,16 @@ public class UpdateSubmissionUseCase(
                     actorContext,
                     extraTokens: extraServerTokens);
 
+        // Pass pre-merged snapshot on ExecutionScope so BlobSubmissionInfrastructure avoids re-merging all K+1 chunks.
+        if (ExecutionScope.Current is { } activeScope &&
+            (serverEnvelopePolicy is null || inventory.Count == 0))
+        {
+            activeScope.SetExtension(new PrecomputedDraftSnapshot(
+                request.SubmissionId,
+                chunkPayloadToSave,
+                payloadToEvaluate));
+        }
+
         var save = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SaveDraftPayload,
             () => keyedMergeRules is { Count: > 0 }

@@ -65,7 +65,11 @@ public sealed class BlobReferenceDataProvider(
             IReadOnlyDictionary<string, JsonNode?> readOnly = datasets;
             if (cacheSeconds > 0)
             {
-                memoryCache.Set(cacheKey, readOnly, TimeSpan.FromSeconds(cacheSeconds));
+                memoryCache.Set(cacheKey, readOnly, new MemoryCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cacheSeconds),
+                    Size = 1
+                });
             }
 
             return Result<IReadOnlyDictionary<string, JsonNode?>>.Success(readOnly);

@@ -42,7 +42,7 @@ public static class DependencyInjection
                 .FromAssemblies(commonAssembly, hostAssembly)
                 .AddClasses(classes => classes.AssignableTo<IInstrumentation>())
                 .AsSelf()
-                .WithTransientLifetime()
+                .WithSingletonLifetime()
                 .AddClasses(classes => classes.AssignableTo<IFunctionEndpoint>())
                 .AsSelf()
                 .WithTransientLifetime()
@@ -58,7 +58,6 @@ public static class DependencyInjection
         IConfiguration configuration,
         ILoggingBuilder logging)
     {
-        logging.AddConsole();
         logging.SetMinimumLevel(LogLevel.Information);
 
         if (configuration is IConfigurationBuilder configBuilder)

@@ -82,10 +82,12 @@ public sealed class EdcSubmissionIndex
     public IReadOnlySet<string> AnswerSetIds { get; }
     public IReadOnlySet<string> AnswerIds { get; }
     public IReadOnlyDictionary<string, IndexedEvidence> EvidenceById { get; }
+    public IReadOnlyDictionary<string, List<IndexedEvidence>> EvidenceByAnswerId { get; }
+    public IReadOnlyDictionary<string, List<(IndexedEvidence Evidence, string? LinkQuestionId)>> EvidenceByEntityId { get; }
     public IReadOnlyDictionary<(string EntityId, string QuestionId), List<IndexedAnswer>> AnswersByEntityAndQuestion { get; }
     public IReadOnlyDictionary<string, List<IndexedAnswer>> AnswersByQuestionId { get; }
 
-    // Contract indices (hydrated for strict CEL)
+    // Contract indices (cached once per EdcCollectionContract across submissions)
     public IReadOnlyDictionary<string, Dictionary<string, object?>> LevelsByCode { get; }
     public IReadOnlyDictionary<string, EdcLocationLevel> LocationLevelModels { get; }
     public IReadOnlyDictionary<string, Dictionary<string, object?>> QuestionsByPlacementId { get; }
@@ -96,7 +98,139 @@ public sealed class EdcSubmissionIndex
     public IReadOnlyDictionary<string, string> AnswerListIdByQuestionId { get; }
     public List<object?> ElementCatalogueCodes { get; }
 
+    private static readonly ConditionalWeakTable<EdcCollectionContract, EdcContractLookup> ContractLookupCache = new();
     private readonly Dictionary<string, Dictionary<string, IndexedEntity>> _subtreeCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _uniqueAcrossCache = new(StringComparer.Ordinal);
+
+    private sealed class EdcContractLookup
+    {
+        public required IReadOnlyDictionary<string, Dictionary<string, object?>> LevelsByCode { get; init; }
+        public required IReadOnlyDictionary<string, EdcLocationLevel> LocationLevelModels { get; init; }
+        public required IReadOnlyDictionary<string, Dictionary<string, object?>> QuestionsByPlacementId { get; init; }
+        public required IReadOnlyDictionary<string, List<object?>> ActiveCodesByListId { get; init; }
+        public required IReadOnlyDictionary<(string ListId, string Code), Dictionary<string, object?>> ListValuesByListAndCode { get; init; }
+        public required IReadOnlySet<string> ExclusiveCodes { get; init; }
+        public required IReadOnlyDictionary<string, IReadOnlySet<string>> ExclusiveCodesByListId { get; init; }
+        public required IReadOnlyDictionary<string, string> AnswerListIdByQuestionId { get; init; }
+        public required List<object?> ElementCatalogueCodes { get; init; }
+
+        public static EdcContractLookup Build(EdcCollectionContract contract)
+        {
+            var levelsByCode = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
+            var levelModels = new Dictionary<string, EdcLocationLevel>(StringComparer.OrdinalIgnoreCase);
+            foreach (var lvl in contract.LocationLevels)
+            {
+                levelModels[lvl.Code] = lvl;
+                levelsByCode[lvl.Code] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["code"] = lvl.Code,
+                    ["name"] = lvl.Name ?? lvl.Code,
+                    ["hierarchyOrder"] = (long)lvl.HierarchyOrder,
+                    ["parentLevels"] = lvl.ParentLevels.Cast<object?>().ToList(),
+                    ["typeLists"] = lvl.TypeLists.Cast<object?>().ToList(),
+                    ["mandatoryInHierarchy"] = lvl.MandatoryInHierarchy,
+                    ["multiplePerParent"] = lvl.MultiplePerParent,
+                    ["elementRequired"] = lvl.ElementRequired,
+                    ["kind"] = lvl.Kind,
+                    ["usedByCollection"] = lvl.UsedByCollection
+                };
+            }
+
+            var questionsByPlacement = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
+            var answerListIdByQuestion = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var q in contract.Questions)
+            {
+                if (!string.IsNullOrWhiteSpace(q.QuestionId) && !string.IsNullOrWhiteSpace(q.AnswerListId))
+                {
+                    answerListIdByQuestion.TryAdd(q.QuestionId, q.AnswerListId);
+                }
+
+                var qMap = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["id"] = q.Id,
+                    ["questionId"] = q.QuestionId,
+                    ["sectionId"] = q.SectionId,
+                    ["answerType"] = q.AnswerType,
+                    ["valueField"] = q.ValueField ?? string.Empty,
+                    ["answerListId"] = q.AnswerListId ?? string.Empty,
+                    ["targetLevel"] = q.TargetLevel,
+                    ["allowUnknown"] = q.AllowUnknown,
+                    ["allowMultiple"] = q.AllowMultiple
+                };
+
+                if (q.AppliesToType is { Codes.Count: > 0 })
+                {
+                    qMap["appliesToType"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["listId"] = q.AppliesToType.ListId ?? string.Empty,
+                        ["codes"] = q.AppliesToType.Codes.Cast<object?>().ToList()
+                    };
+                }
+
+                questionsByPlacement[q.Id] = qMap;
+            }
+
+            var activeCodesByList = new Dictionary<string, List<object?>>(StringComparer.Ordinal);
+            var listValuesByPair = new Dictionary<(string, string), Dictionary<string, object?>>();
+            var exclusiveByList = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+            var combinedExclusive = new HashSet<string>(DefaultExclusiveCodes, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var list in contract.RefDataLists)
+            {
+                var activeCodes = new List<object?>();
+                HashSet<string>? listExplicitExclusive = null;
+                foreach (var v in list.Values)
+                {
+                    if (v.Active)
+                    {
+                        activeCodes.Add(v.Code);
+                    }
+
+                    if (v.Exclusive == true)
+                    {
+                        listExplicitExclusive ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        listExplicitExclusive.Add(v.Code);
+                        combinedExclusive.Add(v.Code);
+                    }
+
+                    listValuesByPair[(list.Id, v.Code)] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["code"] = v.Code,
+                        ["label"] = v.Label ?? v.Code,
+                        ["parentList"] = v.ParentList,
+                        ["parentCode"] = v.ParentCode,
+                        ["active"] = v.Active,
+                        ["exclusive"] = v.Exclusive ?? false
+                    };
+                }
+
+                activeCodesByList[list.Id] = activeCodes;
+                if (listExplicitExclusive is { Count: > 0 })
+                {
+                    exclusiveByList[list.Id] = listExplicitExclusive;
+                }
+            }
+
+            return new EdcContractLookup
+            {
+                LevelsByCode = levelsByCode,
+                LocationLevelModels = levelModels,
+                QuestionsByPlacementId = questionsByPlacement,
+                ActiveCodesByListId = activeCodesByList,
+                ListValuesByListAndCode = listValuesByPair,
+                ExclusiveCodesByListId = exclusiveByList,
+                ExclusiveCodes = combinedExclusive,
+                AnswerListIdByQuestionId = answerListIdByQuestion,
+                ElementCatalogueCodes = contract.ElementCatalogue.Select(e => (object?)e.Code).ToList()
+            };
+        }
+    }
+
+    public bool TryGetCachedUniqueAcross(string spec, out bool result) =>
+        _uniqueAcrossCache.TryGetValue(spec, out result);
+
+    public void CacheUniqueAcross(string spec, bool result) =>
+        _uniqueAcrossCache[spec] = result;
 
     public EdcSubmissionIndex(
         JsonNode rootPayload,
@@ -109,113 +243,17 @@ public sealed class EdcSubmissionIndex
         SubmissionId = GetString(rootObj, "submissionId");
         EffectiveSubmissionDate = ResolveEffectiveSubmissionDate(rootObj, isLiveSubmission);
 
-        // 1. Index contract levels, questions, lists, and element catalogue
-        var levelsByCode = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
-        var levelModels = new Dictionary<string, EdcLocationLevel>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lvl in contract.LocationLevels)
-        {
-            levelModels[lvl.Code] = lvl;
-            levelsByCode[lvl.Code] = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["code"] = lvl.Code,
-                ["name"] = lvl.Name ?? lvl.Code,
-                ["hierarchyOrder"] = (long)lvl.HierarchyOrder,
-                ["parentLevels"] = lvl.ParentLevels.Cast<object?>().ToList(),
-                ["typeLists"] = lvl.TypeLists.Cast<object?>().ToList(),
-                ["mandatoryInHierarchy"] = lvl.MandatoryInHierarchy,
-                ["multiplePerParent"] = lvl.MultiplePerParent,
-                ["elementRequired"] = lvl.ElementRequired,
-                ["kind"] = lvl.Kind,
-                ["usedByCollection"] = lvl.UsedByCollection
-            };
-        }
-
-        LevelsByCode = levelsByCode;
-        LocationLevelModels = levelModels;
-
-        var questionsByPlacement = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal);
-        var answerListIdByQuestion = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var q in contract.Questions)
-        {
-            if (!string.IsNullOrWhiteSpace(q.QuestionId) && !string.IsNullOrWhiteSpace(q.AnswerListId))
-            {
-                answerListIdByQuestion.TryAdd(q.QuestionId, q.AnswerListId);
-            }
-
-            var qMap = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["id"] = q.Id,
-                ["questionId"] = q.QuestionId,
-                ["sectionId"] = q.SectionId,
-                ["answerType"] = q.AnswerType,
-                ["valueField"] = q.ValueField ?? string.Empty,
-                ["answerListId"] = q.AnswerListId ?? string.Empty,
-                ["targetLevel"] = q.TargetLevel,
-                ["allowUnknown"] = q.AllowUnknown,
-                ["allowMultiple"] = q.AllowMultiple
-            };
-
-            if (q.AppliesToType is { Codes.Count: > 0 })
-            {
-                qMap["appliesToType"] = new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["listId"] = q.AppliesToType.ListId ?? string.Empty,
-                    ["codes"] = q.AppliesToType.Codes.Cast<object?>().ToList()
-                };
-            }
-
-            questionsByPlacement[q.Id] = qMap;
-        }
-
-        QuestionsByPlacementId = questionsByPlacement;
-        AnswerListIdByQuestionId = answerListIdByQuestion;
-
-        var activeCodesByList = new Dictionary<string, List<object?>>(StringComparer.Ordinal);
-        var listValuesByPair = new Dictionary<(string, string), Dictionary<string, object?>>();
-        var exclusiveByList = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
-        var combinedExclusive = new HashSet<string>(DefaultExclusiveCodes, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var list in contract.RefDataLists)
-        {
-            var activeCodes = new List<object?>();
-            HashSet<string>? listExplicitExclusive = null;
-            foreach (var v in list.Values)
-            {
-                if (v.Active)
-                {
-                    activeCodes.Add(v.Code);
-                }
-
-                if (v.Exclusive == true)
-                {
-                    listExplicitExclusive ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    listExplicitExclusive.Add(v.Code);
-                    combinedExclusive.Add(v.Code);
-                }
-
-                listValuesByPair[(list.Id, v.Code)] = new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["code"] = v.Code,
-                    ["label"] = v.Label ?? v.Code,
-                    ["parentList"] = v.ParentList,
-                    ["parentCode"] = v.ParentCode,
-                    ["active"] = v.Active,
-                    ["exclusive"] = v.Exclusive ?? false
-                };
-            }
-
-            activeCodesByList[list.Id] = activeCodes;
-            if (listExplicitExclusive is { Count: > 0 })
-            {
-                exclusiveByList[list.Id] = listExplicitExclusive;
-            }
-        }
-
-        ActiveCodesByListId = activeCodesByList;
-        ListValuesByListAndCode = listValuesByPair;
-        ExclusiveCodesByListId = exclusiveByList;
-        ExclusiveCodes = combinedExclusive;
-        ElementCatalogueCodes = contract.ElementCatalogue.Select(e => (object?)e.Code).ToList();
+        // 1. Reuse cached static contract lookup tables per EdcCollectionContract instance
+        var lookup = ContractLookupCache.GetValue(contract, static c => EdcContractLookup.Build(c));
+        LevelsByCode = lookup.LevelsByCode;
+        LocationLevelModels = lookup.LocationLevelModels;
+        QuestionsByPlacementId = lookup.QuestionsByPlacementId;
+        AnswerListIdByQuestionId = lookup.AnswerListIdByQuestionId;
+        ActiveCodesByListId = lookup.ActiveCodesByListId;
+        ListValuesByListAndCode = lookup.ListValuesByListAndCode;
+        ExclusiveCodesByListId = lookup.ExclusiveCodesByListId;
+        ExclusiveCodes = lookup.ExclusiveCodes;
+        ElementCatalogueCodes = lookup.ElementCatalogueCodes;
 
         // 2. Index submission entities
         var entitiesById = new Dictionary<string, IndexedEntity>(StringComparer.Ordinal);
@@ -380,8 +418,10 @@ public sealed class EdcSubmissionIndex
         AnswersByEntityAndQuestion = answersByEntityQ;
         AnswersByQuestionId = answersByQ;
 
-        // 4. Index evidence manifest
+        // 4. Index evidence manifest (including O(1) reverse link indices by answerId and entityId)
         var evidenceById = new Dictionary<string, IndexedEvidence>(StringComparer.Ordinal);
+        var evidenceByAnswerId = new Dictionary<string, List<IndexedEvidence>>(StringComparer.Ordinal);
+        var evidenceByEntityId = new Dictionary<string, List<(IndexedEvidence Evidence, string? LinkQuestionId)>>(StringComparer.Ordinal);
         if (rootObj?["evidence"] is JsonArray evidenceArr)
         {
             foreach (var evObj in evidenceArr.OfType<JsonObject>())
@@ -408,11 +448,39 @@ public sealed class EdcSubmissionIndex
                     }
                 }
 
-                evidenceById.TryAdd(evId, new IndexedEvidence(evId, tag, links));
+                var indexedEv = new IndexedEvidence(evId, tag, links);
+                if (evidenceById.TryAdd(evId, indexedEv))
+                {
+                    foreach (var (targetType, targetId, linkQId) in links)
+                    {
+                        if (string.Equals(targetType, "answer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!evidenceByAnswerId.TryGetValue(targetId, out var answerEvList))
+                            {
+                                answerEvList = [];
+                                evidenceByAnswerId[targetId] = answerEvList;
+                            }
+
+                            answerEvList.Add(indexedEv);
+                        }
+                        else if (string.Equals(targetType, "entity", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!evidenceByEntityId.TryGetValue(targetId, out var entityEvList))
+                            {
+                                entityEvList = [];
+                                evidenceByEntityId[targetId] = entityEvList;
+                            }
+
+                            entityEvList.Add((indexedEv, linkQId));
+                        }
+                    }
+                }
             }
         }
 
         EvidenceById = evidenceById;
+        EvidenceByAnswerId = evidenceByAnswerId;
+        EvidenceByEntityId = evidenceByEntityId;
     }
 
     public bool IsRecordLevel(string entityId)
@@ -438,8 +506,31 @@ public sealed class EdcSubmissionIndex
 
     public object? GetAnswerWithAncestorFallback(string? startEntityId, string questionId)
     {
-        var cursor = startEntityId;
-        var visited = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(startEntityId))
+        {
+            return null;
+        }
+
+        // Fast-path depth 0: avoid allocating HashSet when the direct entity has the answer or has no parent.
+        if (AnswersByEntityAndQuestion.TryGetValue((startEntityId, questionId), out var directList) && directList.Count > 0)
+        {
+            foreach (var ans in directList)
+            {
+                if (ans.Value is not null)
+                {
+                    return ans.Value;
+                }
+            }
+
+            return null;
+        }
+
+        if (!ParentByEntityId.TryGetValue(startEntityId, out var cursor) || string.IsNullOrWhiteSpace(cursor))
+        {
+            return null;
+        }
+
+        var visited = new HashSet<string>(StringComparer.Ordinal) { startEntityId };
 
         while (!string.IsNullOrWhiteSpace(cursor) && visited.Add(cursor))
         {
@@ -657,6 +748,7 @@ public sealed class EdcSubmissionIndex
 public sealed class EdcSubmissionIndexInitialiser : IRuleFunctionContextInitializer
 {
     private static readonly ConditionalWeakTable<JsonObject, object> ContractClrCache = new();
+    private static readonly ConditionalWeakTable<EdcCollectionContract, ConditionalWeakTable<EdcReferenceData, EdcCollectionContract>> MergedContractCache = new();
 
     public void Initialize(RuleFunctionExecutionContext context)
     {
@@ -667,9 +759,22 @@ public sealed class EdcSubmissionIndexInitialiser : IRuleFunctionContextInitiali
         }
 
         var referenceData = context.DialectAttachments.GetEdcReferenceData();
-        var mergedContract = referenceData is not null
-            ? contract.WithReferenceData(referenceData)
-            : contract;
+        EdcCollectionContract mergedContract;
+        if (referenceData is not null)
+        {
+            var perContract = MergedContractCache.GetOrCreateValue(contract);
+            if (!perContract.TryGetValue(referenceData, out var cachedMerged))
+            {
+                cachedMerged = contract.WithReferenceData(referenceData);
+                perContract.AddOrUpdate(referenceData, cachedMerged);
+            }
+
+            mergedContract = cachedMerged;
+        }
+        else
+        {
+            mergedContract = contract;
+        }
 
         var index = new EdcSubmissionIndex(
             context.RootPayload,

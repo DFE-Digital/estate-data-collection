@@ -236,9 +236,12 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 new BusinessRuleValidationResult(Errors: [], EngineTraces: [], Issues: ValidationIssuesHelper.EmptyIssues));
         }
 
-        using var toleranceScope = validationOptions.NumericToleranceOverride.HasValue
-            ? NumericToleranceScope.Push(validationOptions.NumericToleranceOverride.Value)
-            : null;
+        var effectiveEpsilon = validationOptions.NumericToleranceOverride
+                               ?? NumericToleranceScope.Current
+                               ?? (_options.CurrencyRoundingTolerance is { } currency
+                                   ? (double)currency
+                                   : _options.FloatArtifactEpsilon);
+        using var toleranceScope = NumericToleranceScope.Push(effectiveEpsilon);
 
         try
         {
@@ -256,13 +259,18 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 or WorkflowOperationKind.SubmissionFinalise
                 or WorkflowOperationKind.SubmissionStatus;
 
+            using var validationTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            validationTimeoutCts.CancelAfter(TimeSpan.FromSeconds(60));
+
             var fnContext = new RuleFunctionExecutionContext
             {
                 RootPayload = rootNode,
                 AmbientContext = ambientContext,
                 DialectAttachments = validationOptions.DialectAttachments,
                 ValidationPolicy = validationOptions.ValidationPolicy,
-                IsLiveSubmission = isLiveSubmission
+                IsLiveSubmission = isLiveSubmission,
+                TargetEnrichers = _contextEnrichers,
+                EvaluationCancellationToken = validationTimeoutCts.Token
             };
 
             foreach (var initializer in _functionRegistry.GetContextInitializers())
@@ -355,6 +363,17 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     return targets;
                 }
 
+                var enrichedPathRefCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var r in orderedRules)
+                {
+                    if (r.Engine is not IBatchQualityRuleEngine &&
+                        !string.Equals(r.Engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var p = r.Rule.Path ?? string.Empty;
+                        enrichedPathRefCounts[p] = enrichedPathRefCounts.TryGetValue(p, out var c) ? c + 1 : 1;
+                    }
+                }
+
                 IReadOnlyList<(RuleTargetResolver.ResolvedRuleTarget Target, JsonNode EnrichedNode)> GetOrResolveEnrichedTargets(string path)
                 {
                     if (enrichedTargetCache.TryGetValue(path, out var cached))
@@ -377,7 +396,12 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                         prepared.Add((target, enriched));
                     }
 
-                    enrichedTargetCache[path] = prepared;
+                    // Only cache deep-cloned enriched trees when >1 non-CEL rule shares the same path.
+                    if (enrichedPathRefCounts.TryGetValue(path, out var refCount) && refCount > 1)
+                    {
+                        enrichedTargetCache[path] = prepared;
+                    }
+
                     return prepared;
                 }
 
@@ -475,9 +499,10 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     }
                     else
                     {
-                        var useCleanTarget = fnContext.UseCleanTargetBindings &&
-                                             string.Equals(engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase);
-                        var pathTargets = useCleanTarget
+                        // All CEL rules use zero-clone shared CelValue bindings (avoiding O(N*S) deep-cloning
+                        // of rootNode and ambientContext per array item).
+                        var isCelEngine = string.Equals(engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase);
+                        var pathTargets = isCelEngine
                             ? GetOrResolveRawTargets(rule.Path ?? string.Empty)
                                 .Select(t => (Target: t, EnrichedNode: t.ContextNode))
                                 .ToList()
@@ -503,6 +528,9 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
                             fnContext.CurrentTargetNode = target.ContextNode;
                             fnContext.CurrentEnclosingParent = target.EnclosingParent;
+                            fnContext.CurrentChildFocusNode = target.ChildFocusNode;
+                            fnContext.CurrentAncestors = target.Ancestors;
+                            fnContext.CurrentIndex = target.Index;
 
                             var evalStart = Stopwatch.GetTimestamp();
                             var evalOutcome = engine.Evaluate(rule, enrichedNode, rootNode);

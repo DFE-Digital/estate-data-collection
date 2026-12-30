@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction;
@@ -337,28 +338,39 @@ public static class ServerEnvelopeNormaliser
         return map;
     }
 
+    private sealed class DeclaredPropertiesBox(IReadOnlySet<string>? properties)
+    {
+        public IReadOnlySet<string>? Properties { get; } = properties;
+    }
+
+    private static readonly ConditionalWeakTable<string, DeclaredPropertiesBox> DeclaredPropertiesCache = new();
+
     private static IReadOnlySet<string>? ExtractDeclaredTopLevelProperties(ResolvedSchema schema)
     {
-        if (string.IsNullOrWhiteSpace(schema.Metadata.RawJsonSchema))
+        var rawSchema = schema.Metadata.RawJsonSchema;
+        if (string.IsNullOrWhiteSpace(rawSchema))
         {
             return null;
         }
 
-        try
+        return DeclaredPropertiesCache.GetValue(rawSchema, static json =>
         {
-            if (JsonNode.Parse(schema.Metadata.RawJsonSchema) is not JsonObject rootSchema)
+            try
             {
-                return null;
-            }
+                if (JsonNode.Parse(json) is not JsonObject rootSchema)
+                {
+                    return new DeclaredPropertiesBox(null);
+                }
 
-            var props = new HashSet<string>(StringComparer.Ordinal);
-            CollectDeclaredProperties(rootSchema, props);
-            return props.Count > 0 ? props : null;
-        }
-        catch
-        {
-            return null;
-        }
+                var props = new HashSet<string>(StringComparer.Ordinal);
+                CollectDeclaredProperties(rootSchema, props);
+                return new DeclaredPropertiesBox(props.Count > 0 ? props : null);
+            }
+            catch
+            {
+                return new DeclaredPropertiesBox(null);
+            }
+        }).Properties;
     }
 
     private static void CollectDeclaredProperties(JsonObject schemaObj, HashSet<string> target)

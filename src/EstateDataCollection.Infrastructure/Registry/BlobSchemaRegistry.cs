@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Azure;
@@ -28,10 +29,16 @@ public sealed partial class BlobSchemaRegistry(
 {
     private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     private static readonly JsonSchema EmptyCompiledSchema = JsonSchemaCompiler.Compile("{}");
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _schemaLoadLocks = new(StringComparer.Ordinal);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true
     };
 
     private readonly BlobSchemaRegistryInstrumentation _instrumentation =
@@ -151,26 +158,34 @@ public sealed partial class BlobSchemaRegistry(
                 }
             }
 
-            var results = new List<SchemaMetadata>();
-            foreach (var ((sName, ver), flags) in discoveredVersions.OrderBy(k => k.Key.Name).ThenBy(k => k.Key.Version))
-            {
-                if (!flags.HasSchema && !flags.HasMeta)
-                {
-                    continue;
-                }
+            var filteredVersions = discoveredVersions
+                .Where(kv => (kv.Value.HasSchema || kv.Value.HasMeta) &&
+                             (string.IsNullOrWhiteSpace(schemaNameFilter) ||
+                              string.Equals(kv.Key.Name, schemaNameFilter, StringComparison.OrdinalIgnoreCase)))
+                .Select(kv => kv.Key)
+                .ToList();
 
-                if (!string.IsNullOrWhiteSpace(schemaNameFilter) &&
-                    !string.Equals(sName, schemaNameFilter, StringComparison.OrdinalIgnoreCase))
+            var loaded = new ConcurrentBag<SchemaMetadata>();
+            await Parallel.ForEachAsync(
+                filteredVersions,
+                new ParallelOptions
                 {
-                    continue;
-                }
+                    MaxDegreeOfParallelism = 8,
+                    CancellationToken = cancellationToken
+                },
+                async (versionKey, ct) =>
+                {
+                    var explicitResult = await GetExplicitSchemaAsync(versionKey.Name, versionKey.Version, ct);
+                    if (explicitResult.IsSuccess)
+                    {
+                        loaded.Add(explicitResult.Value.Metadata);
+                    }
+                });
 
-                var explicitResult = await GetExplicitSchemaAsync(sName, ver, cancellationToken);
-                if (explicitResult.IsSuccess)
-                {
-                    results.Add(explicitResult.Value.Metadata);
-                }
-            }
+            var results = loaded
+                .OrderBy(m => m.Name, StringComparer.Ordinal)
+                .ThenBy(m => m.Version)
+                .ToList();
 
             return results;
         }
@@ -207,7 +222,7 @@ public sealed partial class BlobSchemaRegistry(
                 existingETag = existingDownload.Value.Details.ETag;
             }
 
-            var metaJson = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
+            var metaJson = JsonSerializer.Serialize(metadata, IndentedJsonOptions);
             using var metaStream = new MemoryStream(Encoding.UTF8.GetBytes(metaJson));
             var uploadOpts = new BlobUploadOptions
             {
@@ -271,112 +286,169 @@ public sealed partial class BlobSchemaRegistry(
             return cached with { Metadata = cached.Metadata.Clone() };
         }
 
-        instrumentation.SchemaCacheMiss(schemaName, version);
-
-        var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
-
-        var schemaBlob = schemasContainer.GetBlobClient(options.Value.SchemaBlobDirectory.FormatWith(namespacing));
-        var metaBlob = schemasContainer.GetBlobClient(options.Value.MetaBlobDirectory.FormatWith(namespacing));
-
-        var schemaExists = (await schemaBlob.ExistsAsync(cancellationToken)).Value;
-        var metaExists = (await metaBlob.ExistsAsync(cancellationToken)).Value;
-
-        if (!schemaExists && !metaExists)
+        var loadLock = _schemaLoadLocks.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
+        await loadLock.WaitAsync(cancellationToken);
+        try
         {
-            instrumentation.SchemaBlobNotFound(schemaName, version);
-            return Error.NotFound(ErrorCodes.SchemaNotFound, new { schemaName, version });
-        }
-
-        var schemaJson = schemaExists
-            ? (await schemaBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString()
-            : string.Empty;
-
-        var compiledSchema = CompileSchemaSafe(schemaJson);
-
-        SchemaMetadata metadata;
-        if (metaExists)
-        {
-            var metaJson = (await metaBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
-            metadata = JsonSerializer.Deserialize<SchemaMetadata>(metaJson, JsonOptions)!;
-        }
-        else
-        {
-            // Never default to Active when no .meta.json sidecar exists;
-            // keep the schema in Validated (unscheduled) state until explicitly scheduled via Admin API.
-            metadata = SchemaMetadata.CreateDraft(schemaName, version, schemaJson);
-            metadata.MarkValidated();
-        }
-
-        IReadOnlyList<BusinessRule>? rules = null;
-        string? rawRulesJson = null;
-        var rulesBlob = schemasContainer.GetBlobClient(options.Value.RulesBlobDirectory.FormatWith(namespacing));
-        if (await rulesBlob.ExistsAsync(cancellationToken))
-        {
-            rawRulesJson = (await rulesBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
-            rules = TryDeserializeRules(rawRulesJson);
-        }
-
-        var validFixtures = await TryLoadFixturesAsync(
-            schemasContainer,
-            options.Value.ValidFixturesBlobDirectory.FormatWith(namespacing),
-            consumedBlobs: null,
-            cancellationToken);
-
-        var invalidFixtures = await TryLoadFixturesAsync(
-            schemasContainer,
-            options.Value.InvalidFixturesBlobDirectory.FormatWith(namespacing),
-            consumedBlobs: null,
-            cancellationToken);
-
-        var errorReport = await TryLoadErrorReportAsync(
-            schemasContainer,
-            options.Value.ErrorBlobDirectory.FormatWith(namespacing),
-            cancellationToken);
-
-        DialectAttachmentBag? dialectAttachments = null;
-
-        var odcsBlob = schemasContainer.GetBlobClient(options.Value.OdcsBlobDirectory.FormatWith(namespacing));
-        if (await odcsBlob.ExistsAsync(cancellationToken))
-        {
-            var rawOdcs = (await odcsBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
-            var parsedOdcs = odcsParser.Parse(rawOdcs);
-            if (parsedOdcs.IsSuccess)
+            if (cache.TryGetValue(key, out cached) && cached is not null)
             {
-                dialectAttachments = parsedOdcs.Value.DialectAttachments;
+                instrumentation.SchemaCacheHit(schemaName, version);
+                return cached with { Metadata = cached.Metadata.Clone() };
+            }
+
+            instrumentation.SchemaCacheMiss(schemaName, version);
+
+            var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
+
+            var schemaBlob = schemasContainer.GetBlobClient(options.Value.SchemaBlobDirectory.FormatWith(namespacing));
+            var metaBlob = schemasContainer.GetBlobClient(options.Value.MetaBlobDirectory.FormatWith(namespacing));
+
+            var schemaExistsTask = schemaBlob.ExistsAsync(cancellationToken);
+            var metaExistsTask = metaBlob.ExistsAsync(cancellationToken);
+            await Task.WhenAll(schemaExistsTask, metaExistsTask);
+
+            var schemaExists = schemaExistsTask.Result.Value;
+            var metaExists = metaExistsTask.Result.Value;
+
+            if (!schemaExists && !metaExists)
+            {
+                instrumentation.SchemaBlobNotFound(schemaName, version);
+                return Error.NotFound(ErrorCodes.SchemaNotFound, new { schemaName, version });
+            }
+
+            // Fetch all independent schema artefacts in parallel (cuts ~16 sequential RTs down to ~2 parallel waves).
+            var rulesBlob = schemasContainer.GetBlobClient(options.Value.RulesBlobDirectory.FormatWith(namespacing));
+            var odcsBlob = schemasContainer.GetBlobClient(options.Value.OdcsBlobDirectory.FormatWith(namespacing));
+            var refDataBlob = schemasContainer.GetBlobClient(options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing));
+
+            var schemaTextTask = schemaExists
+                ? DownloadBlobTextAsync(schemaBlob, cancellationToken)
+                : Task.FromResult<string?>(string.Empty);
+            var metaTextTask = metaExists
+                ? DownloadBlobTextAsync(metaBlob, cancellationToken)
+                : Task.FromResult<string?>(null);
+            var rulesTextTask = TryDownloadIfExistsAsync(rulesBlob, cancellationToken);
+            var odcsTextTask = TryDownloadIfExistsAsync(odcsBlob, cancellationToken);
+            var refDataTextTask = TryDownloadIfExistsAsync(refDataBlob, cancellationToken);
+            var validFixturesTask = TryLoadFixturesAsync(
+                schemasContainer,
+                options.Value.ValidFixturesBlobDirectory.FormatWith(namespacing),
+                consumedBlobs: null,
+                cancellationToken);
+            var invalidFixturesTask = TryLoadFixturesAsync(
+                schemasContainer,
+                options.Value.InvalidFixturesBlobDirectory.FormatWith(namespacing),
+                consumedBlobs: null,
+                cancellationToken);
+            var errorReportTask = TryLoadErrorReportAsync(
+                schemasContainer,
+                options.Value.ErrorBlobDirectory.FormatWith(namespacing),
+                cancellationToken);
+
+            await Task.WhenAll(
+                schemaTextTask,
+                metaTextTask,
+                rulesTextTask,
+                odcsTextTask,
+                refDataTextTask,
+                validFixturesTask,
+                invalidFixturesTask,
+                errorReportTask);
+
+            var schemaJson = schemaTextTask.Result ?? string.Empty;
+            var compiledSchema = CompileSchemaSafe(schemaJson);
+
+            SchemaMetadata metadata;
+            if (metaExists && !string.IsNullOrWhiteSpace(metaTextTask.Result))
+            {
+                metadata = JsonSerializer.Deserialize<SchemaMetadata>(metaTextTask.Result, JsonOptions)!;
             }
             else
             {
-                var errMsg = parsedOdcs.Error.Description ?? parsedOdcs.Error.Code;
-                instrumentation.SchemaDialectReloadFailed(schemaName, version, "odcs.yaml", errMsg);
-                return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted ODCS contract for '{schemaName}' v{version}: {errMsg}" });
+                // Never default to Active when no .meta.json sidecar exists;
+                // keep the schema in Validated (unscheduled) state until explicitly scheduled via Admin API.
+                metadata = SchemaMetadata.CreateDraft(schemaName, version, schemaJson);
+                metadata.MarkValidated();
             }
+
+            var rawRulesJson = rulesTextTask.Result;
+            var rules = rawRulesJson is not null ? TryDeserializeRules(rawRulesJson) : null;
+
+            DialectAttachmentBag? dialectAttachments = null;
+
+            var rawOdcs = odcsTextTask.Result;
+            if (rawOdcs is not null)
+            {
+                var parsedOdcs = odcsParser.Parse(rawOdcs);
+                if (parsedOdcs.IsSuccess)
+                {
+                    dialectAttachments = parsedOdcs.Value.DialectAttachments;
+                }
+                else
+                {
+                    var errMsg = parsedOdcs.Error.Description ?? parsedOdcs.Error.Code;
+                    instrumentation.SchemaDialectReloadFailed(schemaName, version, "odcs.yaml", errMsg);
+                    return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted ODCS contract for '{schemaName}' v{version}: {errMsg}" });
+                }
+            }
+
+            var rawRefData = refDataTextTask.Result;
+            if (rawRefData is not null)
+            {
+                var parsedRefData = odcsParser.ParseReferenceData(rawRefData);
+                if (parsedRefData.IsSuccess)
+                {
+                    dialectAttachments = _dialectRegistry.MergeCompanionAttachments(dialectAttachments, parsedRefData.Value);
+                }
+                else
+                {
+                    var errMsg = parsedRefData.Error.Description ?? parsedRefData.Error.Code;
+                    instrumentation.SchemaDialectReloadFailed(schemaName, version, "reference-data.yaml", errMsg);
+                    return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted reference-data YAML for '{schemaName}' v{version}: {errMsg}" });
+                }
+            }
+
+            var resolved = new ResolvedSchema(
+                metadata,
+                compiledSchema,
+                rules,
+                rawRulesJson,
+                validFixturesTask.Result,
+                invalidFixturesTask.Result,
+                errorReportTask.Result)
+            {
+                DialectAttachments = dialectAttachments
+            };
+            cache.Set(key, resolved, new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(15),
+                Size = 1
+            });
+            instrumentation.SchemaLoadedFromBlob(schemaName, version);
+
+            return resolved with { Metadata = metadata.Clone() };
+        }
+        finally
+        {
+            loadLock.Release();
+        }
+    }
+
+    private static async Task<string?> DownloadBlobTextAsync(BlobClient blob, CancellationToken cancellationToken)
+    {
+        var response = await blob.DownloadContentAsync(cancellationToken);
+        return response?.Value?.Content.ToString();
+    }
+
+    private static async Task<string?> TryDownloadIfExistsAsync(BlobClient blob, CancellationToken cancellationToken)
+    {
+        var exists = await blob.ExistsAsync(cancellationToken);
+        if (exists?.Value != true)
+        {
+            return null;
         }
 
-        var refDataBlob = schemasContainer.GetBlobClient(options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing));
-        if (await refDataBlob.ExistsAsync(cancellationToken))
-        {
-            var rawRefData = (await refDataBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
-            var parsedRefData = odcsParser.ParseReferenceData(rawRefData);
-            if (parsedRefData.IsSuccess)
-            {
-                dialectAttachments = _dialectRegistry.MergeCompanionAttachments(dialectAttachments, parsedRefData.Value);
-            }
-            else
-            {
-                var errMsg = parsedRefData.Error.Description ?? parsedRefData.Error.Code;
-                instrumentation.SchemaDialectReloadFailed(schemaName, version, "reference-data.yaml", errMsg);
-                return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted reference-data YAML for '{schemaName}' v{version}: {errMsg}" });
-            }
-        }
-
-        var resolved = new ResolvedSchema(metadata, compiledSchema, rules, rawRulesJson, validFixtures, invalidFixtures, errorReport)
-        {
-            DialectAttachments = dialectAttachments
-        };
-        cache.Set(key, resolved, TimeSpan.FromMinutes(15));
-        instrumentation.SchemaLoadedFromBlob(schemaName, version);
-
-        return resolved with { Metadata = metadata.Clone() };
+        return await DownloadBlobTextAsync(blob, cancellationToken);
     }
 
     public async Task<Result<bool>> ExistsAsync(string schemaName, int version, CancellationToken cancellationToken = default)
@@ -444,7 +516,7 @@ public sealed partial class BlobSchemaRegistry(
         {
             // Enforce optimistic create-only guard (IfNoneMatch = *) on .meta.json so concurrent
             // writers cannot overwrite an immutable schema version or deleted tombstone.
-            var metaJson = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
+            var metaJson = JsonSerializer.Serialize(metadata, IndentedJsonOptions);
             await UploadTextBlobAsync(metaBlob, metaJson, "application/json", uploadedBlobs, cancellationToken, ifNoneMatchAll: true);
 
             if (!string.IsNullOrWhiteSpace(rawRulesJson))

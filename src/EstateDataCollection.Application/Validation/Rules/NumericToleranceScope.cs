@@ -11,18 +11,26 @@ public static class NumericToleranceScope
 
     public static double? Current => CurrentTolerance.Value;
 
-    public static IDisposable Push(double? tolerance)
+    public static Scope Push(double? tolerance)
     {
         var previous = CurrentTolerance.Value;
+        if (Nullable.Equals(previous, tolerance))
+        {
+            return default;
+        }
+
         CurrentTolerance.Value = tolerance;
-        return new PopScope(previous);
+        return new Scope(previous, active: true);
     }
 
-    private sealed class PopScope(double? previous) : IDisposable
+    public readonly struct Scope(double? previous, bool active) : IDisposable
     {
         public void Dispose()
         {
-            CurrentTolerance.Value = previous;
+            if (active)
+            {
+                CurrentTolerance.Value = previous;
+            }
         }
     }
 }

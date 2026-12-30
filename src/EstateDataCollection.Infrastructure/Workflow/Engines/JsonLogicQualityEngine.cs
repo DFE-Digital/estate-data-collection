@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Validation;
@@ -31,9 +32,12 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         Kind: ValidationEngineKinds.QualityRule,
         Description: WorkflowMessages.JsonLogicDescription);
 
+    private sealed record CachedJsonLogicAst(JsonNode NormalizedNode, bool NeedsContextBinding);
+
     private readonly ValidationOptions _options;
     private readonly IRuleFunctionRegistry _functionRegistry;
     private readonly MemoryCache _normalizedAstCache = new(new MemoryCacheOptions { SizeLimit = MaxNormalizedAstCacheEntries });
+    private readonly ConditionalWeakTable<JsonNode, CachedJsonLogicAst> _nodeAstCache = new();
 
     static JsonLogicQualityEngine()
     {
@@ -95,24 +99,13 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 
         try
         {
-            var rawKey = assertion.ToJsonString();
-            if (!_normalizedAstCache.TryGetValue(rawKey, out JsonNode? normalizedBase) || normalizedBase is null)
-            {
-                normalizedBase = NormaliseRuleNode(assertion);
-                _normalizedAstCache.Set(
-                    rawKey,
-                    normalizedBase,
-                    new MemoryCacheEntryOptions
-                    {
-                        Size = 1,
-                        SlidingExpiration = NormalizedAstCacheSlidingExpiration
-                    });
-            }
+            var cached = GetOrNormalizeAst(assertion);
 
-            // Bind dynamic string/timestamp comparisons and .length properties against the current context
-            var boundAst = BindContextAwareOperations(normalizedBase, enrichedContextNode);
+            // Bind dynamic string/timestamp comparisons and .length properties only when the AST contains them.
+            var boundAst = cached.NeedsContextBinding
+                ? BindContextAwareOperations(cached.NormalizedNode, enrichedContextNode)
+                : cached.NormalizedNode;
 
-            // Validate deserialization structure if not cached, then evaluate through RuleRegistry handlers
             var effectiveEpsilon = NumericToleranceScope.Current
                                    ?? (_options.CurrencyRoundingTolerance is { } currency
                                        ? (double)currency
@@ -135,6 +128,32 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         {
             return Error.Validation(ErrorCodes.SchemaVerificationFailed, WorkflowMessages.RuleEvaluationFailed(rule.Id, ex.Message));
         }
+    }
+
+    private CachedJsonLogicAst GetOrNormalizeAst(JsonNode assertion)
+    {
+        if (_nodeAstCache.TryGetValue(assertion, out var byRef))
+        {
+            return byRef;
+        }
+
+        var rawKey = assertion.ToJsonString();
+        if (!_normalizedAstCache.TryGetValue(rawKey, out CachedJsonLogicAst? cached) || cached is null)
+        {
+            var normalized = NormaliseRuleNode(assertion, out var needsContextBinding);
+            cached = new CachedJsonLogicAst(normalized, needsContextBinding);
+            _normalizedAstCache.Set(
+                rawKey,
+                cached,
+                new MemoryCacheEntryOptions
+                {
+                    Size = 1,
+                    SlidingExpiration = NormalizedAstCacheSlidingExpiration
+                });
+        }
+
+        _nodeAstCache.AddOrUpdate(assertion, cached);
+        return cached;
     }
 
     private static void EnsureToleranceComparisonHandlers()
@@ -369,15 +388,35 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         }
     }
 
-    private static JsonNode NormaliseRuleNode(JsonNode node, int depth = 0)
+    private static JsonNode NormaliseRuleNode(JsonNode node, int depth = 0) =>
+        NormaliseRuleNode(node, out _, depth);
+
+    private static JsonNode NormaliseRuleNode(JsonNode node, out bool needsContextBinding, int depth = 0)
     {
         if (depth > MaxAstDepth)
         {
             throw new InvalidOperationException(WorkflowMessages.JsonLogicMaxDepthExceeded(MaxAstDepth));
         }
 
+        needsContextBinding = false;
+
         if (node is JsonObject obj)
         {
+            if (obj.Count == 1)
+            {
+                if (obj.TryGetPropertyValue("var", out var varArg) &&
+                    varArg is JsonValue varVal &&
+                    varVal.TryGetValue<string>(out var varPath) &&
+                    varPath.EndsWith(".length", StringComparison.Ordinal))
+                {
+                    needsContextBinding = true;
+                }
+                else if (obj.ContainsKey(">") || obj.ContainsKey(">=") || obj.ContainsKey("<") || obj.ContainsKey("<="))
+                {
+                    needsContextBinding = true;
+                }
+            }
+
             var normalizedObj = new JsonObject();
             foreach (var (key, value) in obj)
             {
@@ -385,12 +424,14 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
                 {
                     normalizedObj["!"] = new JsonObject
                     {
-                        ["in"] = NormaliseRuleNode(value, depth + 1)
+                        ["in"] = NormaliseRuleNode(value, out var childNeeds, depth + 1)
                     };
+                    needsContextBinding |= childNeeds;
                 }
                 else if (value is not null)
                 {
-                    normalizedObj[key] = NormaliseRuleNode(value, depth + 1);
+                    normalizedObj[key] = NormaliseRuleNode(value, out var childNeeds, depth + 1);
+                    needsContextBinding |= childNeeds;
                 }
                 else
                 {
@@ -405,7 +446,15 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
             var normalizedArr = new JsonArray();
             foreach (var item in arr)
             {
-                normalizedArr.Add(item is not null ? NormaliseRuleNode(item, depth + 1) : null);
+                if (item is not null)
+                {
+                    normalizedArr.Add(NormaliseRuleNode(item, out var childNeeds, depth + 1));
+                    needsContextBinding |= childNeeds;
+                }
+                else
+                {
+                    normalizedArr.Add(null);
+                }
             }
             return normalizedArr;
         }

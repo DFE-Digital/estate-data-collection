@@ -30,7 +30,14 @@ public sealed class CelQualityEngine : IQualityRuleEngine
     private const string RootAlias = "__edc_root";
     private const string IndexAlias = "__edc_index";
     private const string CelRootCacheStateKey = "cel:rootValue";
+    private const string CelRootTopLevelMapStateKey = "cel:rootTopLevelMap";
+    private const string CelAmbientMapStateKey = "cel:ambientCelMap";
+    private const string CelTargetCacheStateKey = "cel:targetCache";
     private const string CelParentCacheStateKey = "cel:parentCache";
+    private const string CelParentChainCacheStateKey = "cel:parentChainCache";
+    private const string CelEnrichedSelfCacheStateKey = "cel:enrichedSelfCache";
+
+    private sealed record CachedTargetValue(CelValue Cel, Dictionary<string, object?>? Map);
 
     private static readonly ConditionalWeakTable<object, CelValue> SharedCelValueCache = new();
 
@@ -79,8 +86,7 @@ public sealed class CelQualityEngine : IQualityRuleEngine
 
         try
         {
-            var normalized = NormaliseCelExpression(exprText);
-            _ = GetOrCompileProgram(normalized);
+            _ = GetOrCompileProgram(exprText);
             return [];
         }
         catch (Exception ex)
@@ -89,16 +95,17 @@ public sealed class CelQualityEngine : IQualityRuleEngine
         }
     }
 
-    private CelProgram GetOrCompileProgram(string normalizedExpr)
+    private CelProgram GetOrCompileProgram(string rawExpr)
     {
-        if (_compiledCache.TryGetValue(normalizedExpr, out CelProgram? cached) && cached is not null)
+        if (_compiledCache.TryGetValue(rawExpr, out CelProgram? cached) && cached is not null)
         {
             return cached;
         }
 
-        var compiled = _env.Compile(normalizedExpr);
+        var normalized = NormaliseCelExpression(rawExpr);
+        var compiled = _env.Compile(normalized);
         _compiledCache.Set(
-            normalizedExpr,
+            rawExpr,
             compiled,
             new MemoryCacheEntryOptions
             {
@@ -118,40 +125,59 @@ public sealed class CelQualityEngine : IQualityRuleEngine
 
         try
         {
-            var normalized = NormaliseCelExpression(exprText);
-            var program = GetOrCompileProgram(normalized);
+            var program = GetOrCompileProgram(exprText);
 
             var bindings = BuildBindings(enrichedContextNode, rootNode);
             var activation = new MapActivation(bindings, NativeTypeAdapter.Instance);
-            using var evalTimeoutCts = new CancellationTokenSource(PerEvaluationTimeout);
-            var limits = new EvalLimits
+
+            var scope = RuleFunctionScope.Current;
+            CancellationTokenSource? standaloneTimeoutCts = null;
+            CancellationToken evalToken;
+            if (scope is not null && scope.EvaluationCancellationToken.CanBeCanceled)
             {
-                MaxIterations = _options.CelMaxIterations > 0 ? _options.CelMaxIterations : 10_000,
-                CancellationToken = evalTimeoutCts.Token
-            };
-
-            var effectiveEpsilon = NumericToleranceScope.Current
-                                   ?? (_options.CurrencyRoundingTolerance is { } currency
-                                       ? (double)currency
-                                       : _options.FloatArtifactEpsilon);
-
-            using var _ = NumericToleranceScope.Push(effectiveEpsilon);
-            var result = program.Eval(activation, limits);
-
-            if (result is ErrorValue errVal)
+                evalToken = scope.EvaluationCancellationToken;
+            }
+            else
             {
-                return Error.Validation(ErrorCodes.SchemaVerificationFailed.GetName(), WorkflowMessages.CelEvaluationError(rule.Id, errVal));
+                standaloneTimeoutCts = new CancellationTokenSource(PerEvaluationTimeout);
+                evalToken = standaloneTimeoutCts.Token;
             }
 
-            var native = result.ToNative();
-            if (native is bool boolResult)
+            try
             {
-                return boolResult;
-            }
+                var limits = new EvalLimits
+                {
+                    MaxIterations = _options.CelMaxIterations > 0 ? _options.CelMaxIterations : 10_000,
+                    CancellationToken = evalToken
+                };
 
-            return Error.Validation(
-                ErrorCodes.SchemaVerificationFailed.GetName(),
-                WorkflowMessages.CelMustReturnBool(rule.Id, result.Type.Name));
+                var effectiveEpsilon = NumericToleranceScope.Current
+                                       ?? (_options.CurrencyRoundingTolerance is { } currency
+                                           ? (double)currency
+                                           : _options.FloatArtifactEpsilon);
+
+                using var _ = NumericToleranceScope.Push(effectiveEpsilon);
+                var result = program.Eval(activation, limits);
+
+                if (result is ErrorValue errVal)
+                {
+                    return Error.Validation(ErrorCodes.SchemaVerificationFailed.GetName(), WorkflowMessages.CelEvaluationError(rule.Id, errVal));
+                }
+
+                var native = result.ToNative();
+                if (native is bool boolResult)
+                {
+                    return boolResult;
+                }
+
+                return Error.Validation(
+                    ErrorCodes.SchemaVerificationFailed.GetName(),
+                    WorkflowMessages.CelMustReturnBool(rule.Id, result.Type.Name));
+            }
+            finally
+            {
+                standaloneTimeoutCts?.Dispose();
+            }
         }
         catch (Exception ex)
         {
@@ -493,87 +519,121 @@ public sealed class CelQualityEngine : IQualityRuleEngine
         var scope = RuleFunctionScope.Current;
         var dict = new Dictionary<string, object?>(StringComparer.Ordinal);
 
-        if (scope is { UseCleanTargetBindings: true })
+        if (scope is not null && (scope.UseCleanTargetBindings || scope.CurrentTargetNode is not null))
         {
-            // Clean target mode (opted in by dialect context initializer): keep `this` (`self`) cleanly scoped
-            // to the target node (no leaked root/ambient keys) and reuse pre-converted root/shared CelValues.
             var cleanTarget = scope.CurrentTargetNode ?? enrichedContextNode;
-            var selfValue = JsonNodeClrConverter.ToClr(cleanTarget, MapBindingKey);
+            var rootCel = GetOrCreateRootCelValue(scope, rootNode, out var rootClr);
+            var cachedTarget = GetOrCreateTargetCelValue(scope, cleanTarget);
 
-            if (selfValue is Dictionary<string, object?> selfMap)
+            if (scope.UseCleanTargetBindings)
             {
-                foreach (var (k, v) in selfMap)
+                // Clean target mode (opted in by dialect context initializer): keep `this` (`self`) cleanly scoped
+                // to the target node (no leaked root/ambient keys) and reuse pre-converted root/shared CelValues.
+                if (cachedTarget.Map is not null)
+                {
+                    foreach (var (k, v) in cachedTarget.Map)
+                    {
+                        dict[k] = v;
+                    }
+                }
+
+                dict["self"] = cachedTarget.Cel;
+                dict["item"] = cachedTarget.Cel;
+                dict["root"] = rootCel;
+                dict[RootAlias] = rootCel;
+
+                if (scope.CurrentEnclosingParent is not null)
+                {
+                    var parentCel = GetOrCreateSimpleParentCelValue(scope, scope.CurrentEnclosingParent);
+                    dict["parent"] = parentCel;
+                    dict[ParentAlias] = parentCel;
+                }
+
+                if (scope.AmbientContext is { Count: > 0 })
+                {
+                    var ambientCelMap = GetOrCreateAmbientCelMap(scope);
+                    foreach (var (k, v) in ambientCelMap)
+                    {
+                        dict[k] = v;
+                    }
+                }
+
+                AddExtraBindings(dict, scope, rootClr, rootCel);
+                return dict;
+            }
+
+            // Shared zero-clone binding mode for all non-dialect CEL rules: avoids O(N*S) deep-cloning
+            // of rootNode & ambientContext per array item while preserving full semantic parity with
+            // RuleTargetResolver.CreateEnrichedContextNode (root fallback, childFocus, $parent chain,
+            // $ancestors, $root, $index, ambient overrides, and target enrichers).
+            var rootTopLevel = GetOrCreateRootTopLevelCelMap(scope, rootNode);
+            if (!ReferenceEquals(cleanTarget, rootNode))
+            {
+                foreach (var (k, v) in rootTopLevel)
                 {
                     dict[k] = v;
                 }
             }
 
-            dict["self"] = selfValue;
-            dict["item"] = selfValue;
-
-            var rootClr = scope.CachedRootClr ?? JsonNodeClrConverter.ToClr(rootNode, MapBindingKey);
-            scope.CachedRootClr = rootClr;
-            object? rootBinding = rootClr;
-            if (rootClr is not null)
+            if (cachedTarget.Map is not null)
             {
-                if (!scope.TryGetState<CelValue>(CelRootCacheStateKey, out var cachedRootCel) || cachedRootCel is null)
+                foreach (var (k, v) in cachedTarget.Map)
                 {
-                    cachedRootCel = NativeTypeAdapter.Instance.NativeToValue(rootClr);
-                    scope.State[CelRootCacheStateKey] = cachedRootCel;
+                    dict[k] = v;
                 }
-
-                rootBinding = cachedRootCel;
             }
 
-            dict["root"] = rootBinding;
-            dict[RootAlias] = rootBinding;
-
-            if (scope.CurrentEnclosingParent is not null)
+            if (scope.CurrentChildFocusNode is JsonObject childObj &&
+                !ReferenceEquals(cleanTarget, childObj))
             {
-                if (!scope.TryGetState<Dictionary<JsonNode, CelValue>>(CelParentCacheStateKey, out var parentCache) || parentCache is null)
+                var childCached = GetOrCreateTargetCelValue(scope, childObj);
+                if (childCached.Map is not null)
                 {
-                    parentCache = new Dictionary<JsonNode, CelValue>(ReferenceEqualityComparer.Instance);
-                    scope.State[CelParentCacheStateKey] = parentCache;
+                    foreach (var (k, v) in childCached.Map)
+                    {
+                        dict[k] = v;
+                    }
                 }
+            }
 
-                if (!parentCache.TryGetValue(scope.CurrentEnclosingParent, out var parentCel))
+            if (scope.TargetEnrichers is { Count: > 0 } && cleanTarget is JsonObject)
+            {
+                var enricherAdditions = GetOrComputeTargetEnricherAdditions(scope, cleanTarget, scope.CurrentChildFocusNode, rootNode);
+                if (enricherAdditions is not null)
                 {
-                    var parentClr = JsonNodeClrConverter.ToClr(scope.CurrentEnclosingParent, MapBindingKey);
-                    parentCel = parentClr is null
-                        ? NullValue.Instance
-                        : NativeTypeAdapter.Instance.NativeToValue(parentClr);
-                    parentCache[scope.CurrentEnclosingParent] = parentCel;
+                    foreach (var (k, v) in enricherAdditions)
+                    {
+                        dict[k] = v;
+                    }
                 }
+            }
 
-                dict["parent"] = parentCel;
-                dict[ParentAlias] = parentCel;
+            var parentChainCel = BuildSharedParentChainCelValue(scope, scope.CurrentAncestors, rootNode, rootCel);
+            dict[ParentAlias] = parentChainCel;
+            dict[AncestorsAlias] = BuildSharedAncestorsCelValue(scope, scope.CurrentAncestors, rootNode);
+            dict[RootAlias] = rootCel;
+            dict["root"] = rootCel;
+            if (scope.CurrentIndex.HasValue)
+            {
+                dict[IndexAlias] = IntValue.Of(scope.CurrentIndex.Value);
             }
 
             if (scope.AmbientContext is { Count: > 0 })
             {
-                scope.CachedAmbientClr ??= ConvertAmbientDictionary(scope.AmbientContext);
-                foreach (var (k, v) in scope.CachedAmbientClr)
+                var ambientCelMap = GetOrCreateAmbientCelMap(scope);
+                foreach (var (k, v) in ambientCelMap)
                 {
                     dict[k] = v;
                 }
             }
 
-            foreach (var (k, v) in scope.ExtraBindings)
-            {
-                if (scope.RootAliasBindingKeys.Contains(k) && ReferenceEquals(v, rootClr))
-                {
-                    dict[k] = rootBinding;
-                }
-                else if (v is not null && scope.SharedCachedBindingKeys.Contains(k))
-                {
-                    dict[k] = SharedCelValueCache.GetValue(v, static obj => NativeTypeAdapter.Instance.NativeToValue(obj));
-                }
-                else
-                {
-                    dict[k] = v;
-                }
-            }
+            // Build `self`/`item` as a shallow map over the already-shared CelValue entries (no deep cloning).
+            var selfSnapshot = new Dictionary<string, object?>(dict, StringComparer.Ordinal);
+            var selfCel = NativeTypeAdapter.Instance.NativeToValue(selfSnapshot);
+            dict["self"] = selfCel;
+            dict["item"] = selfCel;
 
+            AddExtraBindings(dict, scope, rootClr, rootCel);
             return dict;
         }
 
@@ -606,18 +666,279 @@ public sealed class CelQualityEngine : IQualityRuleEngine
         return dict;
     }
 
-    private static Dictionary<string, object?> ConvertAmbientDictionary(IReadOnlyDictionary<string, JsonNode?> ambient)
+    private static void AddExtraBindings(
+        Dictionary<string, object?> dict,
+        RuleFunctionExecutionContext scope,
+        object? rootClr,
+        CelValue rootCel)
     {
-        var map = new Dictionary<string, object?>(ambient.Count, StringComparer.Ordinal);
-        foreach (var (k, v) in ambient)
+        foreach (var (k, v) in scope.ExtraBindings)
         {
-            if (v is not null)
+            if (scope.RootAliasBindingKeys.Contains(k) && ReferenceEquals(v, rootClr))
             {
-                map[MapBindingKey(k)] = JsonNodeClrConverter.ToClr(v, MapBindingKey);
+                dict[k] = rootCel;
+            }
+            else if (v is not null && scope.SharedCachedBindingKeys.Contains(k))
+            {
+                dict[k] = SharedCelValueCache.GetValue(v, static obj => NativeTypeAdapter.Instance.NativeToValue(obj));
+            }
+            else
+            {
+                dict[k] = v;
+            }
+        }
+    }
+
+    private static CelValue GetOrCreateRootCelValue(
+        RuleFunctionExecutionContext scope,
+        JsonNode rootNode,
+        out object? rootClr)
+    {
+        rootClr = scope.CachedRootClr ?? JsonNodeClrConverter.ToClr(rootNode, MapBindingKey);
+        scope.CachedRootClr = rootClr;
+        if (rootClr is null)
+        {
+            return NullValue.Instance;
+        }
+
+        if (!scope.TryGetState<CelValue>(CelRootCacheStateKey, out var cachedRootCel) || cachedRootCel is null)
+        {
+            cachedRootCel = NativeTypeAdapter.Instance.NativeToValue(rootClr);
+            scope.State[CelRootCacheStateKey] = cachedRootCel;
+        }
+
+        return cachedRootCel;
+    }
+
+    private static Dictionary<string, CelValue> GetOrCreateRootTopLevelCelMap(
+        RuleFunctionExecutionContext scope,
+        JsonNode rootNode)
+    {
+        if (scope.TryGetState<Dictionary<string, CelValue>>(CelRootTopLevelMapStateKey, out var cached) &&
+            cached is not null)
+        {
+            return cached;
+        }
+
+        var map = new Dictionary<string, CelValue>(StringComparer.Ordinal);
+        if (rootNode is JsonObject rootObj)
+        {
+            foreach (var (key, value) in rootObj)
+            {
+                if (value is not null)
+                {
+                    var clr = JsonNodeClrConverter.ToClr(value, MapBindingKey);
+                    map[MapBindingKey(key)] = clr is null
+                        ? NullValue.Instance
+                        : NativeTypeAdapter.Instance.NativeToValue(clr);
+                }
             }
         }
 
+        scope.State[CelRootTopLevelMapStateKey] = map;
         return map;
+    }
+
+    private static Dictionary<string, CelValue> GetOrCreateAmbientCelMap(RuleFunctionExecutionContext scope)
+    {
+        if (scope.TryGetState<Dictionary<string, CelValue>>(CelAmbientMapStateKey, out var cached) &&
+            cached is not null)
+        {
+            return cached;
+        }
+
+        var map = new Dictionary<string, CelValue>(scope.AmbientContext?.Count ?? 0, StringComparer.Ordinal);
+        if (scope.AmbientContext is not null)
+        {
+            foreach (var (k, v) in scope.AmbientContext)
+            {
+                if (v is not null)
+                {
+                    var clr = JsonNodeClrConverter.ToClr(v, MapBindingKey);
+                    map[MapBindingKey(k)] = clr is null
+                        ? NullValue.Instance
+                        : NativeTypeAdapter.Instance.NativeToValue(clr);
+                }
+            }
+        }
+
+        scope.State[CelAmbientMapStateKey] = map;
+        return map;
+    }
+
+    private static CachedTargetValue GetOrCreateTargetCelValue(
+        RuleFunctionExecutionContext scope,
+        JsonNode targetNode)
+    {
+        if (!scope.TryGetState<Dictionary<JsonNode, CachedTargetValue>>(CelTargetCacheStateKey, out var targetCache) ||
+            targetCache is null)
+        {
+            targetCache = new Dictionary<JsonNode, CachedTargetValue>(ReferenceEqualityComparer.Instance);
+            scope.State[CelTargetCacheStateKey] = targetCache;
+        }
+
+        if (targetCache.TryGetValue(targetNode, out var cached))
+        {
+            return cached;
+        }
+
+        var clr = JsonNodeClrConverter.ToClr(targetNode, MapBindingKey);
+        var cel = clr is null ? NullValue.Instance : NativeTypeAdapter.Instance.NativeToValue(clr);
+        var map = clr as Dictionary<string, object?>;
+        var entry = new CachedTargetValue(cel, map);
+        targetCache[targetNode] = entry;
+        return entry;
+    }
+
+    private static CelValue GetOrCreateSimpleParentCelValue(
+        RuleFunctionExecutionContext scope,
+        JsonNode parentNode)
+    {
+        if (!scope.TryGetState<Dictionary<JsonNode, CelValue>>(CelParentCacheStateKey, out var parentCache) ||
+            parentCache is null)
+        {
+            parentCache = new Dictionary<JsonNode, CelValue>(ReferenceEqualityComparer.Instance);
+            scope.State[CelParentCacheStateKey] = parentCache;
+        }
+
+        if (!parentCache.TryGetValue(parentNode, out var parentCel))
+        {
+            var parentClr = JsonNodeClrConverter.ToClr(parentNode, MapBindingKey);
+            parentCel = parentClr is null
+                ? NullValue.Instance
+                : NativeTypeAdapter.Instance.NativeToValue(parentClr);
+            parentCache[parentNode] = parentCel;
+        }
+
+        return parentCel;
+    }
+
+    private static CelValue BuildSharedParentChainCelValue(
+        RuleFunctionExecutionContext scope,
+        IReadOnlyList<JsonNode>? ancestors,
+        JsonNode rootNode,
+        CelValue rootCel)
+    {
+        if (ancestors is not { Count: > 0 })
+        {
+            return NullValue.Instance;
+        }
+
+        var immediateParent = ancestors[^1];
+        if (ancestors.Count == 1 && ReferenceEquals(immediateParent, rootNode))
+        {
+            return rootCel;
+        }
+
+        if (!scope.TryGetState<Dictionary<JsonNode, CelValue>>(CelParentChainCacheStateKey, out var chainCache) ||
+            chainCache is null)
+        {
+            chainCache = new Dictionary<JsonNode, CelValue>(ReferenceEqualityComparer.Instance);
+            scope.State[CelParentChainCacheStateKey] = chainCache;
+        }
+
+        if (chainCache.TryGetValue(immediateParent, out var cachedChain))
+        {
+            return cachedChain;
+        }
+
+        CelValue? currentParent = null;
+        for (var i = 0; i < ancestors.Count; i++)
+        {
+            var ancestor = ancestors[i];
+            if (i == 0 && ReferenceEquals(ancestor, rootNode))
+            {
+                currentParent = rootCel;
+                continue;
+            }
+
+            if (ancestor is JsonObject && currentParent is not null)
+            {
+                var ancCached = GetOrCreateTargetCelValue(scope, ancestor);
+                var shallowMap = ancCached.Map is not null
+                    ? new Dictionary<string, object?>(ancCached.Map, StringComparer.Ordinal)
+                    : new Dictionary<string, object?>(StringComparer.Ordinal);
+                shallowMap[ParentAlias] = currentParent;
+                currentParent = NativeTypeAdapter.Instance.NativeToValue(shallowMap);
+            }
+            else
+            {
+                currentParent = GetOrCreateTargetCelValue(scope, ancestor).Cel;
+            }
+        }
+
+        var resolved = currentParent ?? NullValue.Instance;
+        chainCache[immediateParent] = resolved;
+        return resolved;
+    }
+
+    private static CelValue BuildSharedAncestorsCelValue(
+        RuleFunctionExecutionContext scope,
+        IReadOnlyList<JsonNode>? ancestors,
+        JsonNode rootNode)
+    {
+        if (ancestors is not { Count: > 0 })
+        {
+            return NativeTypeAdapter.Instance.NativeToValue(Array.Empty<object?>());
+        }
+
+        var list = new List<object?>(ancestors.Count);
+        foreach (var ancestor in ancestors)
+        {
+            if (!ReferenceEquals(ancestor, rootNode))
+            {
+                list.Add(GetOrCreateTargetCelValue(scope, ancestor).Cel);
+            }
+        }
+
+        return NativeTypeAdapter.Instance.NativeToValue(list);
+    }
+
+    private static Dictionary<string, CelValue>? GetOrComputeTargetEnricherAdditions(
+        RuleFunctionExecutionContext scope,
+        JsonNode targetNode,
+        JsonNode? childFocusNode,
+        JsonNode rootNode)
+    {
+        if (scope.TargetEnrichers is not { Count: > 0 } || targetNode is not JsonObject targetObj)
+        {
+            return null;
+        }
+
+        if (!scope.TryGetState<Dictionary<JsonNode, Dictionary<string, CelValue>?>>(CelEnrichedSelfCacheStateKey, out var cache) ||
+            cache is null)
+        {
+            cache = new Dictionary<JsonNode, Dictionary<string, CelValue>?>(ReferenceEqualityComparer.Instance);
+            scope.State[CelEnrichedSelfCacheStateKey] = cache;
+        }
+
+        if (cache.TryGetValue(targetNode, out var cached))
+        {
+            return cached;
+        }
+
+        var probe = targetObj.DeepClone() as JsonObject ?? new JsonObject();
+        var originalKeys = new HashSet<string>(targetObj.Select(kvp => kvp.Key), StringComparer.Ordinal);
+        foreach (var enricher in scope.TargetEnrichers)
+        {
+            enricher.EnrichTargetContext(probe, childFocusNode, rootNode);
+        }
+
+        Dictionary<string, CelValue>? additions = null;
+        foreach (var (key, value) in probe)
+        {
+            if (!originalKeys.Contains(key) && value is not null)
+            {
+                additions ??= new Dictionary<string, CelValue>(StringComparer.Ordinal);
+                var clr = JsonNodeClrConverter.ToClr(value, MapBindingKey);
+                additions[MapBindingKey(key)] = clr is null
+                    ? NullValue.Instance
+                    : NativeTypeAdapter.Instance.NativeToValue(clr);
+            }
+        }
+
+        cache[targetNode] = additions;
+        return additions;
     }
 
     private static string MapBindingKey(string key)

@@ -17,6 +17,20 @@ public sealed class UniqueAcrossFunction : IBuiltInRuleFunction
             return true;
         }
 
+        // Memoize per submission: uniqueAcross(spec) is submission-global (independent of current entity),
+        // reducing O(E * A) scans to O(A) once per distinct questionSpec.
+        if (idx.TryGetCachedUniqueAcross(spec, out var cachedResult))
+        {
+            return cachedResult;
+        }
+
+        var isUnique = ComputeIsUnique(idx, spec);
+        idx.CacheUniqueAcross(spec, isUnique);
+        return isUnique;
+    }
+
+    private static bool ComputeIsUnique(EdcSubmissionIndex idx, string spec)
+    {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var rawToken in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

@@ -147,15 +147,61 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                 continue;
             }
 
+            // Pre-build O(1) subtype set and reusable BusinessRule instances once per placement instead of per entity.
+            HashSet<string>? appliesToCodeSet = placement.AppliesToType is { Codes.Count: > 0 } attSpec
+                ? new HashSet<string>(attSpec.Codes, StringComparer.OrdinalIgnoreCase)
+                : null;
+
+            BusinessRule? condRule = !string.IsNullOrWhiteSpace(placement.ConditionCel)
+                ? new BusinessRule
+                {
+                    Id = $"{placement.Id}.conditionCel",
+                    Type = "custom",
+                    Engine = contract.Envelope.RuleEngine,
+                    Description = $"Placement condition for {placement.Id}",
+                    Severity = RuleSeverity.Error,
+                    Path = placement.Id,
+                    Implementation = JsonValue.Create(placement.ConditionCel)
+                }
+                : null;
+
+            var preparedRules = new List<(Models.EdcQuestionValidationRule Rule, BusinessRule SyntheticRule, string RuleId, RuleSeverity Severity, bool SkipWhenBlank)>(placement.Validation.Count);
+            foreach (var rule in placement.Validation)
+            {
+                if (!rule.Active || string.IsNullOrWhiteSpace(rule.Cel) || !IsTriggerActive(rule.Trigger, isDraftOnly))
+                {
+                    continue;
+                }
+
+                var severity = RuleSeverityExtensions.ParseOrDefault(rule.Severity, RuleSeverity.Error);
+                var ruleId = !string.IsNullOrWhiteSpace(rule.RuleId) ? rule.RuleId : rule.Id;
+                var syntheticRule = new BusinessRule
+                {
+                    Id = ruleId,
+                    Type = "custom",
+                    Engine = contract.Envelope.RuleEngine,
+                    Description = rule.Message,
+                    Severity = severity,
+                    Path = placement.Id,
+                    Implementation = JsonValue.Create(rule.Cel)
+                };
+
+                preparedRules.Add((rule, syntheticRule, ruleId, severity, BlankSkippedRuleTypes.Contains(rule.RuleType)));
+            }
+
+            if (preparedRules.Count == 0)
+            {
+                continue;
+            }
+
+            var fieldLabel = !string.IsNullOrWhiteSpace(placement.FieldRef) ? placement.FieldRef : placement.QuestionId;
+
             foreach (var entity in levelEntities)
             {
-                if (placement.AppliesToType is { Codes.Count: > 0 } att)
+                if (appliesToCodeSet is not null &&
+                    (string.IsNullOrWhiteSpace(entity.SubTypeCode) || !appliesToCodeSet.Contains(entity.SubTypeCode)))
                 {
-                    if (string.IsNullOrWhiteSpace(entity.SubTypeCode) ||
-                        !att.Codes.Contains(entity.SubTypeCode, StringComparer.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 var hasDirectAnswer = index.HasDirectAnswer(entity.EntityId, placement.QuestionId);
@@ -167,18 +213,8 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                 context.FunctionContext.CurrentEnclosingParent = null;
 
                 // Evaluate placement-level conditionCel gate when present (skip placement rules when condition is false).
-                if (!string.IsNullOrWhiteSpace(placement.ConditionCel))
+                if (condRule is not null)
                 {
-                    var condRule = new BusinessRule
-                    {
-                        Id = $"{placement.Id}.conditionCel",
-                        Type = "custom",
-                        Engine = contract.Envelope.RuleEngine,
-                        Description = $"Placement condition for {placement.Id}",
-                        Severity = RuleSeverity.Error,
-                        Path = $"/entities/{entity.EntityId}/{placement.Id}",
-                        Implementation = JsonValue.Create(placement.ConditionCel)
-                    };
                     var condOutcome = engine.Evaluate(condRule, entityNode, context.RootNode);
                     if (condOutcome.IsSuccess && !condOutcome.Value)
                     {
@@ -186,19 +222,9 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                     }
                 }
 
-                foreach (var rule in placement.Validation)
+                foreach (var (rule, syntheticRule, ruleId, severity, skipWhenBlank) in preparedRules)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
-
-                    if (!rule.Active || string.IsNullOrWhiteSpace(rule.Cel))
-                    {
-                        continue;
-                    }
-
-                    if (!IsTriggerActive(rule.Trigger, isDraftOnly))
-                    {
-                        continue;
-                    }
 
                     if (!string.IsNullOrWhiteSpace(rule.Id) &&
                         !evaluatedEntityAssignments.Add((entity.EntityId, rule.Id)))
@@ -206,30 +232,10 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                         continue;
                     }
 
-                    if (!hasDirectAnswer && BlankSkippedRuleTypes.Contains(rule.RuleType))
+                    if (!hasDirectAnswer && skipWhenBlank)
                     {
                         continue;
                     }
-
-                    var severity = RuleSeverityExtensions.ParseOrDefault(rule.Severity, RuleSeverity.Error);
-                    var ruleId = !string.IsNullOrWhiteSpace(rule.RuleId) ? rule.RuleId : rule.Id;
-                    var fieldLabel = !string.IsNullOrWhiteSpace(placement.FieldRef) ? placement.FieldRef : placement.QuestionId;
-                    var propertyPath = $"/entities/{entity.EntityId}/{fieldLabel}";
-                    var diagnosticMessage = !string.IsNullOrWhiteSpace(rule.Id)
-                        ? $"[{rule.Id}/{placement.Id}] {rule.Message}"
-                        : rule.Message;
-
-                    var syntheticRule = new BusinessRule
-                    {
-                        Id = ruleId,
-                        Type = "custom",
-                        Engine = contract.Envelope.RuleEngine,
-                        Description = rule.Message,
-                        Message = diagnosticMessage,
-                        Severity = severity,
-                        Path = propertyPath,
-                        Implementation = JsonValue.Create(rule.Cel)
-                    };
 
                     evaluatedCount++;
                     var evalStart = Stopwatch.GetTimestamp();
@@ -238,6 +244,7 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
 
                     if (evalOutcome.IsFailure)
                     {
+                        var propertyPath = $"/entities/{entity.EntityId}/{fieldLabel}";
                         var errMsg = evalOutcome.Error.Description ?? WorkflowMessages.RuleEvaluationFailedFallback(ruleId);
                         context.Violations.Add(new ValidationError(
                             PropertyPath: propertyPath,
@@ -254,6 +261,10 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
 
                     if (!evalOutcome.Value)
                     {
+                        var propertyPath = $"/entities/{entity.EntityId}/{fieldLabel}";
+                        var diagnosticMessage = !string.IsNullOrWhiteSpace(rule.Id)
+                            ? $"[{rule.Id}/{placement.Id}] {rule.Message}"
+                            : rule.Message;
                         context.RecordRuleViolation(ruleId, engine.EngineName, severity.ToKeyString(), propertyPath, diagnosticMessage);
                         context.Violations.Add(new ValidationError(
                             PropertyPath: propertyPath,

@@ -64,6 +64,31 @@ public sealed class RuleFunctionExecutionContext
     public JsonNode? CurrentEnclosingParent { get; set; }
 
     /// <summary>
+    /// Optional focused child object when a rule path drills into a nested object property.
+    /// </summary>
+    public JsonNode? CurrentChildFocusNode { get; set; }
+
+    /// <summary>
+    /// Ancestor chain from outermost root down to the immediate parent for the rule currently being evaluated.
+    /// </summary>
+    public IReadOnlyList<JsonNode>? CurrentAncestors { get; set; }
+
+    /// <summary>
+    /// Positional array index (<c>$index</c>) for the rule target currently being evaluated, when inside an array.
+    /// </summary>
+    public int? CurrentIndex { get; set; }
+
+    /// <summary>
+    /// Optional target context enrichers active for the current validation run.
+    /// </summary>
+    public IReadOnlyList<Application.Abstraction.Validation.IRuleContextEnricher>? TargetEnrichers { get; init; }
+
+    /// <summary>
+    /// Validation-scoped cancellation token (incorporating request cancellation and overall budget).
+    /// </summary>
+    public CancellationToken EvaluationCancellationToken { get; init; }
+
+    /// <summary>
     /// Cached CLR conversion of <see cref="RootPayload"/> shared across all rule evaluations in this pass
     /// to avoid repeated deep-cloning/conversion of large submission documents.
     /// </summary>

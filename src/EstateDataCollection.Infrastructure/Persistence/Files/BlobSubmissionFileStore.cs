@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
@@ -29,6 +31,10 @@ public sealed class BlobSubmissionFileStore(
     public const string FileStatusMetadataKey = "file_status";
     public const string FileSizeBytesMetadataKey = "file_size_bytes";
 
+    private readonly ConcurrentDictionary<string, bool> _ensuredContainers = new(StringComparer.Ordinal);
+
+    private sealed record ScopedEnvelopeListCache(Guid SubmissionId, IReadOnlyList<SubmissionFileRecord> Records);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -46,8 +52,13 @@ public sealed class BlobSubmissionFileStore(
 
         try
         {
-            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
-            await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+            var containerName = options.Value.PayloadContainerName;
+            var container = blobServiceClient.GetBlobContainerClient(containerName);
+            if (!_ensuredContainers.ContainsKey(containerName))
+            {
+                await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+                _ensuredContainers.TryAdd(containerName, true);
+            }
 
             var blobName = SubmissionBlobPathResolver.BuildSubmissionFileMetaBlobName(
                 envelope.SubmissionId,
@@ -76,6 +87,8 @@ public sealed class BlobSubmissionFileStore(
 
             var response = await blobClient.UploadAsync(stream, uploadOptions, cancellationToken);
             var savedETag = response?.Value?.ETag.ToString();
+
+            ExecutionScope.Current?.RemoveExtension<ScopedEnvelopeListCache>();
 
             instrumentation.EnvelopeSaved(
                 envelope.SubmissionId,
@@ -143,6 +156,13 @@ public sealed class BlobSubmissionFileStore(
         Guid submissionId,
         CancellationToken cancellationToken = default)
     {
+        if (ExecutionScope.Current is { } activeScope &&
+            activeScope.TryGetExtension<ScopedEnvelopeListCache>(out var cachedList) &&
+            cachedList.SubmissionId == submissionId)
+        {
+            return Result<IReadOnlyList<SubmissionFileRecord>>.Success(cachedList.Records);
+        }
+
         try
         {
             var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
@@ -153,7 +173,7 @@ public sealed class BlobSubmissionFileStore(
             }
 
             var prefix = SubmissionBlobPathResolver.ResolveSubmissionFileMetaPrefix(submissionId);
-            var records = new List<SubmissionFileRecord>();
+            var blobNames = new List<string>();
 
             await foreach (var blobItem in container.GetBlobsAsync(
                 traits: BlobTraits.Metadata,
@@ -161,40 +181,61 @@ public sealed class BlobSubmissionFileStore(
                 prefix: prefix,
                 cancellationToken: cancellationToken))
             {
-                if (!blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                if (blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    continue;
-                }
-
-                var blobClient = container.GetBlobClient(blobItem.Name);
-                try
-                {
-                    var download = await blobClient.DownloadContentAsync(cancellationToken);
-                    if (download?.Value is null)
-                    {
-                        continue;
-                    }
-
-                    var envelope = JsonSerializer.Deserialize<SubmissionFileEnvelope>(
-                        download.Value.Content.ToString(),
-                        JsonOptions);
-                    if (envelope is null)
-                    {
-                        continue;
-                    }
-
-                    records.Add(new SubmissionFileRecord(envelope, download.Value.Details?.ETag.ToString()));
-                }
-                catch (RequestFailedException ex) when (ex.Status == 404)
-                {
-                    // Skip concurrently deleted blob if any
+                    blobNames.Add(blobItem.Name);
                 }
             }
 
-            return records
+            if (blobNames.Count == 0)
+            {
+                IReadOnlyList<SubmissionFileRecord> empty = Array.Empty<SubmissionFileRecord>();
+                ExecutionScope.Current?.SetExtension(new ScopedEnvelopeListCache(submissionId, empty));
+                return Result<IReadOnlyList<SubmissionFileRecord>>.Success(empty);
+            }
+
+            var records = new ConcurrentBag<SubmissionFileRecord>();
+            await Parallel.ForEachAsync(
+                blobNames,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 8,
+                    CancellationToken = cancellationToken
+                },
+                async (blobName, ct) =>
+                {
+                    var blobClient = container.GetBlobClient(blobName);
+                    try
+                    {
+                        var download = await blobClient.DownloadContentAsync(ct);
+                        if (download?.Value is null)
+                        {
+                            return;
+                        }
+
+                        var envelope = JsonSerializer.Deserialize<SubmissionFileEnvelope>(
+                            download.Value.Content.ToString(),
+                            JsonOptions);
+                        if (envelope is null)
+                        {
+                            return;
+                        }
+
+                        records.Add(new SubmissionFileRecord(envelope, download.Value.Details?.ETag.ToString()));
+                    }
+                    catch (RequestFailedException ex) when (ex.Status == 404)
+                    {
+                        // Skip concurrently deleted blob if any
+                    }
+                });
+
+            IReadOnlyList<SubmissionFileRecord> ordered = records
                 .OrderBy(r => r.Envelope.CreatedAtUtc)
                 .ThenBy(r => r.Envelope.FileId)
                 .ToArray();
+
+            ExecutionScope.Current?.SetExtension(new ScopedEnvelopeListCache(submissionId, ordered));
+            return Result<IReadOnlyList<SubmissionFileRecord>>.Success(ordered);
         }
         catch (RequestFailedException ex) when (ex.Status == 404)
         {
@@ -261,8 +302,13 @@ public sealed class BlobSubmissionFileStore(
 
         try
         {
-            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
-            await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+            var containerName = options.Value.PayloadContainerName;
+            var container = blobServiceClient.GetBlobContainerClient(containerName);
+            if (!_ensuredContainers.ContainsKey(containerName))
+            {
+                await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+                _ensuredContainers.TryAdd(containerName, true);
+            }
 
             var blobName = SubmissionBlobPathResolver.BuildSubmissionFileContentBlobName(submissionId, fileId);
             var blobClient = container.GetBlobClient(blobName);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,6 +10,7 @@ using Azure.Storage.Blobs.Models;
 using Azure.Storage.Blobs.Specialized;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Extensions;
@@ -31,6 +33,11 @@ public class BlobSubmissionInfrastructure(
     IOptions<FileManagementOptions>? fileOptions = null
 ) : ISubmissionInfrastructure
 {
+    private sealed record ScopedDraftChunksCache(
+        Guid SubmissionId,
+        IReadOnlyList<SubmissionDraftItem> Chunks,
+        bool HasTimestampedChunks);
+
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -119,7 +126,34 @@ public class BlobSubmissionInfrastructure(
 
         try
         {
-            if ((await payloadBlob.ExistsAsync(cancellationToken))?.Value == true)
+            List<SubmissionDraftItem> existingChunks;
+            var reusedTimestampedChunksFromScope = false;
+
+            if (ExecutionScope.Current is { } activeScope &&
+                activeScope.TryGetExtension<ScopedDraftChunksCache>(out var cachedDrafts) &&
+                cachedDrafts.SubmissionId == submissionId &&
+                cachedDrafts.HasTimestampedChunks)
+            {
+                existingChunks = cachedDrafts.Chunks.ToList();
+                reusedTimestampedChunksFromScope = true;
+            }
+            else
+            {
+                existingChunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
+            }
+
+            const int maxDraftChunksPerSubmission = 200;
+            if (existingChunks.Count >= maxDraftChunksPerSubmission)
+            {
+                return Error.Validation(
+                    "Payload.TooManyDraftChunks",
+                    $"Submission has reached the maximum permitted number of draft chunks ({maxDraftChunksPerSubmission}).");
+            }
+
+            // Only check/download legacy draft.json when there are no timestamped chunks yet
+            // (eliminates 2 redundant Blob RTs on every chunk #2+ PUT).
+            if (!reusedTimestampedChunksFromScope && existingChunks.Count == 0 &&
+                (await payloadBlob.ExistsAsync(cancellationToken))?.Value == true)
             {
                 var existingDraftResponse = await payloadBlob.DownloadContentAsync(cancellationToken);
                 if (existingDraftResponse?.Value is not null)
@@ -127,15 +161,6 @@ public class BlobSubmissionInfrastructure(
                     hadExistingDraft = true;
                     previousDraftJson = existingDraftResponse.Value.Content.ToString();
                 }
-            }
-
-            var existingChunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
-            const int maxDraftChunksPerSubmission = 200;
-            if (existingChunks.Count >= maxDraftChunksPerSubmission)
-            {
-                return Error.Validation(
-                    "Payload.TooManyDraftChunks",
-                    $"Submission has reached the maximum permitted number of draft chunks ({maxDraftChunksPerSubmission}).");
             }
 
             // Preserve any legacy draft.json as chunk #0 when transitioning to timestamped chunks
@@ -155,6 +180,25 @@ public class BlobSubmissionInfrastructure(
                 ];
             }
 
+            string snapshotJson;
+            if (ExecutionScope.Current is { } snapScope &&
+                snapScope.TryGetExtension<PrecomputedDraftSnapshot>(out var precomputed) &&
+                precomputed.SubmissionId == submissionId &&
+                string.Equals(precomputed.RawChunkJson, rawPayloadJson, StringComparison.Ordinal))
+            {
+                snapshotJson = precomputed.MergedSnapshotJson;
+            }
+            else
+            {
+                var allPayloads = existingChunks
+                    .Select(c => c.PayloadJson)
+                    .Append(rawPayloadJson)
+                    .ToList();
+
+                var mergedResult = DraftPayloadMerger.MergeJsonPayloads(allPayloads, keyedArrayRules);
+                snapshotJson = mergedResult.IsSuccess ? mergedResult.Value : rawPayloadJson;
+            }
+
             var chunkTimestamp = DateTimeOffset.UtcNow;
             var chunkBlobName = SubmissionBlobPathResolver.BuildTimestampedDraftBlobName(
                 options.Value.DraftBlobPrefixFormat,
@@ -162,18 +206,16 @@ public class BlobSubmissionInfrastructure(
                 chunkTimestamp,
                 Guid.CreateVersion7());
             newChunkBlob = container.GetBlobClient(chunkBlobName);
-            await UploadTimestampedDraftChunkAsync(newChunkBlob, submissionId, chunkTimestamp, rawPayloadJson, cancellationToken);
+
+            // Upload the immutable timestamped chunk and merged draft.json snapshot concurrently.
+            var chunkUploadTask = UploadTimestampedDraftChunkAsync(newChunkBlob, submissionId, chunkTimestamp, rawPayloadJson, cancellationToken);
+            var draftUploadTask = UploadDraftPayloadBlobAsync(payloadBlob, submissionId, snapshotJson, cancellationToken);
+            await Task.WhenAll(chunkUploadTask, draftUploadTask);
             chunkUploaded = true;
+            draftUpload = draftUploadTask.Result;
 
-            var allPayloads = existingChunks
-                .Select(c => c.PayloadJson)
-                .Append(rawPayloadJson)
-                .ToList();
-
-            var mergedResult = DraftPayloadMerger.MergeJsonPayloads(allPayloads, keyedArrayRules);
-            var snapshotJson = mergedResult.IsSuccess ? mergedResult.Value : rawPayloadJson;
-
-            draftUpload = await UploadDraftPayloadBlobAsync(payloadBlob, submissionId, snapshotJson, cancellationToken);
+            ExecutionScope.Current?.RemoveExtension<ScopedDraftChunksCache>();
+            ExecutionScope.Current?.RemoveExtension<PrecomputedDraftSnapshot>();
 
             instrumentation.DraftPayloadSaved(submissionId);
             return Result.Success();
@@ -255,6 +297,7 @@ public class BlobSubmissionInfrastructure(
             var chunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
             if (chunks.Count > 0)
             {
+                ExecutionScope.Current?.SetExtension(new ScopedDraftChunksCache(submissionId, chunks, HasTimestampedChunks: true));
                 return chunks;
             }
 
@@ -268,17 +311,58 @@ public class BlobSubmissionInfrastructure(
                 var timestamp = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(props.Value.Metadata, "last_saved_at_utc")
                                 ?? props.Value.LastModified;
 
-                return new SubmissionDraftItem[]
+                var legacyItems = new SubmissionDraftItem[]
                 {
                     new(legacyBlobName, timestamp, content, Encoding.UTF8.GetByteCount(content))
                 };
+                ExecutionScope.Current?.SetExtension(new ScopedDraftChunksCache(submissionId, legacyItems, HasTimestampedChunks: false));
+                return legacyItems;
             }
 
+            ExecutionScope.Current?.SetExtension(new ScopedDraftChunksCache(submissionId, Array.Empty<SubmissionDraftItem>(), HasTimestampedChunks: false));
             return Array.Empty<SubmissionDraftItem>();
         }
         catch (Exception ex)
         {
             instrumentation.StorageOperationFailed(nameof(GetDraftItemsAsync), ex.Message);
+            return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
+        }
+    }
+
+    public async Task<Result<(int Count, DateTimeOffset? LastDraftAtUtc)>> GetDraftSummaryAsync(
+        Guid submissionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
+            var exists = await container.ExistsAsync(cancellationToken);
+            if (exists is null || !exists.Value)
+            {
+                return (0, (DateTimeOffset?)null);
+            }
+
+            var (count, lastDraftAtUtc) = await GetDraftChunkSummaryMetadataOnlyAsync(container, submissionId, cancellationToken);
+            if (count > 0)
+            {
+                return (count, lastDraftAtUtc);
+            }
+
+            var legacyBlobName = options.Value.PayloadBlobNameFormat.FormatWith(new { submissionId });
+            var legacyBlob = container.GetBlobClient(legacyBlobName);
+            if ((await legacyBlob.ExistsAsync(cancellationToken))?.Value == true)
+            {
+                var props = await legacyBlob.GetPropertiesAsync(cancellationToken: cancellationToken);
+                var timestamp = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(props.Value.Metadata, "last_saved_at_utc")
+                                ?? props.Value.LastModified;
+                return (1, timestamp);
+            }
+
+            return (0, (DateTimeOffset?)null);
+        }
+        catch (Exception ex)
+        {
+            instrumentation.StorageOperationFailed(nameof(GetDraftSummaryAsync), ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
     }
@@ -379,7 +463,7 @@ public class BlobSubmissionInfrastructure(
         var processedContainer = blobServiceClient.GetBlobContainerClient(options.Value.ProcessedContainerName);
         var processedBlob = processedContainer.GetBlobClient(targetBlobName);
 
-        var uploadedBundleBlobs = new List<BlobClient>();
+        var uploadedBundleBlobs = new ConcurrentBag<BlobClient>();
         SubmissionSession? originalSessionSnapshot = null;
         var sessionUpdated = false;
         BlobLeaseClient? sessionLeaseClient = null;
@@ -416,22 +500,51 @@ public class BlobSubmissionInfrastructure(
                 return Error.Failure(ErrorCodes.PayloadEmpty, new { submissionId });
             }
 
-            var chunks = await GetDraftChunkItemsSafeAsync(payloadContainer, submissionId, cancellationToken);
             string draftContent;
+            int draftChunkCount;
             if (!string.IsNullOrWhiteSpace(overridePayloadJson))
             {
                 draftContent = overridePayloadJson;
-            }
-            else if (chunks.Count > 0)
-            {
-                var merged = DraftPayloadMerger.Merge(chunks);
-                draftContent = merged.IsSuccess
-                    ? merged.Value
-                    : (await draftBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+                if (ExecutionScope.Current is { } scopeChunks &&
+                    scopeChunks.TryGetExtension<ScopedDraftChunksCache>(out var cached) &&
+                    cached.SubmissionId == submissionId &&
+                    cached.HasTimestampedChunks)
+                {
+                    draftChunkCount = cached.Chunks.Count;
+                }
+                else
+                {
+                    var (metaCount, _) = await GetDraftChunkSummaryMetadataOnlyAsync(payloadContainer, submissionId, cancellationToken);
+                    draftChunkCount = metaCount;
+                }
             }
             else
             {
-                draftContent = (await draftBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+                List<SubmissionDraftItem> chunks;
+                if (ExecutionScope.Current is { } scopeChunks &&
+                    scopeChunks.TryGetExtension<ScopedDraftChunksCache>(out var cached) &&
+                    cached.SubmissionId == submissionId &&
+                    cached.HasTimestampedChunks)
+                {
+                    chunks = cached.Chunks.ToList();
+                }
+                else
+                {
+                    chunks = await GetDraftChunkItemsSafeAsync(payloadContainer, submissionId, cancellationToken);
+                }
+
+                draftChunkCount = chunks.Count;
+                if (chunks.Count > 0)
+                {
+                    var merged = DraftPayloadMerger.Merge(chunks);
+                    draftContent = merged.IsSuccess
+                        ? merged.Value
+                        : (await draftBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+                }
+                else
+                {
+                    draftContent = (await draftBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+                }
             }
 
             var promotedAtUtc = DateTimeOffset.UtcNow;
@@ -496,51 +609,63 @@ public class BlobSubmissionInfrastructure(
                 }
             }
 
-            // 2. Copy each clean binary to processed/{bundlePrefix}files/{fileId}_{sanitisedName}
-            var promotedManifestEntries = new List<PromotedSubmissionFileEntry>(promotionSnapshot.Count);
-            foreach (var item in promotionSnapshot)
-            {
-                var sourceContentBlob = payloadContainer.GetBlobClient(item.ContentBlobName);
-                var targetFileBlob = processedContainer.GetBlobClient(item.TargetBlobName);
-
-                await using var sourceStream = await sourceContentBlob.OpenReadAsync(
-                    new BlobOpenReadOptions(allowModifications: false),
-                    cancellationToken);
-
-                var fileUploadOptions = new BlobUploadOptions
+            // 2. Copy each clean binary to processed/{bundlePrefix}files/{fileId}_{sanitisedName} in bounded parallel
+            var promotedManifestBag = new ConcurrentBag<PromotedSubmissionFileEntry>();
+            await Parallel.ForEachAsync(
+                promotionSnapshot,
+                new ParallelOptions
                 {
-                    HttpHeaders = new BlobHttpHeaders
-                    {
-                        ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType
-                    },
-                    Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["file_id"] = item.Envelope.FileId.ToString(),
-                        ["submission_id"] = submissionId.ToString(),
-                        ["sha256"] = item.Envelope.OriginalSha256 ?? string.Empty
-                    }
-                };
-
-                await targetFileBlob.UploadAsync(sourceStream, fileUploadOptions, cancellationToken);
-                uploadedBundleBlobs.Add(targetFileBlob);
-
-                promotedManifestEntries.Add(new PromotedSubmissionFileEntry
+                    MaxDegreeOfParallelism = 8,
+                    CancellationToken = cancellationToken
+                },
+                async (item, ct) =>
                 {
-                    FileId = item.Envelope.FileId,
-                    FileName = item.Envelope.SanitisedFileName,
-                    Extension = item.Envelope.Extension,
-                    ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType,
-                    ActualSizeBytes = item.Envelope.EffectiveSizeBytes,
-                    Sha256 = item.Envelope.OriginalSha256 ?? string.Empty,
-                    RelativePath = item.RelativePath,
-                    Category = item.Envelope.Category,
-                    ClientMetadata = item.Envelope.ClientMetadata,
-                    ExtractedMetadata = item.Envelope.ExtractedMetadata,
-                    CreatedAtUtc = item.Envelope.CreatedAtUtc,
-                    ReadyAtUtc = item.Envelope.ReadyAtUtc,
-                    PromotedAtUtc = promotedAtUtc
+                    var sourceContentBlob = payloadContainer.GetBlobClient(item.ContentBlobName);
+                    var targetFileBlob = processedContainer.GetBlobClient(item.TargetBlobName);
+
+                    await using var sourceStream = await sourceContentBlob.OpenReadAsync(
+                        new BlobOpenReadOptions(allowModifications: false),
+                        ct);
+
+                    var fileUploadOptions = new BlobUploadOptions
+                    {
+                        HttpHeaders = new BlobHttpHeaders
+                        {
+                            ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType
+                        },
+                        Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["file_id"] = item.Envelope.FileId.ToString(),
+                            ["submission_id"] = submissionId.ToString(),
+                            ["sha256"] = item.Envelope.OriginalSha256 ?? string.Empty
+                        }
+                    };
+
+                    await targetFileBlob.UploadAsync(sourceStream, fileUploadOptions, ct);
+                    uploadedBundleBlobs.Add(targetFileBlob);
+
+                    promotedManifestBag.Add(new PromotedSubmissionFileEntry
+                    {
+                        FileId = item.Envelope.FileId,
+                        FileName = item.Envelope.SanitisedFileName,
+                        Extension = item.Envelope.Extension,
+                        ContentType = item.Envelope.DetectedContentType ?? item.Envelope.DeclaredContentType,
+                        ActualSizeBytes = item.Envelope.EffectiveSizeBytes,
+                        Sha256 = item.Envelope.OriginalSha256 ?? string.Empty,
+                        RelativePath = item.RelativePath,
+                        Category = item.Envelope.Category,
+                        ClientMetadata = item.Envelope.ClientMetadata,
+                        ExtractedMetadata = item.Envelope.ExtractedMetadata,
+                        CreatedAtUtc = item.Envelope.CreatedAtUtc,
+                        ReadyAtUtc = item.Envelope.ReadyAtUtc,
+                        PromotedAtUtc = promotedAtUtc
+                    });
                 });
-            }
+
+            var promotedManifestEntries = promotedManifestBag
+                .OrderBy(e => e.CreatedAtUtc)
+                .ThenBy(e => e.FileId)
+                .ToList();
 
             // 3. Write processed/{bundlePrefix}manifest.json from the exact promoted snapshot
             if (promotedManifestEntries.Count > 0 || rejectedManifestEntries.Count > 0)
@@ -606,6 +731,7 @@ public class BlobSubmissionInfrastructure(
 
                 await UploadSessionBlobAsync(sessionBlob, session, cancellationToken, sessionLeaseId);
                 sessionUpdated = true;
+                ExecutionScope.Current?.SetExtension(session);
 
                 // Write session envelope copy inside the self-contained processed bundle folder
                 var bundleSessionBlob = processedContainer.GetBlobClient(
@@ -643,9 +769,9 @@ public class BlobSubmissionInfrastructure(
                 metadata["resolved_semantic_version"] = resolvedSemanticVersion.Trim();
             }
 
-            if (chunks.Count > 0)
+            if (draftChunkCount > 0)
             {
-                metadata["draft_chunk_count"] = chunks.Count.ToString(CultureInfo.InvariantCulture);
+                metadata["draft_chunk_count"] = draftChunkCount.ToString(CultureInfo.InvariantCulture);
             }
 
             if (!string.IsNullOrWhiteSpace(identifierValue))
@@ -670,20 +796,27 @@ public class BlobSubmissionInfrastructure(
                 uploadedBundleBlobs.Add(processedBlob);
             }
 
-            // 7. Transition promoted file envelopes to Promoted ONLY after payload.json succeeds
+            // 7. Transition promoted file envelopes to Promoted ONLY after payload.json succeeds (in bounded parallel)
             if (fileStore is not null && promotionSnapshot.Count > 0)
             {
-                foreach (var item in promotionSnapshot)
-                {
-                    item.Envelope.MarkPromoted(promotedAtUtc, item.TargetBlobName);
-                    var envSave = await fileStore.SaveEnvelopeAsync(item.Envelope, expectedETag: item.ETag, cancellationToken);
-                    if (envSave.IsFailure)
+                await Parallel.ForEachAsync(
+                    promotionSnapshot,
+                    new ParallelOptions
                     {
-                        instrumentation.StorageOperationFailed(
-                            nameof(ISubmissionFileStore.SaveEnvelopeAsync),
-                            envSave.Error.Description ?? envSave.Error.Code);
-                    }
-                }
+                        MaxDegreeOfParallelism = 8,
+                        CancellationToken = cancellationToken
+                    },
+                    async (item, ct) =>
+                    {
+                        item.Envelope.MarkPromoted(promotedAtUtc, item.TargetBlobName);
+                        var envSave = await fileStore.SaveEnvelopeAsync(item.Envelope, expectedETag: item.ETag, ct);
+                        if (envSave.IsFailure)
+                        {
+                            instrumentation.StorageOperationFailed(
+                                nameof(ISubmissionFileStore.SaveEnvelopeAsync),
+                                envSave.Error.Description ?? envSave.Error.Code);
+                        }
+                    });
             }
 
             // Best-effort cleanup of the working draft.json snapshot; timestamped chunks under drafts/ remain for Admin inspection
@@ -775,7 +908,7 @@ public class BlobSubmissionInfrastructure(
         BlobContainerClient processedContainer,
         Guid submissionId,
         string bundlePrefix,
-        List<BlobClient> uploadedBundleBlobs,
+        ConcurrentBag<BlobClient> uploadedBundleBlobs,
         CancellationToken cancellationToken)
     {
         var auditPrefix = SubmissionBlobPathResolver.ResolveAuditPrefix(options.Value.AuditBlobPrefixFormat, submissionId);
@@ -785,6 +918,81 @@ public class BlobSubmissionInfrastructure(
             return;
         }
 
+        var auditItems = new List<BlobItem>();
+        await foreach (var blobItem in blobs)
+        {
+            if (blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                auditItems.Add(blobItem);
+            }
+        }
+
+        if (auditItems.Count == 0)
+        {
+            return;
+        }
+
+        await Parallel.ForEachAsync(
+            auditItems,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 8,
+                CancellationToken = cancellationToken
+            },
+            async (blobItem, ct) =>
+            {
+                var sourceBlob = payloadContainer.GetBlobClient(blobItem.Name);
+                if (sourceBlob is null)
+                {
+                    return;
+                }
+
+                var download = await sourceBlob.DownloadContentAsync(ct);
+                if (download?.Value is null)
+                {
+                    return;
+                }
+
+                var fileName = blobItem.Name.StartsWith(auditPrefix, StringComparison.OrdinalIgnoreCase)
+                    ? blobItem.Name[auditPrefix.Length..]
+                    : Path.GetFileName(blobItem.Name);
+
+                var targetName = SubmissionBlobPathResolver.BuildProcessedAuditBlobName(bundlePrefix, fileName);
+                var targetBlob = processedContainer.GetBlobClient(targetName);
+                if (targetBlob is null)
+                {
+                    return;
+                }
+
+                var bytes = download.Value.Content.ToArray();
+                using var copyStream = new MemoryStream(bytes);
+                var uploadOptions = new BlobUploadOptions
+                {
+                    HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
+                    Metadata = blobItem.Metadata is { Count: > 0 }
+                        ? new Dictionary<string, string>(blobItem.Metadata)
+                        : null
+                };
+
+                await targetBlob.UploadAsync(copyStream, uploadOptions, ct);
+                uploadedBundleBlobs.Add(targetBlob);
+            });
+    }
+
+    private async Task<(int Count, DateTimeOffset? LastDraftAtUtc)> GetDraftChunkSummaryMetadataOnlyAsync(
+        BlobContainerClient container,
+        Guid submissionId,
+        CancellationToken cancellationToken)
+    {
+        var prefix = SubmissionBlobPathResolver.ResolveDraftPrefix(options.Value.DraftBlobPrefixFormat, submissionId);
+        var blobs = container.GetBlobsAsync(traits: BlobTraits.Metadata, states: BlobStates.None, prefix: prefix, cancellationToken: cancellationToken);
+        if (blobs is null)
+        {
+            return (0, null);
+        }
+
+        var count = 0;
+        DateTimeOffset? latest = null;
         await foreach (var blobItem in blobs)
         {
             if (!blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -792,42 +1000,17 @@ public class BlobSubmissionInfrastructure(
                 continue;
             }
 
-            var sourceBlob = payloadContainer.GetBlobClient(blobItem.Name);
-            if (sourceBlob is null)
+            count++;
+            var createdAt = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(blobItem.Metadata, "created_at_utc")
+                            ?? blobItem.Properties.CreatedOn
+                            ?? blobItem.Properties.LastModified;
+            if (createdAt.HasValue && (!latest.HasValue || createdAt.Value > latest.Value))
             {
-                continue;
+                latest = createdAt.Value;
             }
-
-            var download = await sourceBlob.DownloadContentAsync(cancellationToken);
-            if (download?.Value is null)
-            {
-                continue;
-            }
-
-            var fileName = blobItem.Name.StartsWith(auditPrefix, StringComparison.OrdinalIgnoreCase)
-                ? blobItem.Name[auditPrefix.Length..]
-                : Path.GetFileName(blobItem.Name);
-
-            var targetName = SubmissionBlobPathResolver.BuildProcessedAuditBlobName(bundlePrefix, fileName);
-            var targetBlob = processedContainer.GetBlobClient(targetName);
-            if (targetBlob is null)
-            {
-                continue;
-            }
-
-            var bytes = download.Value.Content.ToArray();
-            using var copyStream = new MemoryStream(bytes);
-            var uploadOptions = new BlobUploadOptions
-            {
-                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
-                Metadata = blobItem.Metadata is { Count: > 0 }
-                    ? new Dictionary<string, string>(blobItem.Metadata)
-                    : null
-            };
-
-            await targetBlob.UploadAsync(copyStream, uploadOptions, cancellationToken);
-            uploadedBundleBlobs.Add(targetBlob);
         }
+
+        return (count, latest);
     }
 
     private async Task<List<SubmissionDraftItem>> GetDraftChunkItemsSafeAsync(
@@ -842,28 +1025,44 @@ public class BlobSubmissionInfrastructure(
             return [];
         }
 
-        var items = new List<SubmissionDraftItem>();
+        var blobItems = new List<BlobItem>();
         await foreach (var blobItem in blobs)
         {
-            if (!blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            if (blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             {
-                continue;
+                blobItems.Add(blobItem);
             }
-
-            var blobClient = container.GetBlobClient(blobItem.Name);
-            var download = await blobClient.DownloadContentAsync(cancellationToken);
-            var content = download.Value.Content.ToString();
-            var createdAt = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(blobItem.Metadata, "created_at_utc")
-                            ?? blobItem.Properties.CreatedOn
-                            ?? blobItem.Properties.LastModified
-                            ?? DateTimeOffset.UtcNow;
-
-            items.Add(new SubmissionDraftItem(
-                BlobName: blobItem.Name,
-                CreatedAtUtc: createdAt,
-                PayloadJson: content,
-                SizeBytes: blobItem.Properties.ContentLength ?? Encoding.UTF8.GetByteCount(content)));
         }
+
+        if (blobItems.Count == 0)
+        {
+            return [];
+        }
+
+        var items = new ConcurrentBag<SubmissionDraftItem>();
+        await Parallel.ForEachAsync(
+            blobItems,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 8,
+                CancellationToken = cancellationToken
+            },
+            async (blobItem, ct) =>
+            {
+                var blobClient = container.GetBlobClient(blobItem.Name);
+                var download = await blobClient.DownloadContentAsync(ct);
+                var content = download.Value.Content.ToString();
+                var createdAt = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(blobItem.Metadata, "created_at_utc")
+                                ?? blobItem.Properties.CreatedOn
+                                ?? blobItem.Properties.LastModified
+                                ?? DateTimeOffset.UtcNow;
+
+                items.Add(new SubmissionDraftItem(
+                    BlobName: blobItem.Name,
+                    CreatedAtUtc: createdAt,
+                    PayloadJson: content,
+                    SizeBytes: blobItem.Properties.ContentLength ?? Encoding.UTF8.GetByteCount(content)));
+            });
 
         return items
             .OrderBy(i => i.BlobName, StringComparer.Ordinal)
@@ -941,7 +1140,7 @@ public class BlobSubmissionInfrastructure(
         return await chunkBlob.UploadAsync(stream, uploadOptions, cancellationToken);
     }
 
-    private static async Task RollbackBundleBlobsAsync(IReadOnlyList<BlobClient> uploadedBlobs)
+    private static async Task RollbackBundleBlobsAsync(IReadOnlyCollection<BlobClient> uploadedBlobs)
     {
         if (uploadedBlobs.Count == 0)
         {

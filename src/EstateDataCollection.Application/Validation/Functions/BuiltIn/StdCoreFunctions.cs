@@ -338,7 +338,24 @@ public sealed class WordCountFunction : IBuiltInRuleFunction
             return 0L;
         }
 
-        return (long)s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        // Zero-allocation span scan counting whitespace-separated tokens.
+        var span = s.AsSpan();
+        var count = 0L;
+        var inWord = false;
+        for (var i = 0; i < span.Length; i++)
+        {
+            if (char.IsWhiteSpace(span[i]))
+            {
+                inWord = false;
+            }
+            else if (!inWord)
+            {
+                inWord = true;
+                count++;
+            }
+        }
+
+        return count;
     }
 }
 
@@ -395,6 +412,8 @@ public sealed class IsUniqueFunction : IBuiltInRuleFunction
 public sealed class MatchesFunction : IBuiltInRuleFunction
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
+    private const int MaxCachedRegexPatterns = 512;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex> PatternCache = new(StringComparer.Ordinal);
 
     public RuleFunctionDescriptor Descriptor { get; } = new(
         "matches", StdCoreFunctions.Category, 2, 2, ["value", "pattern"],
@@ -409,7 +428,8 @@ public sealed class MatchesFunction : IBuiltInRuleFunction
 
         try
         {
-            return Regex.IsMatch(text, pattern, RegexOptions.CultureInvariant, RegexTimeout);
+            var regex = GetOrCreateRegex(pattern);
+            return regex.IsMatch(text);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -419,6 +439,22 @@ public sealed class MatchesFunction : IBuiltInRuleFunction
         {
             return false;
         }
+    }
+
+    private static Regex GetOrCreateRegex(string pattern)
+    {
+        if (PatternCache.TryGetValue(pattern, out var cached))
+        {
+            return cached;
+        }
+
+        var created = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
+        if (PatternCache.Count < MaxCachedRegexPatterns)
+        {
+            PatternCache.TryAdd(pattern, created);
+        }
+
+        return created;
     }
 }
 

@@ -28,6 +28,25 @@ public interface ISubmissionInfrastructure : IInfrastructure
         return Task.FromResult(Result<IReadOnlyList<SubmissionDraftItem>>.Success(Array.Empty<SubmissionDraftItem>()));
     }
 
+    /// <summary>
+    /// Returns draft chunk count and latest draft timestamp without downloading chunk payload bodies.
+    /// Defaults to delegating to <see cref="GetDraftItemsAsync"/> for non-blob implementations and mocks.
+    /// </summary>
+    async Task<Result<(int Count, DateTimeOffset? LastDraftAtUtc)>> GetDraftSummaryAsync(
+        Guid submissionId,
+        CancellationToken cancellationToken = default)
+    {
+        var items = await GetDraftItemsAsync(submissionId, cancellationToken);
+        if (items.IsFailure)
+        {
+            return items.Error;
+        }
+
+        var count = items.Value.Count;
+        DateTimeOffset? last = count > 0 ? items.Value[^1].CreatedAtUtc : null;
+        return (count, last);
+    }
+
     Task<Result<string>> PromoteToProcessedAsync(
         Guid submissionId,
         string? identifierType,

@@ -46,10 +46,12 @@ public class GetSubmissionStatusUseCase(
 
         var session = sessionResult.Value;
 
-        var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-
         if (session.IsFinalised)
         {
+            var summaryResult = await infrastructure.GetDraftSummaryAsync(request.SubmissionId, cancellationToken);
+            var finalisedDraftCount = summaryResult is { IsSuccess: true } ? summaryResult.Value.Count : 0;
+            var finalisedLastDraftAtUtc = summaryResult is { IsSuccess: true } ? summaryResult.Value.LastDraftAtUtc : null;
+
             var finalisedFileReadiness = await EvaluateFileReadinessBestEffortAsync(
                 session,
                 schemaMetadata: null,
@@ -60,7 +62,7 @@ public class GetSubmissionStatusUseCase(
                 isFinalised: true,
                 finalisedAtUtc: session.FinalisedAtUtc,
                 hasDraftPayload: false,
-                draftCount: inventory.Count,
+                draftCount: finalisedDraftCount,
                 pendingErrors: []);
 
             ExecutionScope.Current?.SetAuditOutcome(
@@ -87,13 +89,15 @@ public class GetSubmissionStatusUseCase(
                 PendingErrors: [],
                 Identifier: session.IdentifierValue,
                 IdentifierType: session.IdentifierType,
-                DraftCount: inventory.Count,
-                LastDraftAtUtc: inventory.LastDraftAtUtc,
+                DraftCount: finalisedDraftCount,
+                LastDraftAtUtc: finalisedLastDraftAtUtc,
                 NextSteps: finalisedGuidance.NextSteps,
                 Summary: finalisedGuidance.Summary,
                 Issues: ValidationIssuesHelper.EmptyIssues,
                 FilesSummary: finalisedFileReadiness?.Summary);
         }
+
+        var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
 
         Result<string>? preloadedSingleDraft = null;
         if (inventory.Count == 0)
