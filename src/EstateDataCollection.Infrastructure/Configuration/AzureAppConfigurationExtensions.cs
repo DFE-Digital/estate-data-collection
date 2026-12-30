@@ -28,7 +28,13 @@ public static class AzureAppConfigurationExtensions
         
         services.AddAzureAppConfiguration();
 
-        var cred = options.LocalCredential ?? new DefaultAzureCredential();
+        var managedIdentityClientId = Environment.GetEnvironmentVariable("AZURE_CLIENT_ID");
+        var cred = options.LocalCredential ?? new DefaultAzureCredential(new DefaultAzureCredentialOptions
+        {
+            ManagedIdentityClientId = string.IsNullOrWhiteSpace(managedIdentityClientId)
+                ? null
+                : managedIdentityClientId.Trim()
+        });
 
         builder.AddAzureAppConfiguration(config =>
         {

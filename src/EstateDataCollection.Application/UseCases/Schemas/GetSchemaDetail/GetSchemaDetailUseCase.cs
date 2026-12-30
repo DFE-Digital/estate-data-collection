@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Schemas;
@@ -11,7 +12,8 @@ namespace EstateDataCollection.Application.UseCases.Schemas.GetSchemaDetail;
 public sealed class GetSchemaDetailUseCase(
     ISchemaRegistry schemaRegistry,
     GetSchemaDetailUseCaseInstrumentation instrumentation,
-    IPayloadValidationService validationService
+    IPayloadValidationService validationService,
+    IActorContext? actorContext = null
 ) : IUseCase<SchemaVersionDetail, GetSchemaDetailRequest>
 {
     public async Task<Result<SchemaVersionDetail>> ExecuteAsync(
@@ -44,6 +46,19 @@ public sealed class GetSchemaDetailUseCase(
                 includeRetired: request.IncludeRetired))
         {
             return Error.NotFound(ErrorCodes.SchemaNotFound, new { request.SchemaName, request.Version });
+        }
+
+        if (actorContext?.ActorEnvelope is { } envelope)
+        {
+            if (!envelope.IsContractGroupAllowed(metadata.Group))
+            {
+                return Error.Forbidden(ErrorCodes.OrganisationContractGroupNotAllowed, new { ContractGroup = metadata.Group });
+            }
+
+            if (!envelope.IsSchemaAllowed(metadata.Name))
+            {
+                return Error.Forbidden(ErrorCodes.OrganisationSchemaNotAllowed, new { SchemaName = metadata.Name });
+            }
         }
 
         var fields = !string.IsNullOrWhiteSpace(metadata.RawJsonSchema)

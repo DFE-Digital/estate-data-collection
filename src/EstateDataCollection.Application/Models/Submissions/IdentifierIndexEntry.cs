@@ -11,4 +11,5 @@ public sealed record IdentifierIndexEntry(
     SubmissionLifecycleState Status,
     DateTimeOffset UpdatedAtUtc,
     string? PayloadPath = null,
-    string? ProcessedBundlePrefix = null);
+    string? ProcessedBundlePrefix = null,
+    string? OwnerOrgKey = null);

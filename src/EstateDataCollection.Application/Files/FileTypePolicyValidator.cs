@@ -229,6 +229,9 @@ public sealed class FileTypePolicyValidator(
                     new { Message = FileMessages.TooManyClientMetadataEntries(_options.MaxClientMetadataEntries) });
             }
 
+            const int maxClientMetadataKeyLength = 64;
+            const int maxClientMetadataValueLength = 512;
+
             sanitisedMetadata = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (k, v) in clientMetadata)
             {
@@ -237,7 +240,24 @@ public sealed class FileTypePolicyValidator(
                     continue;
                 }
 
-                sanitisedMetadata[k.Trim()] = (v ?? string.Empty).Trim();
+                var trimmedKey = k.Trim();
+                var trimmedVal = (v ?? string.Empty).Trim();
+
+                if (trimmedKey.Length > maxClientMetadataKeyLength)
+                {
+                    return Error.Validation(
+                        ErrorCodes.FileNameInvalid,
+                        new { Message = $"Client metadata key exceeds maximum allowed length of {maxClientMetadataKeyLength} characters." });
+                }
+
+                if (trimmedVal.Length > maxClientMetadataValueLength)
+                {
+                    return Error.Validation(
+                        ErrorCodes.FileNameInvalid,
+                        new { Message = $"Client metadata value for '{trimmedKey}' exceeds maximum allowed length of {maxClientMetadataValueLength} characters." });
+                }
+
+                sanitisedMetadata[trimmedKey] = trimmedVal;
             }
         }
 

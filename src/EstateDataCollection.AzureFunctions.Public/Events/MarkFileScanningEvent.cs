@@ -47,10 +47,15 @@ public sealed class MarkFileScanningEvent(
             return;
         }
 
+        var expectedHost = LandingEventGridParser.ResolveExpectedBlobHost(
+            landingOptions.Value.BlobEndpoint,
+            landingOptions.Value.AccountName);
+
         if (!LandingEventGridParser.TryParseBlobCreatedTarget(
                 gridEvent,
                 landingOptions.Value.ContainerName,
-                out var target) ||
+                out var target,
+                expectedHost) ||
             target is null)
         {
             logger?.LogWarning(

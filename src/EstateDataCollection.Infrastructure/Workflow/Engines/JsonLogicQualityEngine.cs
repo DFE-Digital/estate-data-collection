@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,6 +9,7 @@ using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using Json.Logic;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -18,6 +18,8 @@ namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 {
     private const int MaxAstDepth = 64;
+    private const int MaxNormalizedAstCacheEntries = 8_192;
+    private static readonly TimeSpan NormalizedAstCacheSlidingExpiration = TimeSpan.FromMinutes(30);
 
     private static readonly object RegistryLock = new();
     private static readonly AsyncLocal<IRuleFunctionRegistry?> ActiveFunctionRegistry = new();
@@ -31,7 +33,7 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 
     private readonly ValidationOptions _options;
     private readonly IRuleFunctionRegistry _functionRegistry;
-    private readonly ConcurrentDictionary<string, JsonNode> _normalizedAstCache = new(StringComparer.Ordinal);
+    private readonly MemoryCache _normalizedAstCache = new(new MemoryCacheOptions { SizeLimit = MaxNormalizedAstCacheEntries });
 
     static JsonLogicQualityEngine()
     {
@@ -94,7 +96,18 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         try
         {
             var rawKey = assertion.ToJsonString();
-            var normalizedBase = _normalizedAstCache.GetOrAdd(rawKey, _ => NormaliseRuleNode(assertion));
+            if (!_normalizedAstCache.TryGetValue(rawKey, out JsonNode? normalizedBase) || normalizedBase is null)
+            {
+                normalizedBase = NormaliseRuleNode(assertion);
+                _normalizedAstCache.Set(
+                    rawKey,
+                    normalizedBase,
+                    new MemoryCacheEntryOptions
+                    {
+                        Size = 1,
+                        SlidingExpiration = NormalizedAstCacheSlidingExpiration
+                    });
+            }
 
             // Bind dynamic string/timestamp comparisons and .length properties against the current context
             var boundAst = BindContextAwareOperations(normalizedBase, enrichedContextNode);

@@ -37,10 +37,34 @@ jobs:
           - 10002:10002
 
     steps:
+      - name: Validate Commit SHA Format
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+        run: |
+          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::Invalid commit_sha '$COMMIT_SHA': must be 7 to 40 hexadecimal characters."
+            exit 1
+          fi
+
       - name: Checkout Target Commit
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Verify Commit Ancestry on Main (Prod Gate)
+        if: inputs.target_environment == 'Prod'
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          git fetch origin main --depth=200 || true
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" origin/main; then
+            echo "::error::Refusing Prod deployment: commit $COMMIT_SHA is not an ancestor of origin/main."
+            exit 1
+          fi
 
       - name: Setup, Test & Package
         id: build

@@ -112,8 +112,24 @@ public sealed class CrossSubmissionEnrichmentWorkflowStep(
                 }
 
                 var currentId = context.SubmissionId ?? Guid.Empty;
+                string? currentOwnerOrgKey = null;
+                if (context.TryGetItem<ActorContextItem>(out var actorItem) &&
+                    actorItem?.Actor is { IsAuthenticated: true })
+                {
+                    currentOwnerOrgKey = actorItem.Actor.OrganisationKey;
+                }
+
+                if (string.IsNullOrWhiteSpace(currentOwnerOrgKey) &&
+                    context.TryGetItem<SubmissionSessionContextItem>(out var sessionItem))
+                {
+                    currentOwnerOrgKey = sessionItem?.Session?.OwnerOrgKey;
+                }
+
                 var siblings = entriesResult.Value
                     .Where(e => e.SubmissionId != currentId)
+                    .Where(e => string.IsNullOrWhiteSpace(currentOwnerOrgKey) ||
+                                (!string.IsNullOrWhiteSpace(e.OwnerOrgKey) &&
+                                 string.Equals(e.OwnerOrgKey, currentOwnerOrgKey, StringComparison.OrdinalIgnoreCase)))
                     .OrderByDescending(e => e.UpdatedAtUtc)
                     .ToList();
 

@@ -6,8 +6,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
 
 concurrency:
   group: ci-pr-${{ github.event.pull_request.number || github.ref }}
@@ -17,6 +15,15 @@ jobs:
   test-and-verify:
     name: Build & Test PR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      calver-version: ${{ steps.build.outputs.calver-version }}
+      full-version: ${{ steps.build.outputs.full-version }}
+      tests-total: ${{ steps.build.outputs.tests-total }}
+      tests-passed: ${{ steps.build.outputs.tests-passed }}
+      tests-failed: ${{ steps.build.outputs.tests-failed }}
+      tests-duration: ${{ steps.build.outputs.tests-duration }}
     services:
       azurite:
         image: mcr.microsoft.com/azure-storage/azurite:latest
@@ -37,36 +44,61 @@ jobs:
           commit-sha: ${{ github.sha }}
 
       - name: Generate Job Summary
+        env:
+          CALVER_VERSION: ${{ steps.build.outputs.calver-version }}
+          FULL_VERSION: ${{ steps.build.outputs.full-version }}
+          TESTS_TOTAL: ${{ steps.build.outputs.tests-total }}
+          TESTS_PASSED: ${{ steps.build.outputs.tests-passed }}
+          TESTS_FAILED: ${{ steps.build.outputs.tests-failed }}
+          TESTS_DURATION: ${{ steps.build.outputs.tests-duration }}
+          PUBLIC_PKG: ${{ steps.build.outputs.public-package-path }}
+          ADMIN_PKG: ${{ steps.build.outputs.admin-package-path }}
         run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          ## PR Test & Verification Summary
-          
-          | Metric | Value |
-          | :--- | :--- |
-          | **CalVer Candidate** | `${{ steps.build.outputs.calver-version }}` |
-          | **Informational Version** | `${{ steps.build.outputs.full-version }}` |
-          | **Total Tests** | `${{ steps.build.outputs.tests-total }}` |
-          | **Passed** | `${{ steps.build.outputs.tests-passed }}` |
-          | **Failed** | `${{ steps.build.outputs.tests-failed }}` |
-          | **Duration** | `${{ steps.build.outputs.tests-duration }}` |
-          | **Public Artifact** | `${{ steps.build.outputs.public-package-path }}` |
-          | **Admin Artifact** | `${{ steps.build.outputs.admin-package-path }}` |
-          | **Packaging** | `.NET 10 Self-Contained Linux x64 Verified` |
-          EOF
+          {
+            echo "## PR Test & Verification Summary"
+            echo ""
+            echo "| Metric | Value |"
+            echo "| :--- | :--- |"
+            echo "| **CalVer Candidate** | \`${CALVER_VERSION}\` |"
+            echo "| **Informational Version** | \`${FULL_VERSION}\` |"
+            echo "| **Total Tests** | \`${TESTS_TOTAL}\` |"
+            echo "| **Passed** | \`${TESTS_PASSED}\` |"
+            echo "| **Failed** | \`${TESTS_FAILED}\` |"
+            echo "| **Duration** | \`${TESTS_DURATION}\` |"
+            echo "| **Public Artifact** | \`${PUBLIC_PKG}\` |"
+            echo "| **Admin Artifact** | \`${ADMIN_PKG}\` |"
+            echo "| **Packaging** | \`.NET 10 Self-Contained Linux x64 Verified\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
+  comment-pr:
+    name: Post PR Test Summary
+    needs: test-and-verify
+    if: always() && (needs.test-and-verify.result == 'success' || needs.test-and-verify.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
       - name: Post or Update PR Sticky Comment
         uses: actions/github-script@v9
+        env:
+          CALVER: ${{ needs.test-and-verify.outputs.calver-version }}
+          PASSED: ${{ needs.test-and-verify.outputs.tests-passed }}
+          TOTAL: ${{ needs.test-and-verify.outputs.tests-total }}
+          FAILED: ${{ needs.test-and-verify.outputs.tests-failed }}
+          DURATION: ${{ needs.test-and-verify.outputs.tests-duration }}
         with:
           script: |
             const marker = '<!-- edc-pr-test-status -->';
-            const calver = '${{ steps.build.outputs.calver-version }}';
-            const passed = '${{ steps.build.outputs.tests-passed }}';
-            const total = '${{ steps.build.outputs.tests-total }}';
-            const failed = '${{ steps.build.outputs.tests-failed }}';
-            const duration = '${{ steps.build.outputs.tests-duration }}';
+            const calver = process.env.CALVER || 'N/A';
+            const passed = process.env.PASSED || '0';
+            const total = process.env.TOTAL || '0';
+            const failed = process.env.FAILED || '0';
+            const duration = process.env.DURATION || 'N/A';
             const sha = context.sha.substring(0, 7);
             
-            const isFailed = parseInt(failed) > 0;
+            const isFailed = parseInt(failed, 10) > 0;
             const statusIcon = isFailed ? '**FAILED**' : '**PASSED**';
             
             const body = `${marker}

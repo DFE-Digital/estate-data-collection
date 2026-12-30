@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.UseCases;
 using EstateDataCollection.Application.UseCases.Schemas.SignOffSchema;
 using EstateDataCollection.AzureFunctions.Admin.Models.Dtos;
@@ -10,6 +11,7 @@ using EstateDataCollection.Common.Web.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
@@ -49,10 +51,20 @@ public sealed class PatchSignOffSchemaEndpoint(
         int version,
         CancellationToken cancellationToken)
     {
+        // Security (M-02): Derive sign-off identity from authenticated Entra principal when present
+        // so automation callers cannot forge arbitrary SignedOffBy attribution in audit metadata.
+        var userContext = http.HttpContext?.RequestServices?.GetService<IUserContext>();
+        var authenticatedIdentity = userContext is { IsAuthenticated: true }
+            ? !string.IsNullOrWhiteSpace(userContext.Email) ? userContext.Email.Trim()
+                : !string.IsNullOrWhiteSpace(userContext.DisplayName) ? userContext.DisplayName.Trim()
+                : !string.IsNullOrWhiteSpace(userContext.UserId) ? userContext.UserId.Trim()
+                : null
+            : null;
+
         var rawBody = await http.ReadRequestBodyAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(rawBody))
         {
-            return new SignOffSchemaRequest(schemaName, version, string.Empty);
+            return new SignOffSchemaRequest(schemaName, version, authenticatedIdentity ?? string.Empty);
         }
 
         var dtoResult = DeserialiseJson<SignOffSchemaBodyDto>(rawBody, ErrorMessages.InvalidSignOffRequestBody);
@@ -61,6 +73,6 @@ public sealed class PatchSignOffSchemaEndpoint(
             return dtoResult.Error;
         }
 
-        return new SignOffSchemaRequest(schemaName, version, dtoResult.Value.SignedOffBy ?? string.Empty);
+        return new SignOffSchemaRequest(schemaName, version, authenticatedIdentity ?? dtoResult.Value.SignedOffBy ?? string.Empty);
     }
 }

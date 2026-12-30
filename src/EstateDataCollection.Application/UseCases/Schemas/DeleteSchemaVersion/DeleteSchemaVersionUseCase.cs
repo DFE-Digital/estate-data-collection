@@ -2,6 +2,7 @@ using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 
 namespace EstateDataCollection.Application.UseCases.Schemas.DeleteSchemaVersion;
 
@@ -18,6 +19,12 @@ public sealed class DeleteSchemaVersionUseCase(
             return Error.Validation(
                 ErrorCodes.SchemaInvalidSchedule,
                 SchemaValidationMessages.SchemaNameAndPositiveVersionRequired);
+        }
+
+        var schemaNameCheck = SchemaNameValidator.Validate(request.SchemaName);
+        if (schemaNameCheck.IsFailure)
+        {
+            return schemaNameCheck.Error;
         }
 
         var deleteResult = await schemaRegistry.DeleteSchemaVersionAsync(

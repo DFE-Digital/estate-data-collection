@@ -47,22 +47,27 @@ runs:
     - name: Deploy Function App Zip
       id: deploy
       shell: bash
+      env:
+        PACKAGE_PATH: ${{ inputs.package-path }}
+        FUNCTION_APP_NAME: ${{ inputs.function-app-name }}
+        RESOURCE_GROUP: ${{ inputs.resource-group }}
+        ENVIRONMENT_NAME: ${{ inputs.environment-name }}
       run: |
-        echo "Deploying ${{ inputs.package-path }} to ${{ inputs.function-app-name }} in ${{ inputs.resource-group }} (${{ inputs.environment-name }})"
+        echo "Deploying ${PACKAGE_PATH} to ${FUNCTION_APP_NAME} in ${RESOURCE_GROUP} (${ENVIRONMENT_NAME})"
         
         az functionapp deployment source config-zip \
-          --resource-group "${{ inputs.resource-group }}" \
-          --name "${{ inputs.function-app-name }}" \
-          --src "${{ inputs.package-path }}"
+          --resource-group "${RESOURCE_GROUP}" \
+          --name "${FUNCTION_APP_NAME}" \
+          --src "${PACKAGE_PATH}"
         
         HOSTNAME=$(az resource show \
-          --resource-group "${{ inputs.resource-group }}" \
+          --resource-group "${RESOURCE_GROUP}" \
           --resource-type Microsoft.Web/sites \
-          --name "${{ inputs.function-app-name }}" \
+          --name "${FUNCTION_APP_NAME}" \
           --query properties.defaultHostName -o tsv)
         
         if [ -z "$HOSTNAME" ]; then
-          HOSTNAME="${{ inputs.function-app-name }}.azurewebsites.net"
+          HOSTNAME="${FUNCTION_APP_NAME}.azurewebsites.net"
         fi
         
         APP_URL="https://${HOSTNAME}"
@@ -71,9 +76,10 @@ runs:
 
     - name: Smoke Test & Health Check
       shell: bash
+      env:
+        APP_URL: ${{ steps.deploy.outputs.app_url }}
+        HEALTH_PATH: ${{ inputs.health-path }}
       run: |
-        APP_URL="${{ steps.deploy.outputs.app_url }}"
-        HEALTH_PATH="${{ inputs.health-path }}"
         echo "Running smoke test against ${APP_URL}${HEALTH_PATH}"
         
         HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${APP_URL}${HEALTH_PATH}" || echo "000")

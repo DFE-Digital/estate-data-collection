@@ -15,9 +15,13 @@ using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
+// Defense-in-depth ReDoS guard for all .NET Regex evaluations (including JsonSchema.Net pattern checks).
+AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromMilliseconds(250));
+
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
+builder.UseMiddleware<PublicSecurityHeadersMiddleware>();
 builder.UseFunctionsMiddleware();
 builder.UseMiddleware<JwtAuthMiddleware>();
 builder.UseMiddleware<ActorContextMiddleware>();

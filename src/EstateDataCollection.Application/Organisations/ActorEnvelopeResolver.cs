@@ -272,11 +272,13 @@ public sealed class ActorEnvelopeResolver(
             }
         }
 
-        AddIfPresent(TryGetMetadata(actor, "organisationId"));
+        // Security: cryptographically verified OAuth2 client & actor identifiers ALWAYS take precedence
+        // over gateway-forwarded organisationId headers so a spoofed header cannot hijack another tenant.
+        AddIfPresent(TryGetMetadata(actor, "oauthClientId"));
         AddIfPresent(actor.ActorId);
         AddIfPresent(actor.SubscriptionId);
-        AddIfPresent(TryGetMetadata(actor, "oauthClientId"));
         AddIfPresent(TryGetMetadata(actor, "keyFingerprint"));
+        AddIfPresent(TryGetMetadata(actor, "organisationId"));
 
         return list;
     }

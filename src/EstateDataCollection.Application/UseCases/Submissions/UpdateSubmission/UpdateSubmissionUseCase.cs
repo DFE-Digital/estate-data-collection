@@ -187,7 +187,10 @@ public class UpdateSubmissionUseCase(
                 SchemaVersion: schema.Value.Metadata.Version,
                 Status: SubmissionLifecycleState.Draft,
                 UpdatedAtUtc: DateTimeOffset.UtcNow,
-                PayloadPath: $"{request.SubmissionId}/draft.json");
+                PayloadPath: $"{request.SubmissionId}/draft.json",
+                OwnerOrgKey: !string.IsNullOrWhiteSpace(session.Value.OwnerOrgKey)
+                    ? session.Value.OwnerOrgKey
+                    : actorContext?.OrganisationKey);
 
             var upsertResult = await identifierIndexRepository.UpsertEntryAsync(
                 extractedId.Type,

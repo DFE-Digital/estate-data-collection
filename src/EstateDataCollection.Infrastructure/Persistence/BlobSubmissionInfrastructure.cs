@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Azure.Storage.Blobs.Specialized;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Models.Options;
@@ -129,6 +130,13 @@ public class BlobSubmissionInfrastructure(
             }
 
             var existingChunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
+            const int maxDraftChunksPerSubmission = 200;
+            if (existingChunks.Count >= maxDraftChunksPerSubmission)
+            {
+                return Error.Validation(
+                    "Payload.TooManyDraftChunks",
+                    $"Submission has reached the maximum permitted number of draft chunks ({maxDraftChunksPerSubmission}).");
+            }
 
             // Preserve any legacy draft.json as chunk #0 when transitioning to timestamped chunks
             if (existingChunks.Count == 0 && hadExistingDraft && !string.IsNullOrWhiteSpace(previousDraftJson))
@@ -374,9 +382,34 @@ public class BlobSubmissionInfrastructure(
         var uploadedBundleBlobs = new List<BlobClient>();
         SubmissionSession? originalSessionSnapshot = null;
         var sessionUpdated = false;
+        BlobLeaseClient? sessionLeaseClient = null;
+        string? sessionLeaseId = null;
 
         try
         {
+            // Serialize concurrent finalisation attempts via an Azure Blob Lease on session.json
+            // (gracefully skipped for non-lease test mocks).
+            try
+            {
+                sessionLeaseClient = sessionBlob.GetBlobLeaseClient();
+                var leaseResponse = await sessionLeaseClient.AcquireAsync(TimeSpan.FromSeconds(30), cancellationToken: cancellationToken);
+                sessionLeaseId = leaseResponse?.Value?.LeaseId;
+            }
+            catch (RequestFailedException leaseEx) when (leaseEx.Status == 409)
+            {
+                return Error.Conflict(
+                    ErrorCodes.SubmissionAlreadyFinalised,
+                    new { submissionId, Message = "Submission finalisation is already in progress." });
+            }
+            catch (RequestFailedException leaseEx) when (leaseEx.Status == 404)
+            {
+                sessionLeaseClient = null;
+            }
+            catch (Exception) when (sessionLeaseClient is null || sessionLeaseId is null)
+            {
+                sessionLeaseClient = null;
+            }
+
             if (!(await draftBlob.ExistsAsync(cancellationToken)))
             {
                 instrumentation.DraftPayloadNotFound(submissionId);
@@ -550,6 +583,12 @@ public class BlobSubmissionInfrastructure(
             if (sessionResult.IsSuccess)
             {
                 var session = sessionResult.Value;
+                if (session.IsFinalised)
+                {
+                    await RollbackBundleBlobsAsync(uploadedBundleBlobs);
+                    return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
+                }
+
                 // Keep a pre-finalised snapshot so if any subsequent step fails, session.json is restored to Draft
                 originalSessionSnapshot = JsonSerializer.Deserialize<SubmissionSession>(JsonSerializer.Serialize(session));
 
@@ -565,12 +604,7 @@ public class BlobSubmissionInfrastructure(
                     session.AssignIdentifier(identifierType, identifierValue);
                 }
 
-                var sessionSaveResult = await CreateSessionAsync(session, cancellationToken);
-                if (sessionSaveResult.IsFailure)
-                {
-                    await RollbackBundleBlobsAsync(uploadedBundleBlobs);
-                    return sessionSaveResult.Error;
-                }
+                await UploadSessionBlobAsync(sessionBlob, session, cancellationToken, sessionLeaseId);
                 sessionUpdated = true;
 
                 // Write session envelope copy inside the self-contained processed bundle folder
@@ -626,7 +660,8 @@ public class BlobSubmissionInfrastructure(
             var uploadOptions = new BlobUploadOptions
             {
                 HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
-                Metadata = metadata
+                Metadata = metadata,
+                Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All }
             };
 
             var processedUpload = await processedBlob.UploadAsync(stream, uploadOptions, cancellationToken);
@@ -641,7 +676,13 @@ public class BlobSubmissionInfrastructure(
                 foreach (var item in promotionSnapshot)
                 {
                     item.Envelope.MarkPromoted(promotedAtUtc, item.TargetBlobName);
-                    await fileStore.SaveEnvelopeAsync(item.Envelope, expectedETag: item.ETag, cancellationToken);
+                    var envSave = await fileStore.SaveEnvelopeAsync(item.Envelope, expectedETag: item.ETag, cancellationToken);
+                    if (envSave.IsFailure)
+                    {
+                        instrumentation.StorageOperationFailed(
+                            nameof(ISubmissionFileStore.SaveEnvelopeAsync),
+                            envSave.Error.Description ?? envSave.Error.Code);
+                    }
                 }
             }
 
@@ -661,7 +702,8 @@ public class BlobSubmissionInfrastructure(
                     Status: SubmissionLifecycleState.Finalised,
                     UpdatedAtUtc: DateTimeOffset.UtcNow,
                     PayloadPath: targetBlobName,
-                    ProcessedBundlePrefix: bundlePrefix);
+                    ProcessedBundlePrefix: bundlePrefix,
+                    OwnerOrgKey: originalSessionSnapshot?.OwnerOrgKey);
 
                 var upsertResult = await identifierIndexRepository.UpsertEntryAsync(
                     effectiveType,
@@ -676,12 +718,13 @@ public class BlobSubmissionInfrastructure(
                 }
             }
 
+            var relativeProcessedPath = processedBlob.Uri.AbsolutePath;
             instrumentation.PayloadPromotedToProcessed(
                 submissionId,
                 identifierType ?? "none",
                 identifierValue ?? "unassigned",
-                processedBlob.Uri.ToString());
-            return processedBlob.Uri.ToString();
+                relativeProcessedPath);
+            return relativeProcessedPath;
         }
         catch (Exception ex)
         {
@@ -693,7 +736,7 @@ public class BlobSubmissionInfrastructure(
 
             if (sessionUpdated && originalSessionSnapshot is not null)
             {
-                rollbackTasks.Add(SafeRestoreSessionAsync(sessionBlob, originalSessionSnapshot));
+                rollbackTasks.Add(SafeRestoreSessionAsync(sessionBlob, originalSessionSnapshot, sessionLeaseId));
             }
 
             if (rollbackTasks.Count > 0)
@@ -701,8 +744,29 @@ public class BlobSubmissionInfrastructure(
                 await Task.WhenAll(rollbackTasks);
             }
 
+            if (ex is RequestFailedException rfe && (rfe.Status == 409 || rfe.Status == 412))
+            {
+                return Error.Conflict(
+                    ErrorCodes.SubmissionAlreadyFinalised,
+                    new { submissionId, Message = "Submission was already promoted concurrently." });
+            }
+
             instrumentation.StorageOperationFailed(nameof(PromoteToProcessedAsync), ex.Message);
             return Error.Failure(ErrorCodes.StoragePromotionFailed, new { ex.Message });
+        }
+        finally
+        {
+            if (sessionLeaseClient is not null && !string.IsNullOrWhiteSpace(sessionLeaseId))
+            {
+                try
+                {
+                    await sessionLeaseClient.ReleaseAsync(cancellationToken: CancellationToken.None);
+                }
+                catch
+                {
+                    // Best-effort lease release; lease expires automatically in 30s.
+                }
+            }
         }
     }
 
@@ -810,7 +874,8 @@ public class BlobSubmissionInfrastructure(
     private static async Task<Response<BlobContentInfo>> UploadSessionBlobAsync(
         BlobClient blobClient,
         SubmissionSession session,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? leaseId = null)
     {
         var json = JsonSerializer.Serialize(session);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
@@ -823,7 +888,10 @@ public class BlobSubmissionInfrastructure(
                 ["schema_name"] = session.SchemaName,
                 ["schema_version"] = session.EffectiveSchemaVersion.ToString(),
                 ["created_at_utc"] = session.CreatedAtUtc.ToString("O")
-            }
+            },
+            Conditions = !string.IsNullOrWhiteSpace(leaseId)
+                ? new BlobRequestConditions { LeaseId = leaseId }
+                : null
         };
 
         return await blobClient.UploadAsync(stream, uploadOptions, cancellationToken);
@@ -906,11 +974,11 @@ public class BlobSubmissionInfrastructure(
         }
     }
 
-    private static async Task SafeRestoreSessionAsync(BlobClient sessionBlob, SubmissionSession originalSession)
+    private static async Task SafeRestoreSessionAsync(BlobClient sessionBlob, SubmissionSession originalSession, string? leaseId = null)
     {
         try
         {
-            await UploadSessionBlobAsync(sessionBlob, originalSession, CancellationToken.None);
+            await UploadSessionBlobAsync(sessionBlob, originalSession, CancellationToken.None, leaseId);
         }
         catch
         {

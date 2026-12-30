@@ -28,6 +28,12 @@ public class SubmitSchemaUseCase(
                 SchemaValidationMessages.SchemaNameAndPositiveVersionRequired);
         }
 
+        var schemaNameCheck = SchemaNameValidator.Validate(request.SchemaName);
+        if (schemaNameCheck.IsFailure)
+        {
+            return schemaNameCheck.Error;
+        }
+
         instrumentation.SubmittingSchema(request.SchemaName, request.Version);
 
         var exists = await schemaRegistry.ExistsAsync(request.SchemaName, request.Version, cancellationToken);

@@ -20,7 +20,7 @@ public sealed class AdminSecurityHeadersMiddleware(
 {
     public const string BaselineContentSecurityPolicy =
         "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline'; " +
+        "script-src 'self'; " +
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data:; " +
         "font-src 'self' data:; " +
@@ -48,7 +48,7 @@ public sealed class AdminSecurityHeadersMiddleware(
         var isManageRoute = IsManagePath(path);
         var isAssetsRoute = IsAssetsPath(path);
 
-        ApplySecurityHeaders(httpContext.Response.Headers, isManageRoute, isAssetsRoute);
+        ApplySecurityHeaders(httpContext, isManageRoute, isAssetsRoute);
 
         var authOptions = options.Value;
         if (isManageRoute &&
@@ -73,10 +73,19 @@ public sealed class AdminSecurityHeadersMiddleware(
         await next();
     }
 
-    private static void ApplySecurityHeaders(IHeaderDictionary headers, bool isManageRoute, bool isAssetsRoute)
+    private static void ApplySecurityHeaders(HttpContext httpContext, bool isManageRoute, bool isAssetsRoute)
     {
+        var headers = httpContext.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+
+        var isHttps = httpContext.Request.IsHttps ||
+                      string.Equals(ResolveEffectiveScheme(httpContext.Request), Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        if (isHttps)
+        {
+            headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+        }
 
         if (!isAssetsRoute)
         {
@@ -94,9 +103,10 @@ public sealed class AdminSecurityHeadersMiddleware(
     private static bool IsSameOriginRequest(HttpRequest request, out string rejectionReason)
     {
         var secFetchSite = request.Headers["Sec-Fetch-Site"].ToString().Trim();
-        if (string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(secFetchSite, "same-site", StringComparison.OrdinalIgnoreCase))
         {
-            rejectionReason = "Sec-Fetch-Site header indicates a cross-site request.";
+            rejectionReason = $"Sec-Fetch-Site header '{secFetchSite}' indicates a non-same-origin request.";
             return false;
         }
 

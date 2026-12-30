@@ -45,6 +45,11 @@ public sealed class GetStaticAssetEndpoint(
         responseHeaders?.TryAdd("Cache-Control", cacheControl);
         responseHeaders?.TryAdd("ETag", etag);
 
+        if (string.Equals(contentType, "image/svg+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            responseHeaders?.TryAdd("Content-Security-Policy", "sandbox");
+        }
+
         if (IsNotModified(http, etag))
         {
             _instrumentation.EndpointCompleted(EndpointName, StatusCodes.Status304NotModified);

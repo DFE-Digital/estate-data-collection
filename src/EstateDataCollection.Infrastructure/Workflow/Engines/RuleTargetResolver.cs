@@ -166,6 +166,8 @@ public static class RuleTargetResolver
         return arr;
     }
 
+    public const int MaxResolvedTargets = 25_000;
+
     private static void TraverseSegments(
         JsonNode currentNode,
         string[] segments,
@@ -175,6 +177,12 @@ public static class RuleTargetResolver
         int? currentIndex,
         List<ResolvedRuleTarget> accumulator)
     {
+        if (accumulator.Count >= MaxResolvedTargets)
+        {
+            throw new InvalidOperationException(
+                $"Rule target expansion exceeded maximum permitted target count ({MaxResolvedTargets:N0}).");
+        }
+
         if (segmentIndex >= segments.Length)
         {
             var enclosingParent = ancestors.Count > 0 ? ancestors[^1] : null;

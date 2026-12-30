@@ -156,6 +156,10 @@ public sealed class HandleFileScanVerdictUseCase(
 
         return request.Verdict switch
         {
+            FileScanVerdict.Clean when string.IsNullOrWhiteSpace(request.ScannedETag) =>
+                await HandleScanFailedVerdictAsync(
+                    request with { FailureDetail = "Clean verdict omitted required ScannedETag (fail-closed TOCTOU guard)." },
+                    envelope, currentETag, session, bookmarkRecord, now, sw, cancellationToken),
             FileScanVerdict.Clean => await HandleCleanVerdictAsync(
                 request, envelope, currentETag, session, bookmarkRecord, now, sw, cancellationToken),
             FileScanVerdict.Malicious => await HandleMaliciousVerdictAsync(

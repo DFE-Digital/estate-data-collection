@@ -24,6 +24,12 @@ public sealed class ScheduleSchemaUseCase(
         ScheduleSchemaRequest request,
         CancellationToken cancellationToken = default)
     {
+        var schemaNameCheck = SchemaNameValidator.Validate(request.SchemaName);
+        if (schemaNameCheck.IsFailure)
+        {
+            return schemaNameCheck.Error;
+        }
+
         instrumentation.UpdatingSchemaSchedule(request.SchemaName, request.Version);
 
         var existing = await schemaRegistry.GetExplicitSchemaAsync(request.SchemaName, request.Version, cancellationToken);

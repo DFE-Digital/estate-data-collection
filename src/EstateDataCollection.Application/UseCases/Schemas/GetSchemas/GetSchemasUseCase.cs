@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Validation.Schemas;
@@ -9,7 +10,8 @@ namespace EstateDataCollection.Application.UseCases.Schemas.GetSchemas;
 
 public sealed class GetSchemasUseCase(
     ISchemaRegistry schemaRegistry,
-    GetSchemasUseCaseInstrumentation instrumentation
+    GetSchemasUseCaseInstrumentation instrumentation,
+    IActorContext? actorContext = null
 ) : IUseCase<GetSchemasResult, GetSchemasRequest>
 {
     public async Task<Result<GetSchemasResult>> ExecuteAsync(
@@ -29,12 +31,15 @@ public sealed class GetSchemasUseCase(
         }
 
         var now = DateTimeOffset.UtcNow;
+        var envelope = actorContext?.ActorEnvelope;
         var filtered = listResult.Value
             .Where(m => m.IsVisibleForDiscovery(
                 now,
                 includeUnscheduled: request.IncludeUnscheduled,
                 includeUpcoming: request.IncludeUpcoming,
                 includeRetired: request.IncludeRetired))
+            .Where(m => envelope is null ||
+                        (envelope.IsContractGroupAllowed(m.Group) && envelope.IsSchemaAllowed(m.Name)))
             .ToList();
 
         if (!string.IsNullOrWhiteSpace(request.SchemaName) && filtered.Count == 0)

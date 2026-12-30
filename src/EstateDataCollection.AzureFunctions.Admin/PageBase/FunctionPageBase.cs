@@ -7,8 +7,10 @@ using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Common.Web.Extensions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -103,6 +105,22 @@ public abstract class FunctionPageBase(
     {
         if (http.HasFormContentType)
         {
+            if (http.HttpContext?.Items.TryGetValue(HttpRequestExtensions.MaxBodySizeItemKey, out var rawMax) == true &&
+                rawMax is long maxBytes && maxBytes > 0)
+            {
+                var formFeature = http.HttpContext.Features.Get<IFormFeature>();
+                if (formFeature is null || formFeature.Form is null)
+                {
+                    var boundedOptions = new FormOptions
+                    {
+                        MultipartBodyLengthLimit = maxBytes,
+                        ValueLengthLimit = (int)Math.Min(maxBytes, int.MaxValue),
+                        KeyLengthLimit = 2048
+                    };
+                    http.HttpContext.Features.Set<IFormFeature>(new FormFeature(http, boundedOptions));
+                }
+            }
+
             return await http.ReadFormAsync(cancellationToken);
         }
 

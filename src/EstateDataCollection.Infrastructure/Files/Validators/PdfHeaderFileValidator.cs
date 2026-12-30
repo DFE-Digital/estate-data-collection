@@ -26,15 +26,28 @@ public sealed class PdfHeaderFileValidator : IFileValidator
 
     public int Order => 20;
 
-    public bool RequiresSeekableStream => false;
+    private static readonly byte[][] ForbiddenPdfActionMarkers =
+    [
+        "/JavaScript"u8.ToArray(),
+        "/Launch"u8.ToArray(),
+        "/OpenAction"u8.ToArray(),
+        "/RichMedia"u8.ToArray(),
+        "/JS "u8.ToArray(),
+        "/JS("u8.ToArray(),
+        "/JS<"u8.ToArray(),
+        "/JS\r"u8.ToArray(),
+        "/JS\n"u8.ToArray()
+    ];
+
+    public bool RequiresSeekableStream => true;
 
     public WorkflowEngineDescriptor Descriptor { get; } = new(
         EngineId: Id,
         DisplayName: "PDF Header Validator",
         Kind: ValidationEngineKinds.FileValidator,
-        Description: "Validates PDF version header markers (%PDF-1.x / %PDF-2.x) on uploaded PDF documents.");
+        Description: "Validates PDF version header markers (%PDF-1.x / %PDF-2.x) and blocks active script/launch actions on uploaded PDF documents.");
 
-    public Task<Result<FileValidationOutcome>> ValidateAsync(
+    public async Task<Result<FileValidationOutcome>> ValidateAsync(
         FileInspectionInput input,
         Stream? seekableStream,
         CancellationToken cancellationToken = default)
@@ -43,10 +56,10 @@ public sealed class PdfHeaderFileValidator : IFileValidator
         var markerIndex = window.IndexOf("%PDF-"u8);
         if (markerIndex < 0 || markerIndex + 8 > window.Length)
         {
-            return Task.FromResult(Result<FileValidationOutcome>.Success(FileValidationOutcome.Invalid(
+            return FileValidationOutcome.Invalid(
                 FilePublicFailureCode.FileRejectedInvalidType,
                 FileMessages.GenericInvalidFailureReason,
-                "PDF header marker '%PDF-' with version number not found in leading 1024 bytes.")));
+                "PDF header marker '%PDF-' with version number not found in leading 1024 bytes.");
         }
 
         var versionSlice = Encoding.ASCII.GetString(window.Slice(markerIndex + 5, 3));
@@ -55,13 +68,73 @@ public sealed class PdfHeaderFileValidator : IFileValidator
                            versionSlice[1] == '.' &&
                            char.IsAsciiDigit(versionSlice[2]);
 
-        var outcome = validVersion
-            ? FileValidationOutcome.Valid("application/pdf")
-            : FileValidationOutcome.Invalid(
+        if (!validVersion)
+        {
+            return FileValidationOutcome.Invalid(
                 FilePublicFailureCode.FileRejectedInvalidType,
                 FileMessages.GenericInvalidFailureReason,
                 $"Unrecognised PDF header version '{versionSlice}'.");
+        }
 
-        return Task.FromResult(Result<FileValidationOutcome>.Success(outcome));
+        var detectedAction = seekableStream is not null
+            ? await DetectForbiddenActionAsync(seekableStream, cancellationToken)
+            : DetectForbiddenActionInSpan(input.HeaderBytes.Span);
+
+        if (detectedAction is not null)
+        {
+            return FileValidationOutcome.Invalid(
+                FilePublicFailureCode.FileRejectedMacroDetected,
+                FileMessages.GenericInvalidFailureReason,
+                $"PDF contains disallowed active action token '{detectedAction}'.");
+        }
+
+        return FileValidationOutcome.Valid("application/pdf");
+    }
+
+    private static string? DetectForbiddenActionInSpan(ReadOnlySpan<byte> data)
+    {
+        foreach (var marker in ForbiddenPdfActionMarkers)
+        {
+            if (data.IndexOf(marker) >= 0)
+            {
+                return Encoding.ASCII.GetString(marker).TrimEnd();
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<string?> DetectForbiddenActionAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        if (stream.CanSeek)
+        {
+            stream.Position = 0;
+        }
+
+        const int chunkSize = 64 * 1024;
+        const int overlap = 32;
+        var buffer = new byte[chunkSize + overlap];
+        var carried = 0;
+
+        while (true)
+        {
+            var bytesRead = await stream.ReadAsync(buffer.AsMemory(carried, chunkSize), cancellationToken);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            var total = carried + bytesRead;
+            var hit = DetectForbiddenActionInSpan(buffer.AsSpan(0, total));
+            if (hit is not null)
+            {
+                return hit;
+            }
+
+            carried = Math.Min(overlap, total);
+            Buffer.BlockCopy(buffer, total - carried, buffer, 0, carried);
+        }
+
+        return null;
     }
 }

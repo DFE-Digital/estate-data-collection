@@ -86,13 +86,20 @@ public sealed class CompositeActorIdentityResolver(
             }
         }
 
-        var orgClaim = matches.Select(m => m.OrganisationId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+        // Security: when a cryptographically verified OAuth2 identity is present, never allow lower-priority
+        // gateway-forwarded headers (X-FaUAPI-Organisation-Id / X-FaUAPI-Actor-Type) from FaUApiSubscriptionKey
+        // to supply or override OrganisationId / ActorTypeHint.
+        var authoritativeMatches = oauthMatch is not null
+            ? matches.Where(m => !string.Equals(m.AuthMechanic, "SubscriptionKey", StringComparison.OrdinalIgnoreCase)).ToList()
+            : matches;
+
+        var orgClaim = authoritativeMatches.Select(m => m.OrganisationId).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
         if (!string.IsNullOrWhiteSpace(orgClaim))
         {
             metadata["organisationId"] = orgClaim.Trim();
         }
 
-        var actorTypeHint = matches.Select(m => m.ActorTypeHint).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+        var actorTypeHint = authoritativeMatches.Select(m => m.ActorTypeHint).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
         if (!string.IsNullOrWhiteSpace(actorTypeHint))
         {
             metadata["actorType"] = actorTypeHint.Trim();

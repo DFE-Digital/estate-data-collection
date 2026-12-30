@@ -568,6 +568,8 @@ public sealed class JwtAuthMiddleware(
         return false;
     }
 
+    private const int MaxBearerTokenLength = 16_384;
+
     private static bool TryExtractBearerToken(string headerValue, out string token)
     {
         token = string.Empty;
@@ -583,7 +585,9 @@ public sealed class JwtAuthMiddleware(
         }
 
         var candidate = headerValue[prefix.Length..].Trim();
-        if (string.IsNullOrWhiteSpace(candidate) || candidate.Any(char.IsWhiteSpace))
+        if (string.IsNullOrWhiteSpace(candidate) ||
+            candidate.Length > MaxBearerTokenLength ||
+            candidate.Any(char.IsWhiteSpace))
         {
             return false;
         }

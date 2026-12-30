@@ -57,9 +57,16 @@ runs:
     - name: Compute CalVer Version
       id: calver
       shell: bash
+      env:
+        RUN_NUMBER: ${{ inputs.run-number }}
+        COMMIT_SHA: ${{ inputs.commit-sha }}
       run: |
-        CALVER="$(date +'%Y.%-m').${{ inputs.run-number }}"
-        FULL_VERSION="${CALVER}+${{ inputs.commit-sha }}"
+        if [[ ! "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+          echo "::error::Invalid commit-sha '$COMMIT_SHA'"
+          exit 1
+        fi
+        CALVER="$(date +'%Y.%-m').${RUN_NUMBER}"
+        FULL_VERSION="${CALVER}+${COMMIT_SHA}"
         echo "version=$CALVER" >> "$GITHUB_OUTPUT"
         echo "full_version=$FULL_VERSION" >> "$GITHUB_OUTPUT"
         echo "Generated CalVer: $CALVER ($FULL_VERSION)"
@@ -136,15 +143,18 @@ runs:
 
     - name: Publish Self-Contained Linux x64 Bundle (Public Function App)
       shell: bash
+      env:
+        CALVER_VERSION: ${{ steps.calver.outputs.version }}
+        FULL_VERSION: ${{ steps.calver.outputs.full_version }}
       run: |
         dotnet publish src/EstateDataCollection.AzureFunctions.Public/EstateDataCollection.AzureFunctions.Public.csproj \
           --configuration Release \
           --runtime linux-x64 \
           --self-contained true \
-          /p:Version="${{ steps.calver.outputs.version }}" \
-          /p:AssemblyVersion="${{ steps.calver.outputs.version }}" \
-          /p:FileVersion="${{ steps.calver.outputs.version }}" \
-          /p:InformationalVersion="${{ steps.calver.outputs.full_version }}" \
+          /p:Version="${CALVER_VERSION}" \
+          /p:AssemblyVersion="${CALVER_VERSION}" \
+          /p:FileVersion="${CALVER_VERSION}" \
+          /p:InformationalVersion="${FULL_VERSION}" \
           --output ./publish-public
 
     - name: Package Public Function App Zip
@@ -156,15 +166,18 @@ runs:
 
     - name: Publish Self-Contained Linux x64 Bundle (Admin Function App)
       shell: bash
+      env:
+        CALVER_VERSION: ${{ steps.calver.outputs.version }}
+        FULL_VERSION: ${{ steps.calver.outputs.full_version }}
       run: |
         dotnet publish src/EstateDataCollection.AzureFunctions.Admin/EstateDataCollection.AzureFunctions.Admin.csproj \
           --configuration Release \
           --runtime linux-x64 \
           --self-contained true \
-          /p:Version="${{ steps.calver.outputs.version }}" \
-          /p:AssemblyVersion="${{ steps.calver.outputs.version }}" \
-          /p:FileVersion="${{ steps.calver.outputs.version }}" \
-          /p:InformationalVersion="${{ steps.calver.outputs.full_version }}" \
+          /p:Version="${CALVER_VERSION}" \
+          /p:AssemblyVersion="${CALVER_VERSION}" \
+          /p:FileVersion="${CALVER_VERSION}" \
+          /p:InformationalVersion="${FULL_VERSION}" \
           --output ./publish-admin
 
     - name: Package Admin Function App Zip

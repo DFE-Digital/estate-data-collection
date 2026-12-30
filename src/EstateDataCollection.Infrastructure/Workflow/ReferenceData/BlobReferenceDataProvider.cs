@@ -5,6 +5,7 @@ using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Persistence;
+using EstateDataCollection.Infrastructure.Registry;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using YamlDotNet.Serialization;
@@ -18,7 +19,10 @@ public sealed class BlobReferenceDataProvider(
     IOptions<ValidationOptions> validationOptions
 ) : IReferenceDataProvider
 {
-    private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder().Build();
+    private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder()
+        .WithAttemptingUnquotedStringTypeDeserialization()
+        .WithMaximumRecursion(BoundedYamlParser.DefaultMaxDepth)
+        .Build();
     private static readonly ISerializer YamlJsonSerializer = new SerializerBuilder().JsonCompatible().Build();
 
     private readonly ValidationOptions _validationOptions =
@@ -78,22 +82,37 @@ public sealed class BlobReferenceDataProvider(
         Dictionary<string, JsonNode?> target,
         CancellationToken ct)
     {
-        var candidates = new List<string> { rootDir };
-        var schemaDir = Path.Combine(rootDir, metadata.Name);
-        if (Directory.Exists(schemaDir))
+        var canonicalRoot = Path.GetFullPath(rootDir);
+        var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? canonicalRoot
+            : canonicalRoot + Path.DirectorySeparatorChar;
+
+        bool IsContainedUnderRoot(string candidatePath)
         {
-            candidates.Add(schemaDir);
-            var versionDir = Path.Combine(schemaDir, $"v{metadata.Version}");
-            if (Directory.Exists(versionDir))
-            {
-                candidates.Add(versionDir);
-            }
+            var full = Path.GetFullPath(candidatePath);
+            return string.Equals(full, canonicalRoot, StringComparison.OrdinalIgnoreCase) ||
+                   full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase);
         }
 
-        var versionedFlatDir = Path.Combine(rootDir, $"{metadata.Name}-v{metadata.Version}");
-        if (Directory.Exists(versionedFlatDir))
+        var candidates = new List<string> { canonicalRoot };
+        if (SchemaNameValidator.IsValid(metadata.Name))
         {
-            candidates.Add(versionedFlatDir);
+            var schemaDir = Path.Combine(canonicalRoot, metadata.Name);
+            if (IsContainedUnderRoot(schemaDir) && Directory.Exists(schemaDir))
+            {
+                candidates.Add(schemaDir);
+                var versionDir = Path.Combine(schemaDir, $"v{metadata.Version}");
+                if (IsContainedUnderRoot(versionDir) && Directory.Exists(versionDir))
+                {
+                    candidates.Add(versionDir);
+                }
+            }
+
+            var versionedFlatDir = Path.Combine(canonicalRoot, $"{metadata.Name}-v{metadata.Version}");
+            if (IsContainedUnderRoot(versionedFlatDir) && Directory.Exists(versionedFlatDir))
+            {
+                candidates.Add(versionedFlatDir);
+            }
         }
 
         foreach (var dir in candidates)
@@ -174,13 +193,15 @@ public sealed class BlobReferenceDataProvider(
         if (fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
             fileName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
         {
-            var yamlObj = YamlDeserializer.Deserialize<object>(content);
-            if (yamlObj is null)
+            var json = BoundedYamlParser.DeserializeToJsonString(
+                content,
+                YamlDeserializer,
+                YamlJsonSerializer);
+            if (json is null)
             {
                 return null;
             }
 
-            var json = YamlJsonSerializer.Serialize(yamlObj);
             return JsonNode.Parse(json);
         }
 

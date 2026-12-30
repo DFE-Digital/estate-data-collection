@@ -330,6 +330,13 @@ public static class WorkbenchFormParser
 
         var validationErrors = new List<ValidationError>();
 
+        if (!string.IsNullOrWhiteSpace(schemaName) && !SchemaNameValidator.IsValid(schemaName))
+        {
+            validationErrors.Add(new ValidationError(
+                "schemaName",
+                $"Schema name '{schemaName}' contains invalid characters (path separators and '..' are forbidden)."));
+        }
+
         var version = 1;
         if (!string.IsNullOrWhiteSpace(versionRaw) && (!int.TryParse(versionRaw, out version) || version < 1))
         {

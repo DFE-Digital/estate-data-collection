@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -18,6 +17,7 @@ using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -34,10 +34,14 @@ public sealed class CelQualityEngine : IQualityRuleEngine
 
     private static readonly ConditionalWeakTable<object, CelValue> SharedCelValueCache = new();
 
+    private const int MaxCompiledCacheEntries = 8_192;
+    private static readonly TimeSpan CompiledCacheSlidingExpiration = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan PerEvaluationTimeout = TimeSpan.FromSeconds(5);
+
     private readonly ValidationOptions _options;
     private readonly IRuleFunctionRegistry _functionRegistry;
     private readonly CelEnv _env;
-    private readonly ConcurrentDictionary<string, CelProgram> _compiledCache = new(StringComparer.Ordinal);
+    private readonly MemoryCache _compiledCache = new(new MemoryCacheOptions { SizeLimit = MaxCompiledCacheEntries });
 
     [ActivatorUtilitiesConstructor]
     public CelQualityEngine(
@@ -76,13 +80,32 @@ public sealed class CelQualityEngine : IQualityRuleEngine
         try
         {
             var normalized = NormaliseCelExpression(exprText);
-            _ = _compiledCache.GetOrAdd(normalized, expr => _env.Compile(expr));
+            _ = GetOrCompileProgram(normalized);
             return [];
         }
         catch (Exception ex)
         {
             return [new ValidationMessage(typeof(CelQualityEngine), ruleId, WorkflowMessages.InvalidCelSyntax(ex.Message), source: ValidationSources.Rule, ruleId: ruleId)];
         }
+    }
+
+    private CelProgram GetOrCompileProgram(string normalizedExpr)
+    {
+        if (_compiledCache.TryGetValue(normalizedExpr, out CelProgram? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var compiled = _env.Compile(normalizedExpr);
+        _compiledCache.Set(
+            normalizedExpr,
+            compiled,
+            new MemoryCacheEntryOptions
+            {
+                Size = 1,
+                SlidingExpiration = CompiledCacheSlidingExpiration
+            });
+        return compiled;
     }
 
     public Result<bool> Evaluate(BusinessRule rule, JsonNode enrichedContextNode, JsonNode rootNode)
@@ -96,13 +119,15 @@ public sealed class CelQualityEngine : IQualityRuleEngine
         try
         {
             var normalized = NormaliseCelExpression(exprText);
-            var program = _compiledCache.GetOrAdd(normalized, expr => _env.Compile(expr));
+            var program = GetOrCompileProgram(normalized);
 
             var bindings = BuildBindings(enrichedContextNode, rootNode);
             var activation = new MapActivation(bindings, NativeTypeAdapter.Instance);
+            using var evalTimeoutCts = new CancellationTokenSource(PerEvaluationTimeout);
             var limits = new EvalLimits
             {
-                MaxIterations = _options.CelMaxIterations > 0 ? _options.CelMaxIterations : 10_000
+                MaxIterations = _options.CelMaxIterations > 0 ? _options.CelMaxIterations : 10_000,
+                CancellationToken = evalTimeoutCts.Token
             };
 
             var effectiveEpsilon = NumericToleranceScope.Current

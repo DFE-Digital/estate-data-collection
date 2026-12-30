@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Dialects;
@@ -183,32 +184,51 @@ public sealed partial class BlobSchemaRegistry(
         SchemaMetadata metadata,
         CancellationToken cancellationToken = default)
     {
+        var nameCheck = SchemaNameValidator.Validate(metadata.Name);
+        if (nameCheck.IsFailure)
+        {
+            return nameCheck.Error;
+        }
+
         var namespacing = new { schemaName = metadata.Name, version = metadata.Version };
         var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
         var metaBlob = schemasContainer.GetBlobClient(options.Value.MetaBlobDirectory.FormatWith(namespacing));
 
         string? previousMetaSnapshot = null;
+        ETag? existingETag = null;
         var updatedMetaUploaded = false;
 
         try
         {
             if (await metaBlob.ExistsAsync(cancellationToken))
             {
-                previousMetaSnapshot = (await metaBlob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
+                var existingDownload = await metaBlob.DownloadContentAsync(cancellationToken);
+                previousMetaSnapshot = existingDownload.Value.Content.ToString();
+                existingETag = existingDownload.Value.Details.ETag;
             }
 
             var metaJson = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
             using var metaStream = new MemoryStream(Encoding.UTF8.GetBytes(metaJson));
-            await metaBlob.UploadAsync(metaStream, new BlobUploadOptions
+            var uploadOpts = new BlobUploadOptions
             {
-                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" }
-            }, cancellationToken);
+                HttpHeaders = new BlobHttpHeaders { ContentType = "application/json" },
+                Conditions = existingETag.HasValue && existingETag.Value != default
+                    ? new BlobRequestConditions { IfMatch = existingETag.Value }
+                    : null
+            };
+            await metaBlob.UploadAsync(metaStream, uploadOpts, cancellationToken);
             updatedMetaUploaded = true;
 
             cache.Remove(options.Value.CacheKey.FormatWith(namespacing));
             instrumentation.SchemaSavedToBlob(metadata.Name, metadata.Version);
 
             return Result.Success();
+        }
+        catch (RequestFailedException ex) when (ex.Status == 412)
+        {
+            return Error.Conflict(
+                ErrorCodes.SchemaAlreadyExists,
+                new { SchemaName = metadata.Name, metadata.Version, Message = "Schema metadata was modified concurrently. Please retry." });
         }
         catch (Exception ex)
         {
@@ -235,6 +255,13 @@ public sealed partial class BlobSchemaRegistry(
 
     public async Task<Result<ResolvedSchema>> GetExplicitSchemaAsync(string schemaName, int version, CancellationToken cancellationToken = default)
     {
+        if (!SchemaNameValidator.IsValid(schemaName))
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaInvalidSchedule,
+                $"Invalid schema name '{schemaName}'.");
+        }
+
         var namespacing = new { schemaName, version };
         var key = options.Value.CacheKey.FormatWith(namespacing);
 
@@ -395,6 +422,12 @@ public sealed partial class BlobSchemaRegistry(
         IReadOnlyList<string>? sampleInvalidFixtures,
         CancellationToken cancellationToken = default)
     {
+        var nameCheck = SchemaNameValidator.Validate(metadata.Name);
+        if (nameCheck.IsFailure)
+        {
+            return nameCheck.Error;
+        }
+
         var namespacing = new { schemaName = metadata.Name, version = metadata.Version };
         var schemasContainer = blobServiceClient.GetBlobContainerClient(options.Value.ContainerName);
 
@@ -409,8 +442,10 @@ public sealed partial class BlobSchemaRegistry(
 
         try
         {
+            // Enforce optimistic create-only guard (IfNoneMatch = *) on .meta.json so concurrent
+            // writers cannot overwrite an immutable schema version or deleted tombstone.
             var metaJson = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-            await UploadTextBlobAsync(metaBlob, metaJson, "application/json", uploadedBlobs, cancellationToken);
+            await UploadTextBlobAsync(metaBlob, metaJson, "application/json", uploadedBlobs, cancellationToken, ifNoneMatchAll: true);
 
             if (!string.IsNullOrWhiteSpace(rawRulesJson))
             {
@@ -444,6 +479,10 @@ public sealed partial class BlobSchemaRegistry(
 
             return Result.Success();
         }
+        catch (RequestFailedException ex) when (ex.Status == 409 || ex.Status == 412)
+        {
+            return Error.Conflict(ErrorCodes.SchemaAlreadyExists, new { SchemaName = metadata.Name, metadata.Version });
+        }
         catch (Exception ex)
         {
             try
@@ -472,6 +511,12 @@ public sealed partial class BlobSchemaRegistry(
         if (string.IsNullOrWhiteSpace(rawReferenceDataYaml))
         {
             return Result.Success();
+        }
+
+        var nameCheck = SchemaNameValidator.Validate(schemaName);
+        if (nameCheck.IsFailure)
+        {
+            return nameCheck.Error;
         }
 
         var namespacing = new { schemaName, version };
@@ -545,12 +590,14 @@ public sealed partial class BlobSchemaRegistry(
         string content,
         string contentType,
         List<BlobClient> uploadedBlobs,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ifNoneMatchAll = false)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
         var response = await blob.UploadAsync(stream, new BlobUploadOptions
         {
-            HttpHeaders = new BlobHttpHeaders { ContentType = contentType }
+            HttpHeaders = new BlobHttpHeaders { ContentType = contentType },
+            Conditions = ifNoneMatchAll ? new BlobRequestConditions { IfNoneMatch = ETag.All } : null
         }, cancellationToken);
 
         if (response?.HasValue != false)

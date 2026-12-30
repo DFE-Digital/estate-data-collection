@@ -368,39 +368,55 @@ public sealed class IdentifierAccessCheckWorkflowStep(
         IReadOnlyDictionary<string, JsonNode?>? stepSettings,
         IdentifierAccessCheckOptions? platformDefault)
     {
-        var viewAddress = ReadStringSetting(stepSettings, "viewAddress") ?? platformDefault?.ViewAddress;
-        var connector = ReadStringSetting(stepSettings, "connector") ?? platformDefault?.Connector;
-        var identifierColumn = ReadStringSetting(stepSettings, "identifierColumn")
-                               ?? platformDefault?.IdentifierColumn
-                               ?? "urn";
-        var actorOrgColumn = ReadStringSetting(stepSettings, "actorOrgColumn")
-                             ?? platformDefault?.ActorOrgColumn
-                             ?? "org_key";
-        var identifierTypeColumn = ReadStringSetting(stepSettings, "identifierTypeColumn")
-                                   ?? platformDefault?.IdentifierTypeColumn;
+        // Security (ADR 0032 PlatformGoverned): platform-level IdentifierAccessCheck configuration ALWAYS
+        // takes precedence over contract-level stepSettings so a contract cannot redirect viewAddress,
+        // swap connectors/columns, override filters, or downgrade onUnavailable to weaken access controls.
+        var hasPlatformView = !string.IsNullOrWhiteSpace(platformDefault?.ViewAddress);
+        var viewAddress = hasPlatformView
+            ? platformDefault!.ViewAddress
+            : ReadStringSetting(stepSettings, "viewAddress");
+        var connector = !string.IsNullOrWhiteSpace(platformDefault?.Connector)
+            ? platformDefault!.Connector
+            : ReadStringSetting(stepSettings, "connector");
+        var identifierColumn = !string.IsNullOrWhiteSpace(platformDefault?.IdentifierColumn)
+            ? platformDefault!.IdentifierColumn
+            : ReadStringSetting(stepSettings, "identifierColumn") ?? "urn";
+        var actorOrgColumn = !string.IsNullOrWhiteSpace(platformDefault?.ActorOrgColumn)
+            ? platformDefault!.ActorOrgColumn
+            : ReadStringSetting(stepSettings, "actorOrgColumn") ?? "org_key";
+        var identifierTypeColumn = !string.IsNullOrWhiteSpace(platformDefault?.IdentifierTypeColumn)
+            ? platformDefault!.IdentifierTypeColumn
+            : ReadStringSetting(stepSettings, "identifierTypeColumn");
 
-        var cacheSeconds = ReadIntSetting(stepSettings, "cacheSeconds") ?? platformDefault?.CacheSeconds;
+        var cacheSeconds = platformDefault?.CacheSeconds ?? ReadIntSetting(stepSettings, "cacheSeconds");
 
-        var onUnavailable = platformDefault?.OnUnavailable ?? CdeViewUnavailablePolicy.Fail;
+        var platformOnUnavailable = platformDefault?.OnUnavailable ?? CdeViewUnavailablePolicy.Fail;
+        var onUnavailable = platformOnUnavailable;
         var rawOnUnavailable = ReadStringSetting(stepSettings, "onUnavailable");
         if (!string.IsNullOrWhiteSpace(rawOnUnavailable) &&
             Enum.TryParse<CdeViewUnavailablePolicy>(rawOnUnavailable, ignoreCase: true, out var parsedPolicy))
         {
-            onUnavailable = parsedPolicy;
+            // Monotonic security ceiling: contract settings may only escalate strictness (Fail > Warn > Skip),
+            // never weaken a platform-configured OnUnavailable posture.
+            if (GetStrictnessRank(parsedPolicy) >= GetStrictnessRank(platformOnUnavailable))
+            {
+                onUnavailable = parsedPolicy;
+            }
         }
 
         Dictionary<string, string>? mergedFilters = null;
-        if (platformDefault?.Filters is { Count: > 0 })
-        {
-            mergedFilters = new Dictionary<string, string>(platformDefault.Filters, StringComparer.OrdinalIgnoreCase);
-        }
-
         var stepFilters = ReadDictionarySetting(stepSettings, "filters");
         if (stepFilters is { Count: > 0 })
         {
+            mergedFilters = new Dictionary<string, string>(stepFilters, StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (platformDefault?.Filters is { Count: > 0 })
+        {
             mergedFilters ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (k, v) in stepFilters)
+            foreach (var (k, v) in platformDefault.Filters)
             {
+                // Platform filters always overwrite contract filters on key collision.
                 mergedFilters[k] = v;
             }
         }
@@ -415,6 +431,14 @@ public sealed class IdentifierAccessCheckWorkflowStep(
             CacheSeconds: cacheSeconds,
             OnUnavailable: onUnavailable);
     }
+
+    private static int GetStrictnessRank(CdeViewUnavailablePolicy policy) => policy switch
+    {
+        CdeViewUnavailablePolicy.Fail => 3,
+        CdeViewUnavailablePolicy.Warn => 2,
+        CdeViewUnavailablePolicy.Skip => 1,
+        _ => 3
+    };
 
     private static bool TryFindFixtureRows(
         IReadOnlyDictionary<string, JsonNode?>? fixtures,

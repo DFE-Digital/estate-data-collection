@@ -90,19 +90,21 @@ public sealed class OdcsContractParser(
         JsonNode? rootDoc;
         try
         {
-            using var reader = new StringReader(odcsYaml);
-            var yamlObject = YamlDeserializer.Deserialize(reader);
-            if (yamlObject is null)
+            var jsonText = BoundedYamlParser.DeserializeToJsonString(
+                odcsYaml,
+                YamlDeserializer,
+                JsonCompatibleSerializer,
+                maxDepth: MaxYamlDepth);
+            if (jsonText is null)
             {
                 return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlDocumentEmpty);
             }
 
-            var jsonText = JsonCompatibleSerializer.Serialize(yamlObject);
             rootDoc = JsonNode.Parse(jsonText, documentOptions: ParseDocumentOptions);
         }
         catch (Exception ex)
         {
-            return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlMalformedSyntax(ex.Message));
+            return Error.Validation(ErrorCodes.SchemaVerificationFailed.GetName(), SchemaValidationMessages.OdcsYamlMalformedSyntax(ex.Message));
         }
 
         if (rootDoc is not JsonObject contractObj)
@@ -212,19 +214,21 @@ public sealed class OdcsContractParser(
         JsonNode? rootDoc;
         try
         {
-            using var reader = new StringReader(referenceDataYaml);
-            var yamlObject = YamlDeserializer.Deserialize(reader);
-            if (yamlObject is null)
+            var jsonText = BoundedYamlParser.DeserializeToJsonString(
+                referenceDataYaml,
+                YamlDeserializer,
+                JsonCompatibleSerializer,
+                maxDepth: MaxYamlDepth);
+            if (jsonText is null)
             {
                 return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlDocumentEmpty);
             }
 
-            var jsonText = JsonCompatibleSerializer.Serialize(yamlObject);
             rootDoc = JsonNode.Parse(jsonText, documentOptions: ParseDocumentOptions);
         }
         catch (Exception ex)
         {
-            return Error.Validation(ErrorCodes.SchemaVerificationFailed, SchemaValidationMessages.OdcsYamlMalformedSyntax(ex.Message));
+            return Error.Validation(ErrorCodes.SchemaVerificationFailed.GetName(), SchemaValidationMessages.OdcsYamlMalformedSyntax(ex.Message));
         }
 
         if (rootDoc is not JsonObject refObj)
