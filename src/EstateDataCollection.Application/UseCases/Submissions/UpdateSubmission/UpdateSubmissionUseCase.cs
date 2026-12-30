@@ -1,11 +1,14 @@
+using System.Text.Json;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.UseCases.Workflow.ProcessWorkflowOutbox;
 using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Engine;
@@ -17,6 +20,7 @@ using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
@@ -29,10 +33,16 @@ public class UpdateSubmissionUseCase(
     IOptions<ContractGroupOptions> contractGroupOptions,
     UpdateSubmissionUseCaseInstrumentation instrumentation,
     IActorContext? actorContext = null,
-    IContractDialectRegistry? dialectRegistry = null
+    IContractDialectRegistry? dialectRegistry = null,
+    ISubmissionDraftAssembler? draftAssembler = null,
+    ISubmissionRequestCache? requestCache = null,
+    IWorkflowOutboxStore? outboxStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<UpdateSubmissionResult, UpdateSubmissionRequest>
 {
-    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
+    private readonly ISubmissionDraftAssembler _draftAssembler =
+        draftAssembler ?? new SubmissionDraftAssembler(evaluationService, dialectRegistry ?? ContractDialectRegistry.Default);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     public async Task<Result<UpdateSubmissionResult>> ExecuteAsync(UpdateSubmissionRequest request, CancellationToken cancellationToken = default)
     {
         instrumentation.UpdatingDraftPayload(request.SubmissionId);
@@ -80,43 +90,25 @@ public class UpdateSubmissionUseCase(
                 });
         }
 
-        var policy = schema.Value.Metadata.EffectiveValidationPolicy;
-        var policyProvider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, schema.Value);
-        var keyedMergeRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(policy, policyProvider, schema.Value);
         var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-        var candidateResult = keyedMergeRules is { Count: > 0 }
-            ? evaluationService.AssembleCandidateDraft(inventory, request.Payload, keyedMergeRules)
-            : evaluationService.AssembleCandidateDraft(inventory, request.Payload);
-        if (candidateResult.IsFailure)
+        var assembled = _draftAssembler.AssembleCandidateDraft(
+            inventory,
+            request.Payload,
+            schema.Value,
+            session.Value,
+            actorContext);
+        if (assembled.IsFailure)
         {
-            return candidateResult.Error;
+            ExecutionScope.Current?.SetAuditContext(
+                validationErrors: assembled.Error.ValidationErrors,
+                message: assembled.Error.Description);
+            return assembled.Error;
         }
 
-        var draftCountAfterSave = candidateResult.Value.DraftCountAfterSave;
-        var payloadToEvaluate = candidateResult.Value.MergedPayloadJson;
-
-        var serverEnvelopePolicy = SubmissionDraftPolicyHelper.ResolveServerEnvelopePolicy(policy, policyProvider, schema.Value);
-        var extraServerTokens = policyProvider?.GetServerBindingTokens(schema.Value);
-        if (serverEnvelopePolicy is not null)
-        {
-            var normalised = ServerEnvelopeNormaliser.Normalise(
-                payloadToEvaluate,
-                serverEnvelopePolicy,
-                session.Value,
-                schema.Value,
-                actorContext,
-                isFinalise: false,
-                extraTokens: extraServerTokens);
-            if (normalised.IsFailure)
-            {
-                ExecutionScope.Current?.SetAuditContext(
-                    validationErrors: normalised.Error.ValidationErrors,
-                    message: normalised.Error.Description);
-                return normalised.Error;
-            }
-
-            payloadToEvaluate = normalised.Value;
-        }
+        var draftCountAfterSave = assembled.Value.DraftCountAfterSave;
+        var payloadToEvaluate = assembled.Value.MergedPayloadJson;
+        var keyedMergeRules = assembled.Value.KeyedMergeRules;
+        var chunkPayloadToSave = assembled.Value.ChunkPayloadToSave;
 
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
             payloadToEvaluate,
@@ -137,33 +129,23 @@ public class UpdateSubmissionUseCase(
             identifier: auditIdentifier,
             validationErrors: errors);
 
-        var chunkPayloadToSave = serverEnvelopePolicy is null
-            ? request.Payload
-            : inventory.Count == 0
-                ? payloadToEvaluate
-                : ServerEnvelopeNormaliser.SanitiseChunkForPersistence(
-                    request.Payload,
-                    serverEnvelopePolicy,
-                    session.Value,
-                    schema.Value,
-                    actorContext,
-                    extraTokens: extraServerTokens);
-
-        // Pass pre-merged snapshot on ExecutionScope so BlobSubmissionInfrastructure avoids re-merging all K+1 chunks.
-        if (ExecutionScope.Current is { } activeScope &&
-            (serverEnvelopePolicy is null || inventory.Count == 0))
+        // Pass pre-merged snapshot via explicit scoped request cache (and ExecutionScope fallback) so
+        // BlobSubmissionInfrastructure avoids re-merging all K+1 chunks.
+        if (assembled.Value.CanReusePrecomputedSnapshot)
         {
-            activeScope.SetExtension(new PrecomputedDraftSnapshot(
+            var precomputed = new PrecomputedDraftSnapshot(
                 request.SubmissionId,
                 chunkPayloadToSave,
-                payloadToEvaluate));
+                payloadToEvaluate);
+            requestCache?.SetPrecomputedSnapshot(precomputed);
+            ExecutionScope.Current?.SetExtension(precomputed);
         }
 
         var save = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SaveDraftPayload,
-            () => keyedMergeRules is { Count: > 0 }
-                ? infrastructure.SaveDraftPayloadAsync(request.SubmissionId, chunkPayloadToSave, keyedMergeRules, cancellationToken)
-                : infrastructure.SaveDraftPayloadAsync(request.SubmissionId, chunkPayloadToSave, cancellationToken),
+            () => infrastructure.SaveDraftAsync(
+                new SaveDraftCommand(request.SubmissionId, chunkPayloadToSave, keyedMergeRules),
+                cancellationToken),
             () => new ProcessStepDetails(
                 ItemCount: draftCountAfterSave,
                 Summary: SubmissionMessages.SavedDraftChunkSummary(draftCountAfterSave, chunkPayloadToSave.Length)));
@@ -187,6 +169,8 @@ public class UpdateSubmissionUseCase(
                 CrossSubmissionEnrichmentWorkflowStep.Address,
                 WorkflowOperationKind.SubmissionDraft);
 
+        var now = _timeProvider.GetUtcNow();
+
         if (isCrossSubmissionEnabled &&
             evaluation.Value.IdentifierEvaluation.Identifier is { } extractedId &&
             !string.IsNullOrWhiteSpace(extractedId.Value))
@@ -196,7 +180,7 @@ public class UpdateSubmissionUseCase(
                 SchemaName: session.Value.SchemaName,
                 SchemaVersion: schema.Value.Metadata.Version,
                 Status: SubmissionLifecycleState.Draft,
-                UpdatedAtUtc: DateTimeOffset.UtcNow,
+                UpdatedAtUtc: now,
                 PayloadPath: $"{request.SubmissionId}/draft.json",
                 OwnerOrgKey: !string.IsNullOrWhiteSpace(session.Value.OwnerOrgKey)
                     ? session.Value.OwnerOrgKey
@@ -209,11 +193,28 @@ public class UpdateSubmissionUseCase(
                 cancellationToken);
             if (upsertResult is { IsFailure: true })
             {
+                var errMsg = upsertResult.Error.Description ?? upsertResult.Error.Code;
                 instrumentation.IdentifierIndexUpsertFailed(
                     request.SubmissionId,
                     extractedId.Type,
                     extractedId.Value,
-                    upsertResult.Error.Description ?? upsertResult.Error.Code);
+                    errMsg);
+
+                if (outboxStore is not null)
+                {
+                    var outboxPayload = JsonSerializer.Serialize(new IdentifierIndexUpsertOutboxPayload(
+                        extractedId.Type,
+                        extractedId.Value,
+                        indexEntry));
+                    await outboxStore.EnqueueAsync(
+                        WorkflowOutboxEntry.CreatePending(
+                            WorkflowOutboxEventTypes.IdentifierIndexUpsert,
+                            outboxPayload,
+                            now,
+                            request.SubmissionId,
+                            errMsg),
+                        cancellationToken);
+                }
             }
         }
 
@@ -249,7 +250,7 @@ public class UpdateSubmissionUseCase(
             SubmissionId: request.SubmissionId,
             IsSuccessful: isValid,
             PendingErrors: errors,
-            SavedAtUtc: DateTimeOffset.UtcNow,
+            SavedAtUtc: now,
             DraftCount: draftCountAfterSave,
             NextSteps: guidance.NextSteps,
             Summary: guidance.Summary,

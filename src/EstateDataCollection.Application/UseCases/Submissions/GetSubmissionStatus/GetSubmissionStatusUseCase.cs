@@ -21,10 +21,12 @@ public class GetSubmissionStatusUseCase(
     GetSubmissionStatusUseCaseInstrumentation instrumentation,
     ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
     IActorContext? actorContext = null,
-    IContractDialectRegistry? dialectRegistry = null
+    IContractDialectRegistry? dialectRegistry = null,
+    ISubmissionDraftAssembler? draftAssembler = null
 ) : IUseCase<GetSubmissionStatusResult, GetSubmissionStatusRequest>
 {
-    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
+    private readonly ISubmissionDraftAssembler _draftAssembler =
+        draftAssembler ?? new SubmissionDraftAssembler(evaluationService, dialectRegistry ?? ContractDialectRegistry.Default);
     public async Task<Result<GetSubmissionStatusResult>> ExecuteAsync(
         GetSubmissionStatusRequest request,
         CancellationToken cancellationToken = default)
@@ -178,37 +180,23 @@ public class GetSubmissionStatusUseCase(
         }
 
         var resolvedSchema = resolvedSchemaResult.Value;
-        var policy = resolvedSchema.Metadata.EffectiveValidationPolicy;
-        var policyProvider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, resolvedSchema);
-        var keyedMergeRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(policy, policyProvider, resolvedSchema);
+        var assembled = await _draftAssembler.AssembleStoredDraftAsync(
+            request.SubmissionId,
+            inventory,
+            preloadedSingleDraft,
+            resolvedSchema,
+            session,
+            actorContext,
+            isFinalise: false,
+            tolerateNormalisationFailure: true,
+            cancellationToken: cancellationToken);
 
-        var draftPayload = preloadedSingleDraft
-            ?? (keyedMergeRules is { Count: > 0 }
-                ? await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, keyedMergeRules, cancellationToken)
-                : await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken));
-
-        if (draftPayload.IsFailure)
+        if (assembled.IsFailure)
         {
-            return draftPayload.Error;
+            return assembled.Error;
         }
 
-        var effectiveDraftPayload = draftPayload.Value;
-        var serverEnvelopePolicy = SubmissionDraftPolicyHelper.ResolveServerEnvelopePolicy(policy, policyProvider, resolvedSchema);
-        if (serverEnvelopePolicy is not null)
-        {
-            var normalised = ServerEnvelopeNormaliser.Normalise(
-                effectiveDraftPayload,
-                serverEnvelopePolicy,
-                session,
-                resolvedSchema,
-                actorContext,
-                isFinalise: false,
-                extraTokens: policyProvider?.GetServerBindingTokens(resolvedSchema));
-            if (normalised.IsSuccess)
-            {
-                effectiveDraftPayload = normalised.Value;
-            }
-        }
+        var effectiveDraftPayload = assembled.Value.EffectivePayloadJson;
 
         var effectiveDraftCount = Math.Max(1, inventory.Count);
         var evaluationResult = await evaluationService.EvaluateResolvedPayloadAsync(

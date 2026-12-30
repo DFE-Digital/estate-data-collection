@@ -21,6 +21,7 @@ using EstateDataCollection.Common.Security;
 using EstateDataCollection.Domain.Cde;
 using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Infrastructure.Configuration;
+using EstateDataCollection.Infrastructure.Persistence;
 using EstateDataCollection.Infrastructure.Persistence.Files;
 using EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 using EstateDataCollection.Infrastructure.Workflow.Cde;
@@ -54,7 +55,9 @@ public static class DependencyInjection
         typeof(NullLandingBlobStore),
         typeof(NullSasTokenGenerator),
         typeof(NullSubmissionLeaseProvider),
-        typeof(NullSubmissionReadIndex)
+        typeof(NullSubmissionReadIndex),
+        typeof(NullWorkflowOutboxStore),
+        typeof(NullIdempotencyStore)
     ];
 
     /// <summary>
@@ -88,6 +91,8 @@ public static class DependencyInjection
         services.TryAddScoped<IUserContext>(sp => sp.GetRequiredService<UserContext>());
 
 
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IStorageContainerEnsurer, StorageContainerEnsurer>();
         services.AddMemoryCache(opts => opts.SizeLimit = 2_048);
         services.AddAzureBlobStorage(configuration);
 
@@ -267,6 +272,8 @@ public static class DependencyInjection
         services.TryAddSingleton<ISasTokenGenerator>(NullSasTokenGenerator.Instance);
         services.TryAddSingleton<ISubmissionLeaseProvider>(NullSubmissionLeaseProvider.Instance);
         services.TryAddSingleton<ISubmissionReadIndex>(NullSubmissionReadIndex.Instance);
+        services.TryAddSingleton<IWorkflowOutboxStore>(NullWorkflowOutboxStore.Instance);
+        services.TryAddSingleton<IIdempotencyStore>(NullIdempotencyStore.Instance);
         return services;
     }
 

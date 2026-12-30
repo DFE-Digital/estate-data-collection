@@ -29,10 +29,12 @@ public sealed class DeleteSubmissionFileUseCase(
     ILandingBlobStore landingBlobStore,
     IWorkflowBookmarkStore bookmarkStore,
     IOptions<FileManagementOptions> fileOptions,
-    DeleteSubmissionFileUseCaseInstrumentation instrumentation
+    DeleteSubmissionFileUseCaseInstrumentation instrumentation,
+    TimeProvider? timeProvider = null
 ) : IUseCase<DeleteSubmissionFileResult, DeleteSubmissionFileRequest>
 {
     private const int MaxConcurrencyAttempts = 3;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task<Result<DeleteSubmissionFileResult>> ExecuteAsync(
         DeleteSubmissionFileRequest request,
@@ -56,7 +58,7 @@ public sealed class DeleteSubmissionFileUseCase(
             return Error.Forbidden(ErrorCodes.SubmissionAlreadyFinalised);
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         SubmissionFileRecord? savedRecord = null;
         var previousStatus = SubmissionFileStatus.AwaitingUpload;
         var binaryDeleted = false;

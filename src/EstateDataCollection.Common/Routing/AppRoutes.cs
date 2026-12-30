@@ -285,6 +285,7 @@ public static class AppRoutes
             public const string SignOffSchema = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}/signoff";
             public const string UpdateSchemaTests = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}/tests";
             public const string CleanupExpiredFileUploads = $"{Prefix}/files/cleanup-expired";
+            public const string ProcessWorkflowOutbox = $"{Prefix}/workflows/outbox/process";
         }
 
         public const string Schemas = $"/{Templates.Schemas}";
@@ -293,6 +294,7 @@ public static class AppRoutes
         public const string VerifySchema = $"/{Templates.VerifySchema}";
         public const string RunSchemaTests = $"/{Templates.RunSchemaTests}";
         public const string CleanupExpiredFileUploads = $"/{Templates.CleanupExpiredFileUploads}";
+        public const string ProcessWorkflowOutbox = $"/{Templates.ProcessWorkflowOutbox}";
 
         public static string SchemaVersionDetail(string schemaName, int version)
         {

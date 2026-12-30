@@ -102,6 +102,13 @@ public sealed class PostInitSubmissionFileEndpoint(
         }
 
         var body = dtoResult.Value;
+        var rawIdempotencyKey = http.Headers.TryGetValue("Idempotency-Key", out var idemValues)
+            ? idemValues.ToString().Trim()
+            : null;
+        var idempotencyKey = string.IsNullOrWhiteSpace(rawIdempotencyKey) || rawIdempotencyKey.Length > 128
+            ? null
+            : rawIdempotencyKey;
+
         return new InitFileUploadRequest(
             SubmissionId: submissionId,
             FileName: body.FileName,
@@ -110,6 +117,7 @@ public sealed class PostInitSubmissionFileEndpoint(
             Category: body.Category,
             ClientMetadata: body.ClientMetadata,
             CorrelationId: body.CorrelationId,
-            ClientFileId: body.ClientFileId);
+            ClientFileId: body.ClientFileId,
+            IdempotencyKey: idempotencyKey);
     }
 }

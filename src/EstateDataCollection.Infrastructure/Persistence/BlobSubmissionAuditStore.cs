@@ -18,7 +18,8 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public sealed class BlobSubmissionAuditStore(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionAuditStoreInstrumentation instrumentation
+    BlobSubmissionAuditStoreInstrumentation instrumentation,
+    ISubmissionRequestCache? requestCache = null
 ) : ISubmissionAuditStore
 {
     public async Task<Result<string>> AppendAsync(SubmissionAuditEntry entry, CancellationToken cancellationToken = default)
@@ -164,9 +165,18 @@ public sealed class BlobSubmissionAuditStore(
     {
         string? processedBundlePrefix = null;
 
-        // Fast-path: reuse the SubmissionSession already cached on ExecutionScope.Current to avoid
-        // 2 redundant Blob round-trips (Exists + Download) on every draft PUT / status / file init audit write.
-        if (ExecutionScope.Current is { } scope &&
+        // Fast-path: reuse the SubmissionSession from explicit scoped ISubmissionRequestCache (or ExecutionScope fallback)
+        // to avoid 2 redundant Blob round-trips (Exists + Download) on every draft PUT / status / file init audit write.
+        if (requestCache is not null && requestCache.TryGetSession(submissionId, out var reqCachedSession))
+        {
+            if (!reqCachedSession.IsFinalised)
+            {
+                return;
+            }
+
+            processedBundlePrefix = reqCachedSession.ProcessedBundlePrefix;
+        }
+        else if (ExecutionScope.Current is { } scope &&
             scope.TryGetExtension<SubmissionSession>(out var cachedSession) &&
             cachedSession.SubmissionId == submissionId)
         {

@@ -307,7 +307,7 @@ public abstract class FunctionEndpointBase(
                 ? Error.Failure(ErrorCodes.PayloadEmpty)
                 : dto;
         }
-        catch
+        catch (JsonException)
         {
             return Error.Failure(ErrorCodes.JsonMalformed, new { Message = malformedMessage });
         }

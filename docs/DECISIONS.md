@@ -45,6 +45,7 @@ We use the [Michael Nygard ADR format](http://thinkrelevance.com/blog/2011/11/15
 | [**0033**](decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md) | Consolidated File Configuration, Composable File Pipelines, Coordinator-Driven Inspection, and Zero-License OSS Libraries | `Accepted` | 2026-12 |
 | [**0034**](decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md) | Pluggable Actor Identity Providers, Actor Policies, Automated Security Guards, and Multi-Connector CDE Identifier Access Checks | `Accepted` | 2026-12 |
 | [**0035**](decisions/0035-contract-dialect-plugin-pattern.md) | Contract Dialect Plugin Pattern: Segregated Capabilities, Typed Attachment Bags, Priority Resolution, Null Object Fallback, and Assembly-Anchored Discovery | `Accepted` | 2026-12 |
+| [**0036**](decisions/0036-resilience-scale-idempotency-outbox-and-query-projection.md) | Resilience, Scale, Idempotency, Durable Outbox, and Metadata-Accelerated Query Projection | `Accepted` | 2026-12 |
 
 ---
 

@@ -6,7 +6,8 @@ namespace EstateDataCollection.Application.UseCases.Submissions.CreateSubmission
 
 public sealed record CreateSubmissionRequest(
     string SchemaName,
-    int? Version) : IAuditedSubmissionRequest, IGuardedRequest
+    int? Version,
+    string? IdempotencyKey = null) : IAuditedSubmissionRequest, IGuardedRequest
 {
     string IAuditedSubmissionRequest.AuditActionName => "CreateSubmission";
 

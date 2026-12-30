@@ -19,7 +19,8 @@ namespace EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 
 public sealed class BlobIdentifierIndexRepository(
     BlobServiceClient blobServiceClient,
-    IOptions<BlobSubmissionRepositoryOptions> options
+    IOptions<BlobSubmissionRepositoryOptions> options,
+    IStorageContainerEnsurer? containerEnsurer = null
 ) : IIdentifierIndexRepository
 {
     private const int MaxRetries = 4;
@@ -41,11 +42,19 @@ public sealed class BlobIdentifierIndexRepository(
         try
         {
             var containerName = options.Value.PayloadContainerName;
-            var container = blobServiceClient.GetBlobContainerClient(containerName);
-            if (!_ensuredContainers.ContainsKey(containerName))
+            BlobContainerClient container;
+            if (containerEnsurer is not null)
             {
-                await container.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
-                _ensuredContainers.TryAdd(containerName, true);
+                container = await containerEnsurer.GetEnsuredContainerAsync(blobServiceClient, containerName, PublicAccessType.None, cancellationToken);
+            }
+            else
+            {
+                container = blobServiceClient.GetBlobContainerClient(containerName);
+                if (!_ensuredContainers.ContainsKey(containerName))
+                {
+                    await container.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+                    _ensuredContainers.TryAdd(containerName, true);
+                }
             }
 
             var blobName = ResolveIndexBlobName(identifierType, identifierValue);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
@@ -37,10 +38,14 @@ public sealed class InitFileUploadUseCase(
     IOptions<FileManagementOptions> fileOptions,
     InitFileUploadUseCaseInstrumentation instrumentation,
     IActorContext? actorContext = null,
-    ISubmissionLeaseProvider? leaseProvider = null
+    ISubmissionLeaseProvider? leaseProvider = null,
+    IIdempotencyStore? idempotencyStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<InitFileUploadResult, InitFileUploadRequest>
 {
     public const int DefaultRetryAfterSeconds = 5;
+    private const string IdempotencyScope = "init-file-upload";
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     private static readonly Regex UuidV7Regex = new(
         "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -123,8 +128,33 @@ public sealed class InitFileUploadUseCase(
             return existingListResult.Error;
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _timeProvider.GetUtcNow();
         var ownerOrgKey = actorContext.GetOwnerOrganisationKey();
+        var requestFingerprint =
+            $"{session.SubmissionId:D}|{request.FileName?.Trim()}|{request.ContentType?.Trim()}|{request.SizeBytes}|{request.Category?.Trim()}|{request.ClientFileId?.ToString("D")}";
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var existingIdem = await idempotencyStore.TryGetAsync(
+                IdempotencyScope,
+                ownerOrgKey,
+                request.IdempotencyKey,
+                cancellationToken);
+            if (existingIdem is { IsSuccess: true, Value: { } cachedRecord })
+            {
+                if (!string.Equals(cachedRecord.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
+                {
+                    return Error.Conflict(ErrorCodes.IdempotencyKeyConflict);
+                }
+
+                var replayed = JsonSerializer.Deserialize<InitFileUploadResult>(cachedRecord.ResponseJson);
+                if (replayed is not null)
+                {
+                    return replayed;
+                }
+            }
+        }
+
         var existingEnvelopes = existingListResult.Value.Select(r => r.Envelope).ToArray();
 
         Guid fileId;
@@ -307,7 +337,7 @@ public sealed class InitFileUploadUseCase(
             SubmissionFileStatus.AwaitingUpload,
             isScanStale: false);
 
-        return new InitFileUploadResult(
+        var initResult = new InitFileUploadResult(
             File: publicDto,
             UploadUrl: sasToken.UploadUrl,
             UploadHttpMethod: sasToken.HttpMethod,
@@ -316,6 +346,20 @@ public sealed class InitFileUploadUseCase(
             StatusUrl: statusUrl,
             RetryAfterSeconds: DefaultRetryAfterSeconds,
             ETag: etag);
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            await idempotencyStore.SaveAsync(
+                IdempotencyScope,
+                ownerOrgKey,
+                request.IdempotencyKey,
+                requestFingerprint,
+                JsonSerializer.Serialize(initResult),
+                TimeSpan.FromMinutes(Math.Max(5, fileOptions.Value.SasExpiryMinutes)),
+                cancellationToken);
+        }
+
+        return initResult;
     }
 
     private async Task TryCancelBookmarkAsync(Guid submissionId, Guid fileId, string reason, CancellationToken cancellationToken)
@@ -346,7 +390,7 @@ public sealed class InitFileUploadUseCase(
 
             if (record is { Bookmark.Status: WorkflowBookmarkStatus.Suspended })
             {
-                var now = DateTimeOffset.UtcNow;
+                var now = _timeProvider.GetUtcNow();
                 var cancelled = record.Bookmark with
                 {
                     Status = WorkflowBookmarkStatus.Cancelled,

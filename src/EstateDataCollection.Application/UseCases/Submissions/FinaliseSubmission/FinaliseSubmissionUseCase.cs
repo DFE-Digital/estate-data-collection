@@ -1,11 +1,15 @@
+using System.Text.Json;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.UseCases.Workflow.ProcessWorkflowOutbox;
 using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
@@ -18,6 +22,7 @@ using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
@@ -32,10 +37,15 @@ public class FinaliseSubmissionUseCase(
     ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
     ISubmissionFileStore? submissionFileStore = null,
     IActorContext? actorContext = null,
-    IContractDialectRegistry? dialectRegistry = null
+    IContractDialectRegistry? dialectRegistry = null,
+    ISubmissionDraftAssembler? draftAssembler = null,
+    IWorkflowOutboxStore? outboxStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
-    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
+    private readonly ISubmissionDraftAssembler _draftAssembler =
+        draftAssembler ?? new SubmissionDraftAssembler(evaluationService, dialectRegistry ?? ContractDialectRegistry.Default);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -125,47 +135,35 @@ public class FinaliseSubmissionUseCase(
             }
         }
 
-        var policy = resolvedSchemaMeta.EffectiveValidationPolicy;
-        var policyProvider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, resolvedSchema.Value);
-        var keyedMergeRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(policy, policyProvider, resolvedSchema.Value);
+        var assembled = await _draftAssembler.AssembleStoredDraftAsync(
+            request.SubmissionId,
+            inventory,
+            preloadedSingleDraft,
+            resolvedSchema.Value,
+            session.Value,
+            actorContext,
+            isFinalise: true,
+            tolerateNormalisationFailure: false,
+            cancellationToken: cancellationToken);
 
-        // Assemble stored draft ONCE with the resolved schema's merge strategy (eliminates double merge).
-        var assembledDraft = preloadedSingleDraft
-            ?? (keyedMergeRules is { Count: > 0 }
-                ? await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, keyedMergeRules, cancellationToken)
-                : await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken));
-
-        if (assembledDraft.IsFailure)
+        if (assembled.IsFailure)
         {
-            instrumentation.DraftPayloadMissing(request.SubmissionId);
-            return assembledDraft.Error;
-        }
-
-        var effectiveDraftPayload = assembledDraft.Value;
-
-        string? canonicalPayloadOverride = keyedMergeRules is { Count: > 0 } ? effectiveDraftPayload : null;
-        var serverEnvelopePolicy = SubmissionDraftPolicyHelper.ResolveServerEnvelopePolicy(policy, policyProvider, resolvedSchema.Value);
-        if (serverEnvelopePolicy is not null)
-        {
-            var normalised = ServerEnvelopeNormaliser.Normalise(
-                effectiveDraftPayload,
-                serverEnvelopePolicy,
-                session.Value,
-                resolvedSchema.Value,
-                actorContext,
-                isFinalise: true,
-                extraTokens: policyProvider?.GetServerBindingTokens(resolvedSchema.Value));
-            if (normalised.IsFailure)
+            if (assembled.Error.ValidationErrors is { Count: > 0 })
             {
                 ExecutionScope.Current?.SetAuditContext(
-                    validationErrors: normalised.Error.ValidationErrors,
-                    message: normalised.Error.Description);
-                return normalised.Error;
+                    validationErrors: assembled.Error.ValidationErrors,
+                    message: assembled.Error.Description);
+            }
+            else
+            {
+                instrumentation.DraftPayloadMissing(request.SubmissionId);
             }
 
-            effectiveDraftPayload = normalised.Value;
-            canonicalPayloadOverride = normalised.Value;
+            return assembled.Error;
         }
+
+        var effectiveDraftPayload = assembled.Value.EffectivePayloadJson;
+        var canonicalPayloadOverride = assembled.Value.CanonicalPayloadOverride;
 
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
             effectiveDraftPayload,
@@ -230,43 +228,17 @@ public class FinaliseSubmissionUseCase(
 
         var promotion = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => canonicalPayloadOverride is not null
-                ? infrastructure.PromoteToProcessedAsync(
-                    session.Value.SubmissionId,
-                    extractedIdentifier?.Type,
-                    extractedIdentifier?.Value,
-                    session.Value.SchemaName,
-                    effectiveVersion,
-                    isCrossSubmissionEnabled,
-                    effectiveSemVer,
-                    canonicalPayloadOverride,
-                    cancellationToken)
-                : !string.IsNullOrWhiteSpace(effectiveSemVer)
-                    ? infrastructure.PromoteToProcessedAsync(
-                        session.Value.SubmissionId,
-                        extractedIdentifier?.Type,
-                        extractedIdentifier?.Value,
-                        session.Value.SchemaName,
-                        effectiveVersion,
-                        isCrossSubmissionEnabled,
-                        effectiveSemVer,
-                        cancellationToken)
-                    : isCrossSubmissionEnabled
-                        ? infrastructure.PromoteToProcessedAsync(
-                            session.Value.SubmissionId,
-                            extractedIdentifier?.Type,
-                            extractedIdentifier?.Value,
-                            session.Value.SchemaName,
-                            effectiveVersion,
-                            updateIdentifierIndex: true,
-                            cancellationToken)
-                        : infrastructure.PromoteToProcessedAsync(
-                            session.Value.SubmissionId,
-                            extractedIdentifier?.Type,
-                            extractedIdentifier?.Value,
-                            session.Value.SchemaName,
-                            effectiveVersion,
-                            cancellationToken),
+            () => infrastructure.PromoteAsync(
+                new PromoteSubmissionCommand(
+                    SubmissionId: session.Value.SubmissionId,
+                    IdentifierType: extractedIdentifier?.Type,
+                    IdentifierValue: extractedIdentifier?.Value,
+                    SchemaName: session.Value.SchemaName,
+                    SchemaVersion: effectiveVersion,
+                    UpdateIdentifierIndex: isCrossSubmissionEnabled,
+                    ResolvedSemanticVersion: effectiveSemVer,
+                    OverridePayloadJson: canonicalPayloadOverride),
+                cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.PromotedMergedDraftSummary));
 
         if (promotion.IsFailure)
@@ -300,13 +272,19 @@ public class FinaliseSubmissionUseCase(
             effectiveVersion,
             promotion.Value);
 
-        await pipelineDispatcher.DispatchEventAsync(
-            new SubmissionFinalisedEvent(
-                SubmissionId: session.Value.SubmissionId,
-                SchemaName: session.Value.SchemaName,
-                SchemaVersion: effectiveVersion,
-                SchemaGroup: session.Value.SchemaGroup,
-                ProcessedBlobUri: promotion.Value),
+        var finalisedNow = _timeProvider.GetUtcNow();
+        var finalisedEvent = new SubmissionFinalisedEvent(
+            SubmissionId: session.Value.SubmissionId,
+            SchemaName: session.Value.SchemaName,
+            SchemaVersion: effectiveVersion,
+            SchemaGroup: session.Value.SchemaGroup,
+            ProcessedBlobUri: promotion.Value);
+
+        await DispatchOrEnqueueOutboxAsync(
+            WorkflowOutboxEventTypes.SubmissionFinalised,
+            finalisedEvent,
+            session.Value.SubmissionId,
+            finalisedNow,
             cancellationToken);
 
         if (submissionFileStore is not null)
@@ -319,13 +297,18 @@ public class FinaliseSubmissionUseCase(
                     var env = rec.Envelope;
                     if (env.Status == SubmissionFileStatus.Promoted && !string.IsNullOrWhiteSpace(env.ProcessedBlobName))
                     {
-                        await pipelineDispatcher.DispatchEventAsync(
-                            new FilePromotedEvent(
-                                SubmissionId: session.Value.SubmissionId,
-                                FileId: env.FileId,
-                                ProcessedBlobName: env.ProcessedBlobName,
-                                Sha256: env.OriginalSha256 ?? string.Empty,
-                                ActualSizeBytes: env.EffectiveSizeBytes),
+                        var filePromotedEvent = new FilePromotedEvent(
+                            SubmissionId: session.Value.SubmissionId,
+                            FileId: env.FileId,
+                            ProcessedBlobName: env.ProcessedBlobName,
+                            Sha256: env.OriginalSha256 ?? string.Empty,
+                            ActualSizeBytes: env.EffectiveSizeBytes);
+
+                        await DispatchOrEnqueueOutboxAsync(
+                            WorkflowOutboxEventTypes.FilePromoted,
+                            filePromotedEvent,
+                            session.Value.SubmissionId,
+                            finalisedNow,
                             cancellationToken);
                     }
                 }
@@ -338,10 +321,45 @@ public class FinaliseSubmissionUseCase(
             effectiveVersion,
             SubmissionLifecycleState.Finalised,
             promotion.Value,
-            DateTimeOffset.UtcNow,
+            finalisedNow,
             Identifier: extractedIdentifier?.Value,
             IdentifierType: extractedIdentifier?.Type,
             Issues: evaluation.Value.EffectiveIssues
         );
+    }
+
+    private async Task DispatchOrEnqueueOutboxAsync<TEvent>(
+        string eventType,
+        TEvent evt,
+        Guid submissionId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken) where TEvent : EstateDataCollection.Application.Abstraction.IEvent
+    {
+        try
+        {
+            var dispatchResult = await pipelineDispatcher.DispatchEventAsync(evt, cancellationToken);
+            if (dispatchResult is { IsFailure: true } && outboxStore is not null)
+            {
+                await outboxStore.EnqueueAsync(
+                    WorkflowOutboxEntry.CreatePending(
+                        eventType,
+                        JsonSerializer.Serialize(evt),
+                        utcNow,
+                        submissionId,
+                        dispatchResult.Error.Description ?? dispatchResult.Error.Code),
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && outboxStore is not null)
+        {
+            await outboxStore.EnqueueAsync(
+                WorkflowOutboxEntry.CreatePending(
+                    eventType,
+                    JsonSerializer.Serialize(evt),
+                    utcNow,
+                    submissionId,
+                    ex.Message),
+                cancellationToken);
+        }
     }
 }

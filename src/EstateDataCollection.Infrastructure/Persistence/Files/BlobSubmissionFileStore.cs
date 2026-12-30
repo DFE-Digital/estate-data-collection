@@ -7,6 +7,7 @@ using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Common.Results;
@@ -26,7 +27,9 @@ namespace EstateDataCollection.Infrastructure.Persistence.Files;
 public sealed class BlobSubmissionFileStore(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionFileStoreInstrumentation instrumentation
+    BlobSubmissionFileStoreInstrumentation instrumentation,
+    ISubmissionRequestCache? requestCache = null,
+    IStorageContainerEnsurer? containerEnsurer = null
 ) : ISubmissionFileStore
 {
     public const string FileStatusMetadataKey = "file_status";
@@ -54,12 +57,9 @@ public sealed class BlobSubmissionFileStore(
         try
         {
             var containerName = options.Value.PayloadContainerName;
-            var container = blobServiceClient.GetBlobContainerClient(containerName);
-            if (!_ensuredContainers.ContainsKey(containerName))
-            {
-                await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
-                _ensuredContainers.TryAdd(containerName, true);
-            }
+            var container = containerEnsurer is not null
+                ? await containerEnsurer.GetEnsuredContainerAsync(blobServiceClient, containerName, PublicAccessType.None, cancellationToken)
+                : await EnsureContainerFallbackAsync(containerName, cancellationToken);
 
             var blobName = SubmissionBlobPathResolver.BuildSubmissionFileMetaBlobName(
                 envelope.SubmissionId,
@@ -90,6 +90,7 @@ public sealed class BlobSubmissionFileStore(
             var response = await blobClient.UploadAsync(stream, uploadOptions, cancellationToken);
             var savedETag = response?.Value?.ETag.ToString();
 
+            requestCache?.ClearFileEnvelopes(envelope.SubmissionId);
             ExecutionScope.Current?.RemoveExtension<ScopedEnvelopeListCache>();
 
             instrumentation.EnvelopeSaved(
@@ -158,6 +159,11 @@ public sealed class BlobSubmissionFileStore(
         Guid submissionId,
         CancellationToken cancellationToken = default)
     {
+        if (requestCache is not null && requestCache.TryGetFileEnvelopes(submissionId, out var scopedRecords))
+        {
+            return Result<IReadOnlyList<SubmissionFileRecord>>.Success(scopedRecords);
+        }
+
         if (ExecutionScope.Current is { } activeScope &&
             activeScope.TryGetExtension<ScopedEnvelopeListCache>(out var cachedList) &&
             cachedList.SubmissionId == submissionId)
@@ -236,6 +242,7 @@ public sealed class BlobSubmissionFileStore(
                 .ThenBy(r => r.Envelope.FileId)
                 .ToArray();
 
+            requestCache?.SetFileEnvelopes(submissionId, ordered);
             ExecutionScope.Current?.SetExtension(new ScopedEnvelopeListCache(submissionId, ordered));
             return Result<IReadOnlyList<SubmissionFileRecord>>.Success(ordered);
         }
@@ -305,12 +312,9 @@ public sealed class BlobSubmissionFileStore(
         try
         {
             var containerName = options.Value.PayloadContainerName;
-            var container = blobServiceClient.GetBlobContainerClient(containerName);
-            if (!_ensuredContainers.ContainsKey(containerName))
-            {
-                await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
-                _ensuredContainers.TryAdd(containerName, true);
-            }
+            var container = containerEnsurer is not null
+                ? await containerEnsurer.GetEnsuredContainerAsync(blobServiceClient, containerName, PublicAccessType.None, cancellationToken)
+                : await EnsureContainerFallbackAsync(containerName, cancellationToken);
 
             var blobName = SubmissionBlobPathResolver.BuildSubmissionFileContentBlobName(submissionId, fileId);
             var blobClient = container.GetBlobClient(blobName);
@@ -427,5 +431,19 @@ public sealed class BlobSubmissionFileStore(
             instrumentation.ManifestReadFailed(blobName, ex.Message);
             return Error.Failure(ErrorCodes.StorageReadFailed, new { ex.Message });
         }
+    }
+
+    private async Task<BlobContainerClient> EnsureContainerFallbackAsync(
+        string containerName,
+        CancellationToken cancellationToken)
+    {
+        var container = blobServiceClient.GetBlobContainerClient(containerName);
+        if (!_ensuredContainers.ContainsKey(containerName))
+        {
+            await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+            _ensuredContainers.TryAdd(containerName, true);
+        }
+
+        return container;
     }
 }

@@ -53,13 +53,26 @@ public sealed class PostCreateSubmissionEndpoint(
         CancellationToken cancellationToken)
     {
         var version = http.GetIntFromQuery("version");
+        var idempotencyKey = ReadIdempotencyKeyHeader(http);
 
         return ExecuteAsync(
             EndpointName,
             createUseCase,
-            () => Task.FromResult(Result<CreateSubmissionRequest>.Success(new CreateSubmissionRequest(schemaName, version))),
+            () => Task.FromResult(Result<CreateSubmissionRequest>.Success(
+                new CreateSubmissionRequest(schemaName, version, idempotencyKey))),
             StatusCodes.Status201Created,
             context: $"{schemaName} (version: {version?.ToString() ?? "latest"})",
             cancellationToken: cancellationToken);
+    }
+
+    private static string? ReadIdempotencyKeyHeader(HttpRequest http)
+    {
+        if (!http.Headers.TryGetValue("Idempotency-Key", out var values))
+        {
+            return null;
+        }
+
+        var key = values.ToString().Trim();
+        return string.IsNullOrWhiteSpace(key) || key.Length > 128 ? null : key;
     }
 }

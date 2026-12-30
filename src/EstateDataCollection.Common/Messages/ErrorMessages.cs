@@ -22,9 +22,13 @@ public static class ErrorMessages
 
     public const string PayloadEmpty = "Payload cannot be empty.";
     public const string PayloadNotFound = "Payload not found.";
+    public const string PayloadTooManyDraftChunks = "Submission has reached the maximum permitted number of draft chunks: {Message}";
     public const string SubmissionAlreadyFinalised = "This submission has already been finalised and cannot be modified.";
     public const string SubmissionNotFound = "Submission \"{SubmissionId}\" not found.";
     public const string SubmissionAccessDenied = "The authenticated organisation is not authorised to access this submission.";
+    public const string SubmissionLeaseConflict = "Another concurrent operation holds an exclusive lock on this submission: {Message}";
+    public const string IdempotencyKeyConflict = "Idempotency-Key was already used with different request parameters.";
+    public const string RateLimitExceeded = "Too many requests. Please retry later.";
 
     public const string OrganisationSuspended = "This organisation account is currently suspended and cannot submit or access data.";
     public const string OrganisationRevoked = "This organisation account has been revoked and cannot submit or access data.";
@@ -47,6 +51,7 @@ public static class ErrorMessages
     public const string FileCategoryNotAllowed = "File category '{Category}' is not permitted for schema '{SchemaName}' v{Version}.";
     public const string FileDownloadDisabled = "File content download is not enabled for this submission.";
     public const string FileStorageNotConfigured = "File storage is not configured or unavailable for this operation: {Message}";
+    public const string FileNotReady = "File content can only be downloaded once malware scanning and validation have completed (Ready).";
 
     public const string InvalidInitFileUploadRequestBody = "Invalid file upload initialisation request JSON body.";
 

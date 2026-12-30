@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.RateLimiting;
+using EstateDataCollection.Common.Extensions;
+using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Web.Models.Options;
 using EstateDataCollection.Common.Web.Models.Results;
 using EstateDataCollection.Common.Web.Security;
@@ -86,7 +88,7 @@ public sealed class RateLimitingMiddleware(
             var problem = new ProblemDetails
             {
                 Status = StatusCodes.Status429TooManyRequests,
-                Title = "RateLimit.Exceeded",
+                Title = ErrorCodes.RateLimitExceeded.GetName(),
                 Detail = $"Too many requests. Please retry after {retryAfterSeconds} second(s).",
                 Instance = httpContext.Request.Path
             };

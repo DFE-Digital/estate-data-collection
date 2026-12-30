@@ -75,6 +75,9 @@ public enum ErrorCodes
     
     [Display(Name = "Payload.InvalidIdentifier", Description = ErrorMessages.MessagePlaceholder)]
     PayloadInvalidIdentifier = 2003,
+
+    [Display(Name = "Payload.TooManyDraftChunks", Description = ErrorMessages.MessagePlaceholder)]
+    PayloadTooManyDraftChunks = 2004,
     
     #endregion
     
@@ -115,6 +118,15 @@ public enum ErrorCodes
     [Display(Name = "Submission.AccessDenied", Description = ErrorMessages.SubmissionAccessDenied)]
     SubmissionAccessDenied = 5002,
 
+    [Display(Name = "Submission.LeaseConflict", Description = ErrorMessages.MessagePlaceholder)]
+    SubmissionLeaseConflict = 5003,
+
+    [Display(Name = "Request.IdempotencyConflict", Description = ErrorMessages.IdempotencyKeyConflict)]
+    IdempotencyKeyConflict = 5004,
+
+    [Display(Name = "RateLimit.Exceeded", Description = ErrorMessages.RateLimitExceeded)]
+    RateLimitExceeded = 5005,
+
     #endregion
 
     #region Files
@@ -154,6 +166,9 @@ public enum ErrorCodes
 
     [Display(Name = "File.StorageNotConfigured", Description = ErrorMessages.FileStorageNotConfigured)]
     FileStorageNotConfigured = 6011,
+
+    [Display(Name = "File.NotReady", Description = ErrorMessages.FileNotReady)]
+    FileNotReady = 6012,
 
     #endregion
 

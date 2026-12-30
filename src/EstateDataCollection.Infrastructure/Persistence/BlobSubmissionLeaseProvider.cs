@@ -54,8 +54,8 @@ public sealed class BlobSubmissionLeaseProvider(
                 }
 
                 return Error.Conflict(
-                    "Submission.LeaseConflict",
-                    $"Another concurrent operation holds an exclusive lock on submission '{submissionId}'. Please retry.");
+                    ErrorCodes.SubmissionLeaseConflict,
+                    new { Message = $"Another concurrent operation holds an exclusive lock on submission '{submissionId}'. Please retry." });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -64,8 +64,8 @@ public sealed class BlobSubmissionLeaseProvider(
         }
 
         return Error.Conflict(
-            "Submission.LeaseConflict",
-            $"Another concurrent operation holds an exclusive lock on submission '{submissionId}'. Please retry.");
+            ErrorCodes.SubmissionLeaseConflict,
+            new { Message = $"Another concurrent operation holds an exclusive lock on submission '{submissionId}'. Please retry." });
     }
 
     private sealed class BlobLeaseHandle(BlobLeaseClient leaseClient) : IAsyncDisposable

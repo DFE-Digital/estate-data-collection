@@ -30,8 +30,9 @@ public class BlobSubmissionInfrastructure(
     BlobSubmissionInfrastructureInstrumentation instrumentation,
     IOptions<ValidationOptions> validationOptions,
     ISubmissionFileStore? fileStore = null,
-    IOptions<FileManagementOptions>? fileOptions = null
-) : ISubmissionInfrastructure
+    IOptions<FileManagementOptions>? fileOptions = null,
+    ISubmissionRequestCache? requestCache = null
+) : ICommandSubmissionInfrastructure
 {
     private sealed record ScopedDraftChunksCache(
         Guid SubmissionId,
@@ -100,6 +101,27 @@ public class BlobSubmissionInfrastructure(
         }
     }
 
+    public Task<Result> SaveDraftAsync(SaveDraftCommand command, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return SaveDraftPayloadAsync(command.SubmissionId, command.RawPayloadJson, command.KeyedArrayRules, cancellationToken);
+    }
+
+    public Task<Result<string>> PromoteAsync(PromoteSubmissionCommand command, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return PromoteToProcessedAsync(
+            command.SubmissionId,
+            command.IdentifierType,
+            command.IdentifierValue,
+            command.SchemaName,
+            command.SchemaVersion,
+            command.UpdateIdentifierIndex,
+            command.ResolvedSemanticVersion,
+            command.OverridePayloadJson,
+            cancellationToken);
+    }
+
     public Task<Result> SaveDraftPayloadAsync(
         Guid submissionId,
         string rawPayloadJson,
@@ -129,7 +151,14 @@ public class BlobSubmissionInfrastructure(
             List<SubmissionDraftItem> existingChunks;
             var reusedTimestampedChunksFromScope = false;
 
-            if (ExecutionScope.Current is { } activeScope &&
+            if (requestCache is not null &&
+                requestCache.TryGetDraftChunks(submissionId, out var scopedCachedChunks, out var scopedHasTimestamped) &&
+                scopedHasTimestamped)
+            {
+                existingChunks = scopedCachedChunks.ToList();
+                reusedTimestampedChunksFromScope = true;
+            }
+            else if (ExecutionScope.Current is { } activeScope &&
                 activeScope.TryGetExtension<ScopedDraftChunksCache>(out var cachedDrafts) &&
                 cachedDrafts.SubmissionId == submissionId &&
                 cachedDrafts.HasTimestampedChunks)
@@ -146,8 +175,8 @@ public class BlobSubmissionInfrastructure(
             if (existingChunks.Count >= maxDraftChunksPerSubmission)
             {
                 return Error.Validation(
-                    "Payload.TooManyDraftChunks",
-                    $"Submission has reached the maximum permitted number of draft chunks ({maxDraftChunksPerSubmission}).");
+                    ErrorCodes.PayloadTooManyDraftChunks,
+                    new { Message = $"Submission has reached the maximum permitted number of draft chunks ({maxDraftChunksPerSubmission})." });
             }
 
             // Only check/download legacy draft.json when there are no timestamped chunks yet
@@ -181,7 +210,12 @@ public class BlobSubmissionInfrastructure(
             }
 
             string snapshotJson;
-            if (ExecutionScope.Current is { } snapScope &&
+            if (requestCache is not null &&
+                requestCache.TryGetPrecomputedSnapshot(submissionId, rawPayloadJson, out var cachedSnapshot))
+            {
+                snapshotJson = cachedSnapshot;
+            }
+            else if (ExecutionScope.Current is { } snapScope &&
                 snapScope.TryGetExtension<PrecomputedDraftSnapshot>(out var precomputed) &&
                 precomputed.SubmissionId == submissionId &&
                 string.Equals(precomputed.RawChunkJson, rawPayloadJson, StringComparison.Ordinal))
@@ -214,6 +248,7 @@ public class BlobSubmissionInfrastructure(
             chunkUploaded = true;
             draftUpload = draftUploadTask.Result;
 
+            requestCache?.ClearDraftCaches(submissionId);
             ExecutionScope.Current?.RemoveExtension<ScopedDraftChunksCache>();
             ExecutionScope.Current?.RemoveExtension<PrecomputedDraftSnapshot>();
 
@@ -297,6 +332,7 @@ public class BlobSubmissionInfrastructure(
             var chunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
             if (chunks.Count > 0)
             {
+                requestCache?.SetDraftChunks(submissionId, chunks, hasTimestampedChunks: true);
                 ExecutionScope.Current?.SetExtension(new ScopedDraftChunksCache(submissionId, chunks, HasTimestampedChunks: true));
                 return chunks;
             }
@@ -731,6 +767,7 @@ public class BlobSubmissionInfrastructure(
 
                 await UploadSessionBlobAsync(sessionBlob, session, cancellationToken, sessionLeaseId);
                 sessionUpdated = true;
+                requestCache?.SetSession(session);
                 ExecutionScope.Current?.SetExtension(session);
 
                 // Write session envelope copy inside the self-contained processed bundle folder

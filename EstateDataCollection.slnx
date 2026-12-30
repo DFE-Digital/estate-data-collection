@@ -45,6 +45,7 @@
         <File Path="docs/decisions/0033-consolidated-file-configuration-composable-file-pipelines-and-oss-inspection.md" />
         <File Path="docs/decisions/0034-pluggable-actor-identity-policies-automated-guards-and-multi-connector-cde-access.md" />
         <File Path="docs/decisions/0035-contract-dialect-plugin-pattern.md" />
+        <File Path="docs/decisions/0036-resilience-scale-idempotency-outbox-and-query-projection.md" />
     </Folder>
     <Folder Name="/src/">
         <Project Path="src/EstateDataCollection.Common/EstateDataCollection.Common.csproj" />
