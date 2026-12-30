@@ -1,0 +1,31 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<ol class="dfe-step-list" aria-label="Workflow steps">
+    @foreach (var step in Items)
+    {
+        <li class="dfe-step-list__item" aria-current="@step.AriaCurrentValue">
+            <span class="dfe-step-list__marker" aria-hidden="true">
+                <span class="@step.MarkerCssClass">@step.MarkerText</span>
+            </span>
+            <div class="dfe-step-list__content">
+                <div class="dfe-step-list__body">
+                    <div class="dfe-step-list__title">
+                        <span class="govuk-visually-hidden">@step.AccessiblePrefix</span>@step.Title
+                    </div>
+                    @if (step.HasDescription)
+                    {
+                        <p class="govuk-body-s dfe-step-list__description">@step.Description</p>
+                    }
+                </div>
+                <div class="dfe-step-list__status">
+                    <strong class="@step.StatusTagCssClass">@step.StatusText</strong>
+                </div>
+            </div>
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<WorkflowStepListItemViewModel> Items { get; set; } = [];
+}
