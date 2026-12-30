@@ -9,7 +9,8 @@ public static class AdminUiMessages
     public static string SubmissionDetailTitle(Guid submissionId) => $"Submission {submissionId}";
     public const string SubmissionsTitle = "Submissions";
     public const string WorkflowsTitle = "Workflows & Engines";
-    public const string WorkflowBookmarksTitle = "Workflow Bookmarks";
+    public const string WorkflowBookmarksTitle = "Workflow bookmarks";
+    public static string WorkflowBookmarkDetailTitle(string title) => $"{title} - Workflow bookmarks";
     public const string AlertsTitle = "Security Alerts";
     public static string AlertOrganisationTitle(string orgKey) => $"Security Alerts - {orgKey}";
     public const string WorkbenchTitle = "Contract Workbench";

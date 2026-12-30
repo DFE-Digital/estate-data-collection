@@ -660,7 +660,7 @@ public sealed class HandleFileScanVerdictUseCase(
             ? bookmarkRecord.Bookmark.MarkCancelled(utcNow, traceId: traceId, reason: summary)
             : isSuccess
                 ? bookmarkRecord.Bookmark.MarkResumed(execId, traceId, resumedPipelineName, utcNow, summary)
-                : bookmarkRecord.Bookmark.MarkFailed(execId, traceId, utcNow, failureSummary: summary);
+                : bookmarkRecord.Bookmark.MarkFailed(execId, traceId, utcNow, failureSummary: summary, resumedPipelineName: resumedPipelineName);
 
         await bookmarkStore.SaveAsync(updated, expectedETag: bookmarkRecord.ETag, cancellationToken);
     }

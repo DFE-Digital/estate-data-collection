@@ -26,6 +26,7 @@ public static class AppRoutes
             public const string Submissions = $"{Prefix}/submissions";
             public const string Workflows = $"{Prefix}/workflows";
             public const string WorkflowBookmarks = $"{Prefix}/workflow/bookmarks";
+            public const string WorkflowBookmarkDetail = $"{Prefix}/workflow/bookmarks/{{pipelineName}}/{{correlationKey}}";
             public const string Alerts = $"{Prefix}/alerts";
             public const string AlertOrganisationDetail = $"{Prefix}/alerts/{{orgKey}}";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
@@ -155,6 +156,15 @@ public static class AppRoutes
             return parameters.Count == 0
                 ? WorkflowBookmarks
                 : $"{WorkflowBookmarks}?{string.Join("&", parameters)}";
+        }
+
+        public static string WorkflowBookmarkDetail(string pipelineName, string correlationKey)
+        {
+            return $"/{Templates.WorkflowBookmarkDetail}".FormatWith(new
+            {
+                pipelineName = Uri.EscapeDataString(pipelineName),
+                correlationKey = Uri.EscapeDataString(correlationKey)
+            });
         }
 
         public static string SubmissionDetail(Guid submissionId)

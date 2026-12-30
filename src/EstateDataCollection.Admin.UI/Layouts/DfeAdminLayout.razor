@@ -92,6 +92,11 @@
             </p>
         </div>
 
+        @if (BeforeMain is not null)
+        {
+            @BeforeMain
+        }
+
         <main class="govuk-main-wrapper" id="main-content" role="main">
             @ChildContent
         </main>
@@ -119,5 +124,6 @@
 
 @code {
     [Parameter, EditorRequired] public AdminPageMeta Model { get; set; } = default!;
+    [Parameter] public RenderFragment? BeforeMain { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

@@ -11,7 +11,18 @@ public sealed record WorkflowBookmarkDiagnosticItem(
     Guid? SubmissionId,
     Guid? FileId,
     string? OrgKey,
-    string? FileName);
+    string? FileName,
+    string? SuspendedAtStepDisplayName = null);
+
+public sealed record WorkflowPipelineBookmarkSummary(
+    string PipelineName,
+    int WaitingCount,
+    int OverdueCount,
+    int FailedCount,
+    int TimedOutCount,
+    int ResumedCount,
+    int CancelledCount,
+    int TotalCount);
 
 public sealed record GetWorkflowBookmarksResult(
     IReadOnlyList<WorkflowBookmarkDiagnosticItem> Bookmarks,
@@ -28,4 +39,5 @@ public sealed record GetWorkflowBookmarksResult(
     bool OverdueOnly,
     string? Query,
     bool IsStorageBacked,
-    DateTimeOffset EvaluatedAtUtc);
+    DateTimeOffset EvaluatedAtUtc,
+    IReadOnlyList<WorkflowPipelineBookmarkSummary>? PipelineSummaries = null);

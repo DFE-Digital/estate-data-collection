@@ -229,7 +229,7 @@ public sealed class OperationalDashboardsPageRenderingTests
             IsStorageBacked: true,
             EvaluatedAtUtc: now);
 
-        var vm = new WorkflowBookmarksViewModel(CreateMeta("Workflow Bookmarks", "bookmarks"), result);
+        var vm = new WorkflowBookmarksViewModel(CreateMeta("Workflow bookmarks", "bookmarks"), result);
 
         // Act
         var html = await renderer.RenderComponentAsync<WorkflowBookmarksPage>(new Dictionary<string, object?> { ["Model"] = vm });
@@ -237,18 +237,15 @@ public sealed class OperationalDashboardsPageRenderingTests
 
         // Assert
         decoded.Should().NotContain("Platform default");
-        decoded.Should().Contain("Workflow Bookmarks");
+        decoded.Should().NotContain("style=\"");
+        decoded.Should().Contain("Workflow bookmarks");
+        decoded.Should().Contain("id=\"workflow-bookmarks-summary\"");
+        decoded.Should().Contain("id=\"workflow-pipelines-summary-table\"");
         decoded.Should().Contain("id=\"workflow-bookmarks-table\"");
         decoded.Should().Contain("file-upload-preflight");
-        decoded.Should().Contain("file-await-external-scan");
         decoded.Should().Contain("Overdue");
-        decoded.Should().Contain("1h 15m");
         decoded.Should().Contain("roof-survey.jpg");
-        decoded.Should().Contain($"/manage/submissions/{submissionId}#submission-files");
-        decoded.Should().Contain("/manage/submissions?orgKey=so-north");
-        decoded.Should().Contain($"data-copy-text=\"{originTrace}\"");
-        decoded.Should().Contain($"data-copy-text=\"{resumedTrace}\"");
-        decoded.Should().Contain("Awaiting Defender verdict past expected window");
+        decoded.Should().Contain($"/manage/workflow/bookmarks/file-upload-preflight/{fileId}");
         decoded.Should().Contain("href=\"/manage/workflow/bookmarks\" class=\"dfe-service-nav__link dfe-service-nav__link--active\"");
     }
 
@@ -371,7 +368,8 @@ public sealed class OperationalDashboardsPageRenderingTests
         {
             GetAlertsPage.EndpointName,
             GetAlertOrganisationDetailPage.EndpointName,
-            GetWorkflowBookmarksPage.EndpointName
+            GetWorkflowBookmarksPage.EndpointName,
+            GetWorkflowBookmarkDetailPage.EndpointName
         })
         {
             var metadata = resolver.ResolveByFunctionName(endpointName);

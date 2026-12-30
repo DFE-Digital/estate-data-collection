@@ -405,3 +405,141 @@
 .dfe-policy-table__ops-col {
   width: 270px;
 }
+
+.dfe-bookmark-subtext {
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 0.875rem;
+  color: #505a5f;
+  margin-top: 2px;
+}
+
+.dfe-status-detail {
+  display: inline-block;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.dfe-diagnostics-list .govuk-summary-list__key,
+.dfe-diagnostics-list .govuk-summary-list__value {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 0.875rem;
+}
+
+.dfe-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dfe-step-list__item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid #b1b4b6;
+}
+
+.dfe-step-list__item:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 30px;
+  bottom: -30px;
+  width: 2px;
+  background-color: #b1b4b6;
+}
+
+.dfe-step-list__marker {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 30px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding-top: 1px;
+}
+
+.dfe-step-list__circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #0b0c0c;
+  background-color: #ffffff;
+  color: #0b0c0c;
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.dfe-step-list__circle--current {
+  background-color: #0b0c0c;
+  color: #ffffff;
+}
+
+.dfe-step-list__branch-label {
+  display: inline-block;
+  padding: 4px 2px;
+  background-color: #ffffff;
+  color: #0b0c0c;
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dfe-step-list__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.dfe-step-list__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dfe-step-list__title {
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #0b0c0c;
+}
+
+.dfe-step-list__description {
+  margin-top: 4px;
+  margin-bottom: 0;
+  color: #505a5f;
+}
+
+.dfe-step-list__status {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+@media (max-width: 40.0625rem) {
+  .dfe-step-list__content {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dfe-step-list__status {
+    text-align: left;
+  }
+
+  .dfe-status-detail {
+    display: block;
+    margin-left: 0;
+    margin-top: 6px;
+  }
+}

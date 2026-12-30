@@ -30,7 +30,7 @@ public sealed class GetWorkflowBookmarksUseCase(
             ? null
             : request.Query.Trim();
 
-        // Load all statuses for the selected pipeline (or all pipelines) so KPI cards reflect accurate status counts.
+        // Load all statuses for the selected pipeline (or all pipelines) so summaries reflect accurate counts.
         var listResult = await bookmarkStore.ListAsync(
             pipelineName: pipelineFilter,
             status: null,
@@ -41,8 +41,9 @@ public sealed class GetWorkflowBookmarksUseCase(
             return listResult.Error;
         }
 
+        var stepsById = WorkflowBookmarkProjection.BuildStepLookup(pipelineDispatcher);
         var diagnostics = listResult.Value
-            .Select(b => ToDiagnosticItem(b, nowUtc))
+            .Select(b => WorkflowBookmarkProjection.ToDiagnosticItem(b, nowUtc, stepsById))
             .ToArray();
 
         var totalCount = diagnostics.Length;
@@ -55,6 +56,7 @@ public sealed class GetWorkflowBookmarksUseCase(
 
         var registeredPipelineNames = pipelineDispatcher?.GetRegisteredDefinitions()
             .Select(d => d.Name)
+            .ToArray()
             ?? [];
 
         var availablePipelines = registeredPipelineNames
@@ -64,6 +66,11 @@ public sealed class GetWorkflowBookmarksUseCase(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+
+        var summaryPipelineNames = pipelineFilter is not null
+            ? [pipelineFilter]
+            : availablePipelines;
+        var pipelineSummaries = WorkflowBookmarkProjection.BuildPipelineSummaries(diagnostics, summaryPipelineNames);
 
         var filtered = diagnostics
             .Where(d => !request.Status.HasValue || d.Bookmark.Status == request.Status.Value)
@@ -91,81 +98,8 @@ public sealed class GetWorkflowBookmarksUseCase(
             OverdueOnly: request.OverdueOnly,
             Query: query,
             IsStorageBacked: isStorageBacked,
-            EvaluatedAtUtc: nowUtc);
-    }
-
-    private static WorkflowBookmarkDiagnosticItem ToDiagnosticItem(
-        WorkflowSuspensionBookmark bookmark,
-        DateTimeOffset nowUtc)
-    {
-        var isOverdue = bookmark.IsExpiredAt(nowUtc);
-        var endTime = bookmark.CompletedAtUtc ?? nowUtc;
-        var elapsed = endTime > bookmark.SuspendedAtUtc
-            ? endTime - bookmark.SuspendedAtUtc
-            : TimeSpan.Zero;
-
-        var submissionId = TryExtractGuid(bookmark.EntityRef, "submissionId")
-                           ?? TryExtractGuid(bookmark.ScopeContext, "submission.id");
-
-        var fileId = TryExtractGuid(bookmark.EntityRef, "fileId")
-                     ?? TryExtractGuid(bookmark.ScopeContext, "file.id")
-                     ?? (string.Equals(bookmark.EntityType, "SubmissionFile", StringComparison.OrdinalIgnoreCase) &&
-                         Guid.TryParse(bookmark.CorrelationKey, out var parsedCorrelation)
-                         ? parsedCorrelation
-                         : null);
-
-        var orgKey = TryExtractString(bookmark.EntityRef, "orgKey")
-                     ?? TryExtractString(bookmark.ScopeContext, "actor.org_key");
-
-        var fileName = TryExtractString(bookmark.EntityRef, "fileName");
-
-        return new WorkflowBookmarkDiagnosticItem(
-            Bookmark: bookmark,
-            Status: bookmark.Status.ToNode(),
-            IsOverdue: isOverdue,
-            ElapsedDuration: elapsed,
-            SubmissionId: submissionId,
-            FileId: fileId,
-            OrgKey: orgKey,
-            FileName: fileName);
-    }
-
-    private static Guid? TryExtractGuid(IReadOnlyDictionary<string, string>? map, string key)
-    {
-        if (map is null)
-        {
-            return null;
-        }
-
-        foreach (var kvp in map)
-        {
-            if (string.Equals(kvp.Key, key, StringComparison.OrdinalIgnoreCase) &&
-                Guid.TryParse(kvp.Value, out var parsed))
-            {
-                return parsed;
-            }
-        }
-
-        return null;
-    }
-
-    private static string? TryExtractString(IReadOnlyDictionary<string, string>? map, string key)
-    {
-        if (map is null)
-        {
-            return null;
-        }
-
-        foreach (var kvp in map)
-        {
-            if (string.Equals(kvp.Key, key, StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(kvp.Value))
-            {
-                return kvp.Value.Trim();
-            }
-        }
-
-        return null;
+            EvaluatedAtUtc: nowUtc,
+            PipelineSummaries: pipelineSummaries);
     }
 
     private static bool MatchesQuery(WorkflowBookmarkDiagnosticItem item, string? query)
@@ -179,6 +113,7 @@ public sealed class GetWorkflowBookmarksUseCase(
         return b.CorrelationKey.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                b.PipelineName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                b.SuspendedAtStepId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               (item.SuspendedAtStepDisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                b.WaitingForEvent.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                b.OriginExecutionId.ToString().Contains(query, StringComparison.OrdinalIgnoreCase) ||
                (b.ResumedExecutionId?.ToString().Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
