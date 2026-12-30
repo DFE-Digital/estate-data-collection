@@ -9,17 +9,17 @@
             <table class="govuk-table govuk-!-margin-bottom-3">
                 <thead class="@Model.HeadCssClass">
                     <tr class="govuk-table__row">
-                        <th scope="col" class="govuk-table__header" style="width: 600px;">Field</th>
-                        <th scope="col" class="govuk-table__header" style="width: 200px;">Type</th>
-                        <th scope="col" class="govuk-table__header" style="width: 70px;">Required</th>
-                        <th scope="col" class="govuk-table__header" style="width: 200px;">Constraints / Notes</th>
+                        <th scope="col" class="govuk-table__header dfe-schema-col-field">Field</th>
+                        <th scope="col" class="govuk-table__header dfe-schema-col-type">Type</th>
+                        <th scope="col" class="govuk-table__header dfe-schema-col-required">Required</th>
+                        <th scope="col" class="govuk-table__header dfe-schema-col-constraints">Constraints / Notes</th>
                     </tr>
                 </thead>
                 <tbody class="govuk-table__body">
                     @foreach (var field in Model.Fields)
                     {
                         <tr class="govuk-table__row">
-                            <td class="govuk-table__cell" style="@Model.FieldColumnStyle">
+                            <td class="govuk-table__cell @Model.FieldColumnCssClass">
                                 <strong>@field.Name</strong><br />
                                 @if (field.HasDescription)
                                 {
@@ -27,11 +27,11 @@
                                 }
                                 <code class="dfe-code-badge">@field.Path</code>
                             </td>
-                            <td class="govuk-table__cell" style="width: 200px;">@field.TypeDisplay</td>
-                            <td class="govuk-table__cell" style="width: 70px;">
+                            <td class="govuk-table__cell dfe-schema-col-type">@field.TypeDisplay</td>
+                            <td class="govuk-table__cell dfe-schema-col-required">
                                 <strong class="@field.RequiredTagCssClass">@field.RequiredTagText</strong>
                             </td>
-                            <td class="govuk-table__cell govuk-body-s" style="width: 200px;">
+                            <td class="govuk-table__cell govuk-body-s dfe-schema-col-constraints">
                                 @if (field.HasConstraints)
                                 {
                                     @field.ConstraintsText

@@ -256,7 +256,7 @@ public sealed class WorkbenchUiIntegrationTests(AzuriteFixture fixture)
 
         // Assert
         submitRes.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{schemaName}/1/details?notice=submitted");
+            .Which.Url.Should().Be($"/manage/contracts/{schemaName}/1/details?notice=submitted");
 
         var dashboardHtml = dashboardRes.Should().BeOfType<ContentResult>().Subject;
         dashboardHtml.StatusCode.Should().Be(StatusCodes.Status200OK);
@@ -276,7 +276,7 @@ public sealed class WorkbenchUiIntegrationTests(AzuriteFixture fixture)
         schedulePageHtml.Content.Should().Contain("id=\"identifier-pointer-group\" hidden");
 
         scheduleSubmitRes.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{schemaName}/1/details?notice=scheduled");
+            .Which.Url.Should().Be($"/manage/contracts/{schemaName}/1/details?notice=scheduled");
 
         var publicEntry = publicSchema.ShouldBeApiSuccess<SchemaCatalogueEntry>();
         publicEntry.SchemaName.Should().Be(schemaName);

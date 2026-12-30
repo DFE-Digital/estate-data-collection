@@ -168,7 +168,7 @@ public sealed class ContractGroupAndScheduleGovernanceIntegrationTests(AzuriteFi
 
         // Assert 2
         redirectResult.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{schemaName}/2/details?notice=scheduled");
+            .Which.Url.Should().Be($"/manage/contracts/{schemaName}/2/details?notice=scheduled");
         v1Detail.State.Key.Should().Be(SchemaLifecycleState.Retired);
         v2Detail.State.Key.Should().Be(SchemaLifecycleState.Active);
     }

@@ -43,7 +43,11 @@ public static class OdcsContractParserExtensions
                 ContractId: parsed.Value.ContractId,
                 Version: parsed.Value.Version,
                 ValidationPolicy: parsed.Value.ValidationPolicy,
-                FilePolicy: parsed.Value.FilePolicy));
+                FilePolicy: parsed.Value.FilePolicy)
+            {
+                MatchedDialectId = parsed.Value.MatchedDialectId,
+                DialectAttachments = parsed.Value.DialectAttachments
+            });
         }
 
         if (parser is not null && !string.IsNullOrWhiteSpace(schemaJson) && parser.IsOdcsYaml(schemaJson, fileName))
@@ -63,7 +67,11 @@ public static class OdcsContractParserExtensions
                 ContractId: parsed.Value.ContractId,
                 Version: parsed.Value.Version,
                 ValidationPolicy: parsed.Value.ValidationPolicy,
-                FilePolicy: parsed.Value.FilePolicy));
+                FilePolicy: parsed.Value.FilePolicy)
+            {
+                MatchedDialectId = parsed.Value.MatchedDialectId,
+                DialectAttachments = parsed.Value.DialectAttachments
+            });
         }
 
         return Result<ResolvedContractInputs>.Success(new ResolvedContractInputs(

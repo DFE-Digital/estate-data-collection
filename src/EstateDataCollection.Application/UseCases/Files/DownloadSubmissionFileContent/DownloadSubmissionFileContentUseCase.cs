@@ -78,7 +78,7 @@ public sealed class DownloadSubmissionFileContentUseCase(
         var envelope = recordResult.Value.Envelope;
         if (envelope.Status != SubmissionFileStatus.Ready)
         {
-            return Error.Conflict("File.NotReady", FileMessages.FileNotDownloadableState);
+            return Error.Conflict(ErrorCodes.FileNotReady);
         }
 
         var maxStreamBytes = opts.EffectiveDownloadMaxStreamBytes;

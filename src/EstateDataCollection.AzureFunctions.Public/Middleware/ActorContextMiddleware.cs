@@ -109,7 +109,14 @@ public sealed class ActorContextMiddleware(
         var isEnforced = authOptions.Mode != PublicAuthMode.Disabled && authOptions.RequireActorOnAuthenticatedRoutes;
         var authMechanic = actor.Metadata.GetValueOrDefault("authMechanic");
 
-        if (actor.IsAuthenticated)
+        // Security: on [AllowAnonymous] routes (e.g. GET /api/about), skip OrganisationEnvelope store lookup
+        // unless the caller presented a cryptographically verified OAuth2 Bearer JWT. This prevents unauthenticated
+        // internet callers forging X-FaUAPI-Organisation-Id/Subscription-Id from enumerating registered organisations
+        // or triggering BlobOrganisationEnvelopeStore container scans.
+        var shouldResolveEnvelope = !isAnonymousEndpoint ||
+                                    string.Equals(authMechanic, "OAuth2", StringComparison.OrdinalIgnoreCase);
+
+        if (actor.IsAuthenticated && shouldResolveEnvelope)
         {
             var effectiveEnvelopeResolver = envelopeResolver ?? httpContext.RequestServices?.GetService<IActorEnvelopeResolver>();
             if (effectiveEnvelopeResolver is not null)

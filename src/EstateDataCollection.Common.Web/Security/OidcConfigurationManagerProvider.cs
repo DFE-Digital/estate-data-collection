@@ -12,7 +12,11 @@ namespace EstateDataCollection.Common.Web.Security;
 /// </summary>
 public sealed class OidcConfigurationManagerProvider : IOidcConfigurationManagerProvider, IDisposable
 {
-    private static readonly HttpClient SharedHttpClient = new()
+    private static readonly HttpClient SharedHttpClient = new(
+        new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        })
     {
         Timeout = TimeSpan.FromSeconds(15)
     };

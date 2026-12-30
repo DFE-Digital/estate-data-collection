@@ -5,8 +5,10 @@ using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Infrastructure.Persistence;
+using EstateDataCollection.Infrastructure.Registry;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using YamlDotNet.Serialization;
 
 namespace EstateDataCollection.Infrastructure.Workflow.ReferenceData;
 
@@ -17,6 +19,12 @@ public sealed class BlobReferenceDataProvider(
     IOptions<ValidationOptions> validationOptions
 ) : IReferenceDataProvider
 {
+    private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder()
+        .WithAttemptingUnquotedStringTypeDeserialization()
+        .WithMaximumRecursion(BoundedYamlParser.DefaultMaxDepth)
+        .Build();
+    private static readonly ISerializer YamlJsonSerializer = new SerializerBuilder().JsonCompatible().Build();
+
     private readonly ValidationOptions _validationOptions =
         (validationOptions ?? throw new ArgumentNullException(nameof(validationOptions))).Value;
 
@@ -57,7 +65,11 @@ public sealed class BlobReferenceDataProvider(
             IReadOnlyDictionary<string, JsonNode?> readOnly = datasets;
             if (cacheSeconds > 0)
             {
-                memoryCache.Set(cacheKey, readOnly, TimeSpan.FromSeconds(cacheSeconds));
+                memoryCache.Set(cacheKey, readOnly, new MemoryCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cacheSeconds),
+                    Size = 1
+                });
             }
 
             return Result<IReadOnlyDictionary<string, JsonNode?>>.Success(readOnly);
@@ -74,30 +86,49 @@ public sealed class BlobReferenceDataProvider(
         Dictionary<string, JsonNode?> target,
         CancellationToken ct)
     {
-        var candidates = new List<string> { rootDir };
-        var schemaDir = Path.Combine(rootDir, metadata.Name);
-        if (Directory.Exists(schemaDir))
+        var canonicalRoot = Path.GetFullPath(rootDir);
+        var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? canonicalRoot
+            : canonicalRoot + Path.DirectorySeparatorChar;
+
+        bool IsContainedUnderRoot(string candidatePath)
         {
-            candidates.Add(schemaDir);
-            var versionDir = Path.Combine(schemaDir, $"v{metadata.Version}");
-            if (Directory.Exists(versionDir))
-            {
-                candidates.Add(versionDir);
-            }
+            var full = Path.GetFullPath(candidatePath);
+            return string.Equals(full, canonicalRoot, StringComparison.OrdinalIgnoreCase) ||
+                   full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase);
         }
 
-        var versionedFlatDir = Path.Combine(rootDir, $"{metadata.Name}-v{metadata.Version}");
-        if (Directory.Exists(versionedFlatDir))
+        var candidates = new List<string> { canonicalRoot };
+        if (SchemaNameValidator.IsValid(metadata.Name))
         {
-            candidates.Add(versionedFlatDir);
+            var schemaDir = Path.Combine(canonicalRoot, metadata.Name);
+            if (IsContainedUnderRoot(schemaDir) && Directory.Exists(schemaDir))
+            {
+                candidates.Add(schemaDir);
+                var versionDir = Path.Combine(schemaDir, $"v{metadata.Version}");
+                if (IsContainedUnderRoot(versionDir) && Directory.Exists(versionDir))
+                {
+                    candidates.Add(versionDir);
+                }
+            }
+
+            var versionedFlatDir = Path.Combine(canonicalRoot, $"{metadata.Name}-v{metadata.Version}");
+            if (IsContainedUnderRoot(versionedFlatDir) && Directory.Exists(versionedFlatDir))
+            {
+                candidates.Add(versionedFlatDir);
+            }
         }
 
         foreach (var dir in candidates)
         {
-            foreach (var file in Directory.GetFiles(dir, "*.json", SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            var files = Directory.GetFiles(dir, "*.*", SearchOption.TopDirectoryOnly)
+                .Where(IsSupportedReferenceFile)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in files)
             {
                 var content = await File.ReadAllTextAsync(file, ct);
-                var parsed = JsonNode.Parse(content);
+                var parsed = ParseDatasetNode(file, content);
                 var datasetName = Path.GetFileNameWithoutExtension(file);
                 RegisterDatasetKeys(target, datasetName, parsed);
             }
@@ -118,7 +149,7 @@ public sealed class BlobReferenceDataProvider(
 
         await foreach (var item in container.GetBlobsAsync(cancellationToken: ct))
         {
-            if (!item.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            if (!IsSupportedReferenceFile(item.Name))
             {
                 continue;
             }
@@ -146,9 +177,39 @@ public sealed class BlobReferenceDataProvider(
         {
             var client = container.GetBlobClient(entry.BlobName);
             var dl = await client.DownloadContentAsync(ct);
-            var parsed = JsonNode.Parse(dl.Value.Content.ToString());
+            var parsed = ParseDatasetNode(entry.BlobName, dl.Value.Content.ToString());
             RegisterDatasetKeys(target, entry.DatasetName, parsed);
         }
+    }
+
+    private static bool IsSupportedReferenceFile(string path) =>
+        path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase);
+
+    private static JsonNode? ParseDatasetNode(string fileName, string content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        if (fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
+            fileName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+        {
+            var json = BoundedYamlParser.DeserializeToJsonString(
+                content,
+                YamlDeserializer,
+                YamlJsonSerializer);
+            if (json is null)
+            {
+                return null;
+            }
+
+            return JsonNode.Parse(json);
+        }
+
+        return JsonNode.Parse(content);
     }
 
     private static void RegisterDatasetKeys(Dictionary<string, JsonNode?> target, string rawDatasetName, JsonNode? node)

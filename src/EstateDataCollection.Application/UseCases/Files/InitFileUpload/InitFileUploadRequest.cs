@@ -11,7 +11,9 @@ public sealed record InitFileUploadRequest(
     long SizeBytes,
     string? Category = null,
     IReadOnlyDictionary<string, string>? ClientMetadata = null,
-    string? CorrelationId = null
+    string? CorrelationId = null,
+    Guid? ClientFileId = null,
+    string? IdempotencyKey = null
 ) : IAuditedSubmissionRequest, IGuardedRequest
 {
     public string AuditActionName => "InitFileUpload";

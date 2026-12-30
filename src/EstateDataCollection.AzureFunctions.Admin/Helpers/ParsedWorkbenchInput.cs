@@ -21,7 +21,10 @@ public sealed record ParsedWorkbenchInput(
     string? RequestedPropertySelection = null,
     string? RequestedIdentifierLabel = null,
     SchemaFilePolicy? FilePolicy = null,
-    FilePolicyFormValues? FilePolicyForm = null)
+    FilePolicyFormValues? FilePolicyForm = null,
+    string ReferenceDataYaml = "",
+    SchemaValidationPolicyPatch? ValidationPolicyPatch = null,
+    ContractPoliciesFormValues? ContractPoliciesForm = null)
 {
     public static (string Mode, string SelectedProperty, string Pointer, string Label) ResolveUiSelection(
         SchemaIdentifierConfig? config,
@@ -104,6 +107,9 @@ public sealed record ParsedWorkbenchInput(
             AvailableIdentifierProperties: availableProperties,
             Verification: verification,
             PageError: pageError,
-            FilePolicyForm: FilePolicyForm ?? FilePolicyFormValues.FromDomain(FilePolicy));
+            FilePolicyForm: FilePolicyForm ?? FilePolicyFormValues.FromDomain(FilePolicy),
+            ReferenceDataYaml: ReferenceDataYaml,
+            ContractPoliciesForm: ContractPoliciesForm ?? new ContractPoliciesFormValues(
+                FilePolicy: FilePolicyForm ?? FilePolicyFormValues.FromDomain(FilePolicy)));
     }
 }

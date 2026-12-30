@@ -88,7 +88,7 @@ public sealed class ActorContextMiddlewareTests
 
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = rawKey;
 
         var nextCalled = false;
@@ -219,7 +219,7 @@ public sealed class ActorContextMiddlewareTests
         });
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers["X-FaUAPI-Client-Id"] = "spoofed-client-id";
         context.Response.Body = new MemoryStream();
 
@@ -241,7 +241,7 @@ public sealed class ActorContextMiddlewareTests
         var middleware = CreateMiddleware(new PublicAuthOptions { Mode = PublicAuthMode.OAuth2 });
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = "spoofed-key";
         context.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-spoofed";
         context.Request.Headers["X-FaUAPI-Subscription-Name"] = "Spoofed Org";
@@ -266,7 +266,7 @@ public sealed class ActorContextMiddlewareTests
         var middleware = CreateMiddleware(new PublicAuthOptions { Mode = PublicAuthMode.OAuth2AndSubscriptionKey });
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("azp", "client-app-only")
@@ -294,7 +294,7 @@ public sealed class ActorContextMiddlewareTests
 
         var actorContext = new ActorContext();
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.QueryString = new QueryString("?subscription-key=query-secret-123");
         context.Response.Body = new MemoryStream();
 

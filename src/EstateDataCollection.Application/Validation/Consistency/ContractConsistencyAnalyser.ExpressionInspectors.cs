@@ -2,6 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Results;
 
@@ -358,19 +362,27 @@ public sealed partial class ContractConsistencyAnalyser
 
     #region CEL Analysis
 
-    private static void AnalyzeCelRule(
+    private void AnalyseCelRule(
         BusinessRule rule,
         string ruleId,
         EvaluationScope evalScope,
         string rawExpr,
         SchemaAstNode? rootAst,
         SchemaAstNode? targetAst,
+        IContractDialect? matchedDialect,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding,
         List<NumericBoundRecord> numericBounds,
         Dictionary<string, string> unconditionalRequiredRules,
         List<(string CanonicalFieldKey, string FieldName, string RuleId, string PropertyPath)> conditionalOptionalRules)
     {
         var masked = MaskStringLiterals(rawExpr, out var stringLiterals);
+        var celScope = matchedDialect.AsCapability<IDialectContractAnalyser>()?.CelScopeInfo;
+
+        // Dynamically verify custom function calls & arity against IRuleFunctionRegistry
+        if (!matchedDialect.IsNullDialect())
+        {
+            ValidateCelFunctionCalls(rawExpr, ruleId, ToJsonPointer(evalScope.AncestorBasePath), addFinding);
+        }
 
         // Collect comprehension loop variables so e.g. s.id inside sites.all(s, s.id != '') isn't flagged as missing root field 's'
         var loopVariables = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -378,6 +390,33 @@ public sealed partial class ContractConsistencyAnalyser
         {
             var collectionExpr = compMatch.Groups["coll"].Value;
             var loopVar = compMatch.Groups["var"].Value;
+            var collFirstSeg = collectionExpr.Split('.')[0];
+
+            // If preceded by a function call closing paren (e.g. fn(x).items.all(l, ...)),
+            // or rooted at a dialect external metadata root, register the loop variable with null scope so it is never falsely flagged.
+            var precededByParen = compMatch.Index > 0 && masked[compMatch.Index - 1] == ')';
+            var precededByDotAfterCall = compMatch.Index > 1 && masked[compMatch.Index - 1] == '.' && masked[compMatch.Index - 2] == ')';
+            if (precededByParen || precededByDotAfterCall ||
+                (celScope is not null && celScope.ExternalMetadataRoots.Contains(collFirstSeg)))
+            {
+                loopVariables[loopVar] = null;
+                continue;
+            }
+
+            if (celScope is not null && celScope.RootPayloadAliases.Contains(collFirstSeg) && collectionExpr.Contains('.'))
+            {
+                collectionExpr = "$root." + collectionExpr[(collFirstSeg.Length + 1)..];
+            }
+            else if (celScope is not null && celScope.EnclosingParentAliases.Contains(collFirstSeg) && collectionExpr.Contains('.'))
+            {
+                var enclosingParentPath = ResolveEnclosingParentPath(evalScope);
+                loopVariables[loopVar] = ResolveScopedCollectionPath(
+                    rootAst,
+                    new EvaluationScope(enclosingParentPath, null, enclosingParentPath),
+                    collectionExpr[(collFirstSeg.Length + 1)..]);
+                continue;
+            }
+
             var normColl = NormalizeCelFieldForLookup(collectionExpr, evalScope, out var collScope);
             if (normColl is not null)
             {
@@ -405,6 +444,13 @@ public sealed partial class ContractConsistencyAnalyser
 
                 loopVariables[loopVar] = ResolveScopedCollectionPath(rootAst, collScope, normColl);
             }
+        }
+
+        // Also capture comprehension loop variables invoked directly on function-call results: fn(...).all(c, ...)
+        foreach (Match callCompMatch in CelFunctionCallComprehensionRegex().Matches(masked))
+        {
+            var loopVar = callCompMatch.Groups["var"].Value;
+            loopVariables.TryAdd(loopVar, null);
         }
 
         // Check identifier/dotted path references against Schema AST
@@ -453,6 +499,12 @@ public sealed partial class ContractConsistencyAnalyser
                     continue;
                 }
 
+                // Recognise dialect external metadata roots without falsely flagging against JSON Schema AST
+                if (celScope is not null && celScope.ExternalMetadataRoots.Contains(firstSeg))
+                {
+                    continue;
+                }
+
                 // Normalize this.X / self.X / item.X
                 var lookupScope = evalScope;
                 string lookupExpr = effectiveToken;
@@ -473,7 +525,8 @@ public sealed partial class ContractConsistencyAnalyser
 
                     allowRootFallback = false;
                 }
-                else if (firstSeg is "$root" or "root" or "__edc_root")
+                else if (firstSeg is "$root" or "root" or "__edc_root" ||
+                         (celScope is not null && celScope.RootPayloadAliases.Contains(firstSeg)))
                 {
                     if (dotParts.Length == 1)
                     {
@@ -492,6 +545,18 @@ public sealed partial class ContractConsistencyAnalyser
                     }
 
                     lookupScope = new EvaluationScope(loopScope, null, loopScope);
+                    lookupExpr = string.Join('.', dotParts.Skip(1));
+                    allowRootFallback = false;
+                }
+                else if (celScope is not null && celScope.EnclosingParentAliases.Contains(firstSeg))
+                {
+                    if (dotParts.Length == 1)
+                    {
+                        continue;
+                    }
+
+                    var enclosingParentPath = ResolveEnclosingParentPath(evalScope);
+                    lookupScope = new EvaluationScope(enclosingParentPath, null, enclosingParentPath);
                     lookupExpr = string.Join('.', dotParts.Skip(1));
                     allowRootFallback = false;
                 }
@@ -697,8 +762,22 @@ public sealed partial class ContractConsistencyAnalyser
         return null;
     }
 
+    private static string ResolveEnclosingParentPath(EvaluationScope evalScope)
+    {
+        var contextSegments = SplitSegments(evalScope.ContextPath);
+        if (contextSegments.Length <= 1)
+        {
+            return string.Empty;
+        }
+
+        return string.Join('.', contextSegments[..^1]);
+    }
+
     [GeneratedRegex(@"(?<coll>[\$A-Za-z_][\$A-Za-z0-9_.]*)\.(?:all|exists|exists_one|filter|map)\(\s*(?<var>[A-Za-z_][A-Za-z0-9_]*)\s*,", RegexOptions.CultureInvariant)]
     private static partial Regex CelComprehensionRegex();
+
+    [GeneratedRegex(@"\)\.(?:all|exists|exists_one|filter|map)\(\s*(?<var>[A-Za-z_][A-Za-z0-9_]*)\s*,", RegexOptions.CultureInvariant)]
+    private static partial Regex CelFunctionCallComprehensionRegex();
 
     [GeneratedRegex(@"(?<![\w.$])[\$A-Za-z_][\$A-Za-z0-9_]*(?:\.[\$A-Za-z_][\$A-Za-z0-9_]*)*", RegexOptions.CultureInvariant)]
     private static partial Regex CelIdentifierChainRegex();

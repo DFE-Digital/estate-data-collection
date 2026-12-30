@@ -14,7 +14,8 @@ public static class RuleTargetResolver
         JsonNode ContextNode,
         JsonNode? ChildFocusNode,
         IReadOnlyList<JsonNode>? Ancestors = null,
-        int? Index = null);
+        int? Index = null,
+        JsonNode? EnclosingParent = null);
 
     public static IReadOnlyDictionary<string, JsonNode?> BuildAmbientContext(
         JsonNode rootNode,
@@ -165,6 +166,8 @@ public static class RuleTargetResolver
         return arr;
     }
 
+    public const int MaxResolvedTargets = 25_000;
+
     private static void TraverseSegments(
         JsonNode currentNode,
         string[] segments,
@@ -174,14 +177,22 @@ public static class RuleTargetResolver
         int? currentIndex,
         List<ResolvedRuleTarget> accumulator)
     {
+        if (accumulator.Count >= MaxResolvedTargets)
+        {
+            throw new InvalidOperationException(
+                $"Rule target expansion exceeded maximum permitted target count ({MaxResolvedTargets:N0}).");
+        }
+
         if (segmentIndex >= segments.Length)
         {
+            var enclosingParent = ancestors.Count > 0 ? ancestors[^1] : null;
             accumulator.Add(new ResolvedRuleTarget(
                 currentJsonPointer,
                 currentNode,
                 currentNode,
                 ancestors.ToArray(),
-                currentIndex));
+                currentIndex,
+                enclosingParent));
             return;
         }
 
@@ -192,17 +203,23 @@ public static class RuleTargetResolver
         // If this is the last segment and it is a property on the current context object (not an array []),
         // the context node for rule evaluation includes both the parent object and (if an object) the child property object,
         // while the reported failure path points to the target property.
+        // For leaf properties (e.g. answerSets[].answers[].placementId), EnclosingParent points to the parent of
+        // currentNode (e.g. answerSet), whereas legacy targetAncestors retains currentNode for $parent compatibility.
         if (!isArrayTarget && segmentIndex == segments.Length - 1 && currentNode is JsonObject currentObj)
         {
             var targetPath = $"{currentJsonPointer}/{propertyName}";
             currentObj.TryGetPropertyValue(propertyName, out var childNode);
             JsonNode[] targetAncestors = [.. ancestors, currentNode];
+            var enclosingParent = childNode is JsonObject
+                ? currentNode
+                : (ancestors.Count > 0 ? ancestors[^1] : null);
             accumulator.Add(new ResolvedRuleTarget(
                 targetPath,
                 currentNode,
                 childNode,
                 targetAncestors,
-                currentIndex));
+                currentIndex,
+                enclosingParent));
             return;
         }
 

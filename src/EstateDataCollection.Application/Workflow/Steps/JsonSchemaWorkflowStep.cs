@@ -1,6 +1,7 @@
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Models;
@@ -39,7 +40,18 @@ public sealed class JsonSchemaWorkflowStep(
     {
         var schemaResult = await ExecutionScope.StepAsync(
             ProcessDescriptor,
-            () => schemaValidator.ValidateAsync(context.RawPayloadJson, context.Schema.Schema, cancellationToken),
+            () =>
+            {
+                if (schemaValidator is IJsonElementSchemaValidator elementValidator &&
+                    context.TryGetItem<PayloadContextItem>(out var payloadItem) &&
+                    payloadItem.TryGetOrParseDocument(out var doc, out _) &&
+                    doc is not null)
+                {
+                    return elementValidator.ValidateAsync(doc.RootElement, context.Schema.Schema, cancellationToken);
+                }
+
+                return schemaValidator.ValidateAsync(context.RawPayloadJson, context.Schema.Schema, cancellationToken);
+            },
             val =>
             {
                 var count = val.Errors?.Count ?? 0;

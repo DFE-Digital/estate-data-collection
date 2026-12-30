@@ -17,6 +17,8 @@ public sealed record SubmissionsViewModel(
 
     public string SelectedVersionDisplay => Result?.SchemaVersion?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
+    public bool HasSelectedVersion => !string.IsNullOrWhiteSpace(SelectedVersionDisplay);
+
     public SubmissionStatusFilter SelectedStatus => Result?.Status?.Key ?? SubmissionStatusFilter.All;
 
     public string SearchQuery => Result?.Query ?? string.Empty;

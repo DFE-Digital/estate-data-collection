@@ -63,9 +63,9 @@ public sealed class SchemaTestsViewModelTests
             ValidFixtureInput: "raw-override");
 
         // Assert
-        vm.BackToDetailsUrl.Should().Be("/manage/schemas/cdc%20survey/2/details");
-        vm.RunTestsActionUrl.Should().Be("/manage/schemas/cdc%20survey/2/tests/run");
-        vm.UpdateTestsActionUrl.Should().Be("/manage/schemas/cdc%20survey/2/tests");
+        vm.BackToDetailsUrl.Should().Be("/manage/contracts/cdc%20survey/2/details");
+        vm.RunTestsActionUrl.Should().Be("/manage/contracts/cdc%20survey/2/tests/run");
+        vm.UpdateTestsActionUrl.Should().Be("/manage/contracts/cdc%20survey/2/tests");
         vm.BusinessRuleEnginesSummary.Should().Be("(cel, jsonlogic)");
 
         vm.ValidFixtureField.HasError.Should().BeTrue();

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
@@ -12,6 +14,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Models;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
@@ -34,10 +37,19 @@ public sealed class InitFileUploadUseCase(
     IOptions<ValidationOptions> validationOptions,
     IOptions<FileManagementOptions> fileOptions,
     InitFileUploadUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    IActorContext? actorContext = null,
+    ISubmissionLeaseProvider? leaseProvider = null,
+    IIdempotencyStore? idempotencyStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<InitFileUploadResult, InitFileUploadRequest>
 {
     public const int DefaultRetryAfterSeconds = 5;
+    private const string IdempotencyScope = "init-file-upload";
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    private static readonly Regex UuidV7Regex = new(
+        "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public async Task<Result<InitFileUploadResult>> ExecuteAsync(
         InitFileUploadRequest request,
@@ -87,6 +99,23 @@ public sealed class InitFileUploadUseCase(
                 });
         }
 
+        IAsyncDisposable? submissionLease = null;
+        if (leaseProvider is not null)
+        {
+            var leaseResult = await leaseProvider.TryAcquireLeaseAsync(
+                session.SubmissionId,
+                TimeSpan.FromSeconds(15),
+                cancellationToken);
+            if (leaseResult.IsFailure)
+            {
+                return leaseResult.Error;
+            }
+
+            submissionLease = leaseResult.Value;
+        }
+
+        await using var _ = submissionLease;
+
         var existingListResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.ListFileEnvelopes,
             () => fileStore.ListEnvelopesAsync(session.SubmissionId, cancellationToken),
@@ -99,10 +128,59 @@ public sealed class InitFileUploadUseCase(
             return existingListResult.Error;
         }
 
-        var now = DateTimeOffset.UtcNow;
-        var fileId = Guid.CreateVersion7();
+        var now = _timeProvider.GetUtcNow();
         var ownerOrgKey = actorContext.GetOwnerOrganisationKey();
+        var requestFingerprint =
+            $"{session.SubmissionId:D}|{request.FileName?.Trim()}|{request.ContentType?.Trim()}|{request.SizeBytes}|{request.Category?.Trim()}|{request.ClientFileId?.ToString("D")}";
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var existingIdem = await idempotencyStore.TryGetAsync(
+                IdempotencyScope,
+                ownerOrgKey,
+                request.IdempotencyKey,
+                cancellationToken);
+            if (existingIdem is { IsSuccess: true, Value: { } cachedRecord })
+            {
+                if (!string.Equals(cachedRecord.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
+                {
+                    return Error.Conflict(ErrorCodes.IdempotencyKeyConflict);
+                }
+
+                var replayed = JsonSerializer.Deserialize<InitFileUploadResult>(cachedRecord.ResponseJson);
+                if (replayed is not null)
+                {
+                    return replayed;
+                }
+            }
+        }
+
         var existingEnvelopes = existingListResult.Value.Select(r => r.Envelope).ToArray();
+
+        Guid fileId;
+        if (request.ClientFileId.HasValue)
+        {
+            var candidateId = request.ClientFileId.Value;
+            if (candidateId == Guid.Empty || !UuidV7Regex.IsMatch(candidateId.ToString("D")))
+            {
+                return Error.Validation(
+                    ErrorCodes.FileUploadInitFailed,
+                    new { Message = "clientFileId must be a valid RFC 9562 UUID version 7." });
+            }
+
+            if (existingEnvelopes.Any(e => e.FileId == candidateId))
+            {
+                return Error.Validation(
+                    ErrorCodes.FileUploadInitFailed,
+                    new { Message = $"A file upload with clientFileId '{candidateId:D}' already exists on this submission." });
+            }
+
+            fileId = candidateId;
+        }
+        else
+        {
+            fileId = Guid.CreateVersion7();
+        }
 
         var preflightItem = new FileUploadPreflightContextItem
         {
@@ -180,7 +258,7 @@ public sealed class InitFileUploadUseCase(
 
         if (sasResult.IsFailure)
         {
-            await TryCancelBookmarkAsync(fileId, $"SAS mint failed: {sasResult.Error.Code}", cancellationToken);
+            await TryCancelBookmarkAsync(session.SubmissionId, fileId, $"SAS mint failed: {sasResult.Error.Code}", cancellationToken);
             return sasResult.Error;
         }
 
@@ -212,7 +290,7 @@ public sealed class InitFileUploadUseCase(
 
         if (saveResult.IsFailure)
         {
-            await TryCancelBookmarkAsync(fileId, $"Envelope save failed: {saveResult.Error.Code}", cancellationToken);
+            await TryCancelBookmarkAsync(session.SubmissionId, fileId, $"Envelope save failed: {saveResult.Error.Code}", cancellationToken);
             return saveResult.Error;
         }
 
@@ -259,7 +337,7 @@ public sealed class InitFileUploadUseCase(
             SubmissionFileStatus.AwaitingUpload,
             isScanStale: false);
 
-        return new InitFileUploadResult(
+        var initResult = new InitFileUploadResult(
             File: publicDto,
             UploadUrl: sasToken.UploadUrl,
             UploadHttpMethod: sasToken.HttpMethod,
@@ -268,19 +346,51 @@ public sealed class InitFileUploadUseCase(
             StatusUrl: statusUrl,
             RetryAfterSeconds: DefaultRetryAfterSeconds,
             ETag: etag);
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            await idempotencyStore.SaveAsync(
+                IdempotencyScope,
+                ownerOrgKey,
+                request.IdempotencyKey,
+                requestFingerprint,
+                JsonSerializer.Serialize(initResult),
+                TimeSpan.FromMinutes(Math.Max(5, fileOptions.Value.SasExpiryMinutes)),
+                cancellationToken);
+        }
+
+        return initResult;
     }
 
-    private async Task TryCancelBookmarkAsync(Guid fileId, string reason, CancellationToken cancellationToken)
+    private async Task TryCancelBookmarkAsync(Guid submissionId, Guid fileId, string reason, CancellationToken cancellationToken)
     {
         try
         {
+            var scopedKey = FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(submissionId, fileId);
             var existing = await bookmarkStore.GetAsync(
                 PipelineNames.FileUploadPreflight,
-                fileId.ToString(),
+                scopedKey,
                 cancellationToken);
-            if (existing.IsSuccess && existing.Value is { Bookmark.Status: WorkflowBookmarkStatus.Suspended } record)
+            var record = existing is { IsSuccess: true } ? existing.Value : null;
+
+            if (record is null)
             {
-                var now = DateTimeOffset.UtcNow;
+                var legacy = await bookmarkStore.GetAsync(
+                    PipelineNames.FileUploadPreflight,
+                    fileId.ToString(),
+                    cancellationToken);
+                if (legacy is { IsSuccess: true, Value: { } legacyRec } &&
+                    legacyRec.Bookmark.EntityRef is not null &&
+                    legacyRec.Bookmark.EntityRef.TryGetValue("submissionId", out var subRef) &&
+                    string.Equals(subRef, submissionId.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    record = legacyRec;
+                }
+            }
+
+            if (record is { Bookmark.Status: WorkflowBookmarkStatus.Suspended })
+            {
+                var now = _timeProvider.GetUtcNow();
                 var cancelled = record.Bookmark with
                 {
                     Status = WorkflowBookmarkStatus.Cancelled,

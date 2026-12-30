@@ -134,6 +134,153 @@ public readonly record struct SubmissionIdentifier
         }
     }
 
+    /// <summary>
+    /// Extracts an identifier from a JSON payload using a generic <see cref="IndirectIdentifierLookup"/>
+    /// (finding a matching item inside an array by key/fallback property and reading its scalar value property).
+    /// </summary>
+    public static Result<IdentifierExtractionOutcome> InspectIndirectLookup(
+        string? jsonPayload,
+        IndirectIdentifierLookup lookup,
+        string? identifierType = null)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+
+        if (string.IsNullOrWhiteSpace(jsonPayload))
+        {
+            return Error.Validation(ErrorCodes.PayloadEmpty);
+        }
+
+        var effectiveType = !string.IsNullOrWhiteSpace(identifierType)
+            ? identifierType.Trim()
+            : SchemaIdentifierConfig.NoneType;
+
+        var norm = lookup.Normalise();
+        if (!SchemaIdentifierConfig.TryParsePointerSegments(norm.ArrayPointer, out var arraySegments))
+        {
+            return new IdentifierExtractionOutcome(IdentifierExtractionStatus.NotPresent, MatchedPath: norm.ArrayPointer);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonPayload);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return new IdentifierExtractionOutcome(IdentifierExtractionStatus.NotPresent, MatchedPath: norm.MatchValuePointer ?? norm.ArrayPointer);
+            }
+
+            string? expectedKey = null;
+            var hasExplicitMatchValue = false;
+            if (!string.IsNullOrWhiteSpace(norm.MatchValuePointer) &&
+                SchemaIdentifierConfig.TryParsePointerSegments(norm.MatchValuePointer, out var keySegments) &&
+                TryNavigateSegments(root, keySegments, out var keyEl) &&
+                keyEl.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+            {
+                expectedKey = keyEl.ValueKind == JsonValueKind.String ? keyEl.GetString()?.Trim() : keyEl.GetRawText();
+                hasExplicitMatchValue = !string.IsNullOrWhiteSpace(expectedKey);
+            }
+
+            if (!TryNavigateSegments(root, arraySegments, out var arrayEl) || arrayEl.ValueKind != JsonValueKind.Array)
+            {
+                return new IdentifierExtractionOutcome(IdentifierExtractionStatus.NotPresent, MatchedPath: norm.ArrayPointer);
+            }
+
+            JsonElement? matchedItem = null;
+            var matchedIndex = -1;
+            JsonElement? fallbackItem = null;
+            var fallbackIndex = -1;
+
+            var itemIndex = 0;
+            foreach (var item in arrayEl.EnumerateArray())
+            {
+                var currentIndex = itemIndex++;
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (hasExplicitMatchValue &&
+                    TryGetPropertyFlexible(item, norm.MatchKeyProperty, out var itemKeyEl) &&
+                    itemKeyEl.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                {
+                    var itemKey = itemKeyEl.ValueKind == JsonValueKind.String
+                        ? itemKeyEl.GetString()?.Trim()
+                        : itemKeyEl.GetRawText();
+                    if (string.Equals(itemKey, expectedKey, StringComparison.Ordinal))
+                    {
+                        matchedItem = item;
+                        matchedIndex = currentIndex;
+                        break;
+                    }
+                }
+
+                if (!hasExplicitMatchValue &&
+                    fallbackItem is null &&
+                    !string.IsNullOrWhiteSpace(norm.FallbackMatchProperty) &&
+                    !string.IsNullOrWhiteSpace(norm.FallbackMatchValue))
+                {
+                    var absentOk = string.IsNullOrWhiteSpace(norm.FallbackAbsentProperty) ||
+                                   !TryGetPropertyFlexible(item, norm.FallbackAbsentProperty, out var absEl) ||
+                                   absEl.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ||
+                                   (absEl.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(absEl.GetString()));
+
+                    if (absentOk &&
+                        TryGetPropertyFlexible(item, norm.FallbackMatchProperty, out var fbEl) &&
+                        fbEl.ValueKind == JsonValueKind.String &&
+                        string.Equals(fbEl.GetString()?.Trim(), norm.FallbackMatchValue, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackItem = item;
+                        fallbackIndex = currentIndex;
+                    }
+                }
+            }
+
+            // Security: when the payload explicitly supplied MatchValuePointer (e.g. /rootEntityId)
+            // and no matching entity exists, never fall back silently to a different entity.
+            var target = hasExplicitMatchValue ? matchedItem : (matchedItem ?? fallbackItem);
+            var targetIndex = hasExplicitMatchValue ? matchedIndex : (matchedIndex >= 0 ? matchedIndex : fallbackIndex);
+            if (target is null)
+            {
+                return new IdentifierExtractionOutcome(
+                    IdentifierExtractionStatus.NotPresent,
+                    MatchedPath: norm.MatchValuePointer ?? norm.ArrayPointer);
+            }
+
+            var escapedValueProp = norm.ValueProperty.Replace("~", "~0").Replace("/", "~1");
+            var pointerPath = $"{norm.ArrayPointer}/{targetIndex}/{escapedValueProp}";
+
+            if (!TryGetPropertyFlexible(target.Value, norm.ValueProperty, out var valEl) ||
+                valEl.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            {
+                return new IdentifierExtractionOutcome(IdentifierExtractionStatus.NotPresent, MatchedPath: pointerPath);
+            }
+
+            string? rawValue = valEl.ValueKind switch
+            {
+                JsonValueKind.String => valEl.GetString(),
+                JsonValueKind.Number => valEl.GetRawText(),
+                _ => null
+            };
+
+            if (rawValue is null)
+            {
+                return new IdentifierExtractionOutcome(
+                    IdentifierExtractionStatus.Invalid,
+                    MatchedPath: pointerPath,
+                    ErrorMessage: DomainMessages.IdentifierMustBeScalar(effectiveType, pointerPath, valEl.ValueKind));
+            }
+
+            var created = Create(effectiveType, rawValue);
+            return created.IsSuccess
+                ? new IdentifierExtractionOutcome(IdentifierExtractionStatus.Found, created.Value, pointerPath)
+                : new IdentifierExtractionOutcome(IdentifierExtractionStatus.Invalid, MatchedPath: pointerPath, ErrorMessage: created.Error.Description);
+        }
+        catch (JsonException)
+        {
+            return Error.Validation(ErrorCodes.JsonMalformed);
+        }
+    }
+
     private static Error CreateValidationError(string message)
     {
         return Error.Validation(ErrorCodes.PayloadInvalidIdentifier, new { Message = message });
@@ -158,23 +305,9 @@ public readonly record struct SubmissionIdentifier
                 return false;
             }
 
-            if (!current.TryGetProperty(segment, out var next))
+            if (!TryGetPropertyFlexible(current, segment, out var next))
             {
-                var matched = false;
-                foreach (var prop in current.EnumerateObject())
-                {
-                    if (string.Equals(prop.Name, segment, StringComparison.OrdinalIgnoreCase))
-                    {
-                        next = prop.Value;
-                        matched = true;
-                        break;
-                    }
-                }
-
-                if (!matched)
-                {
-                    return false;
-                }
+                return false;
             }
 
             current = next;
@@ -182,6 +315,26 @@ public readonly record struct SubmissionIdentifier
 
         element = current;
         return true;
+    }
+
+    private static bool TryGetPropertyFlexible(JsonElement obj, string propertyName, out JsonElement value)
+    {
+        if (obj.TryGetProperty(propertyName, out value))
+        {
+            return true;
+        }
+
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     public override string ToString()

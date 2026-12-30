@@ -11,7 +11,7 @@
                 Monitor draft and finalised submissions across registered schemas, review upload activity, and inspect audit trails.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
             <a href="@AppRoutes.AdminUi.Submissions" class="govuk-button" data-module="govuk-button">
                 Browse All Submissions
             </a>
@@ -19,11 +19,11 @@
     </div>
 
     <form method="get" action="@AppRoutes.AdminUi.Statistics" class="dfe-pane govuk-!-margin-bottom-6">
-        <div class="govuk-grid-row" style="align-items: end;">
+        <div class="govuk-grid-row dfe-row-align-end">
             <div class="govuk-grid-column-two-thirds">
                 <div class="govuk-form-group govuk-!-margin-bottom-0">
                     <label class="govuk-label" for="schemaName">Filter statistics by schema family</label>
-                    <select class="govuk-select" id="schemaName" name="schemaName" style="width: 100%;">
+                    <select class="govuk-select dfe-select-full" id="schemaName" name="schemaName">
                         <option value="">All schemas</option>
                         @foreach (var opt in Model.SchemaOptions)
                         {
@@ -106,7 +106,7 @@
                             </td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">@row.TotalSubmissions</td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">
-                                @if (row.DraftSubmissions > 0)
+                                @if (row.HasDraftSubmissions)
                                 {
                                     <a href="@row.DraftSubmissionsUrl" class="govuk-link">@row.DraftSubmissions</a>
                                 }
@@ -116,7 +116,7 @@
                                 }
                             </td>
                             <td class="govuk-table__cell govuk-table__cell--numeric">
-                                @if (row.FinalisedSubmissions > 0)
+                                @if (row.HasFinalisedSubmissions)
                                 {
                                     <a href="@row.FinalisedSubmissionsUrl" class="govuk-link">@row.FinalisedSubmissions</a>
                                 }

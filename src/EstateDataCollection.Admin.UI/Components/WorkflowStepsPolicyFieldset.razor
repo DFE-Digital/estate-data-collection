@@ -1,0 +1,118 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset" data-workflow-steps-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
+        Workflow Steps &amp; Enrichment Policy (optional)
+    </legend>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="workflowStepsPolicyMode-default" name="workflowStepsPolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="workflowStepsPolicyMode-default">
+                    Use contract or environment default
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves ODCS <code class="dfe-code-badge">workflow.steps</code> or inherits step, instance, and contract group defaults.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="workflowStepsPolicyMode-custom" name="workflowStepsPolicyMode" type="radio" value="custom"
+                       data-aria-controls="workflow-steps-policy-config-panel"
+                       checked="@Model.IsCustom" />
+                <label class="govuk-label govuk-radios__label" for="workflowStepsPolicyMode-custom">
+                    Configure per-schema workflow step overrides
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="workflow-steps-policy-config-panel">
+                <table class="govuk-table dfe-policy-table govuk-!-margin-bottom-4">
+                    <caption class="govuk-table__caption govuk-visually-hidden">Schema-configurable workflow steps</caption>
+                    <thead class="govuk-table__head">
+                        <tr class="govuk-table__row">
+                            <th scope="col" class="govuk-table__header">Workflow step</th>
+                            <th scope="col" class="govuk-table__header dfe-policy-table__status-col">Activation</th>
+                            <th scope="col" class="govuk-table__header dfe-policy-table__ops-col">Operations scope (optional)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="govuk-table__body">
+                        @foreach (var step in Model.KnownStepRows)
+                        {
+                            <tr class="govuk-table__row">
+                                <td class="govuk-table__cell">
+                                    <label class="govuk-label govuk-label--s govuk-!-margin-bottom-1" for="@step.StateInputId">
+                                        @step.DisplayName
+                                    </label>
+                                    <div class="govuk-body-s govuk-hint govuk-!-margin-bottom-0">
+                                        <code class="dfe-code-badge">@step.StepId</code> &mdash; @step.Description
+                                    </div>
+                                </td>
+                                <td class="govuk-table__cell">
+                                    <select class="govuk-select dfe-select-full" id="@step.StateInputId" name="@step.StateFieldName">
+                                        @foreach (var opt in step.StateOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td class="govuk-table__cell">
+                                    <label class="govuk-visually-hidden" for="@step.OperationsInputId">
+                                        @step.DisplayName operations scope
+                                    </label>
+                                    <input class="govuk-input" id="@step.OperationsInputId" name="@step.OperationsFieldName"
+                                           type="text" value="@step.OperationsInput"
+                                           placeholder="All (e.g. SubmissionDraft, SubmissionFinalise)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <details class="govuk-details govuk-!-margin-bottom-3" data-module="govuk-details" open="@Model.AreCdeViewsExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional CDE view enrichment query specs JSON
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <label class="govuk-label govuk-label--s" for="workflowStepsCdeViewsJson">
+                                CDE views JSON array (<code class="dfe-code-badge">cde-view-enrichment</code> settings.views)
+                            </label>
+                            <div class="govuk-hint">
+                                Example: <code class="dfe-code-badge">[{"alias":"estate_sites","viewAddress":"cde.gold.estate_sites","filters":{"urn":"$identifier.value"},"onUnavailable":"Warn"}]</code>.
+                            </div>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="workflowStepsCdeViewsJson" name="workflowStepsCdeViewsJson" rows="5">@Model.CdeViewsJsonInput</textarea>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.AreAdditionalStepsExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional additional / advanced workflow steps JSON
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <label class="govuk-label govuk-label--s" for="workflowStepsAdditionalJson">
+                                Additional workflow steps JSON object
+                            </label>
+                            <div class="govuk-hint">
+                                Map step IDs (e.g. <code class="dfe-code-badge">identifier-access-check</code> view settings or custom steps) to <code class="dfe-code-badge">{"enabled":true,"operations":[...],"settings":{...}}</code>. Protected steps remain governed by tier clamps.
+                            </div>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="workflowStepsAdditionalJson" name="workflowStepsAdditionalJson" rows="5">@Model.AdditionalStepsJsonInput</textarea>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public WorkflowStepsPolicyFieldsetViewModel Model { get; set; } = default!;
+}

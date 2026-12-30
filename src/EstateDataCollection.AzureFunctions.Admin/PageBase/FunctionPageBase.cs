@@ -7,8 +7,10 @@ using EstateDataCollection.Common;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Security;
 using EstateDataCollection.Common.Web.Endpoints;
+using EstateDataCollection.Common.Web.Extensions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -53,13 +55,30 @@ public abstract class FunctionPageBase(
             signOutUrl = (authOptions ?? new AdminAuthOptions()).BuildLogoutUrl();
         }
 
+        string? csrfToken = null;
+        if (http.HttpContext is { } ctx)
+        {
+            if (ctx.Items.TryGetValue(AdminCsrfTokenService.TokenItemKey, out var rawToken) &&
+                rawToken is string existingToken &&
+                !string.IsNullOrWhiteSpace(existingToken))
+            {
+                csrfToken = existingToken;
+            }
+            else if (ctx.RequestServices?.GetService<AdminCsrfTokenService>() is { } csrfService)
+            {
+                var authOpts = ctx.RequestServices.GetService<IOptions<AdminAuthOptions>>()?.Value;
+                csrfToken = csrfService.EnsureCookieAndGetToken(ctx, authOpts?.TrustedProxyAddresses);
+            }
+        }
+
         return new AdminPageMeta(
             Title: title,
             ActiveNav: activeNav,
             SignedInUser: signedInUser,
             AppVersion: AppVersionProvider.Version,
             SignOutUrl: signOutUrl,
-            ShowServiceNav: showServiceNav);
+            ShowServiceNav: showServiceNav,
+            CsrfToken: csrfToken);
     }
 
     protected async Task<IActionResult> RenderPageAsync<TComponent, TViewModel>(
@@ -103,6 +122,22 @@ public abstract class FunctionPageBase(
     {
         if (http.HasFormContentType)
         {
+            if (http.HttpContext?.Items.TryGetValue(HttpRequestExtensions.MaxBodySizeItemKey, out var rawMax) == true &&
+                rawMax is long maxBytes && maxBytes > 0)
+            {
+                var formFeature = http.HttpContext.Features.Get<IFormFeature>();
+                if (formFeature is null || formFeature.Form is null)
+                {
+                    var boundedOptions = new FormOptions
+                    {
+                        MultipartBodyLengthLimit = maxBytes,
+                        ValueLengthLimit = (int)Math.Min(maxBytes, int.MaxValue),
+                        KeyLengthLimit = 2048
+                    };
+                    http.HttpContext.Features.Set<IFormFeature>(new FormFeature(http, boundedOptions));
+                }
+            }
+
             return await http.ReadFormAsync(cancellationToken);
         }
 

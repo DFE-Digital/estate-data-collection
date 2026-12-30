@@ -222,6 +222,8 @@ public abstract class FunctionEndpointBase(
         var (stream, contentType, fileName, contentLength, etag) = extractStream(result.Value);
         var response = http.HttpContext.Response;
         response.Headers["X-Content-Type-Options"] = "nosniff";
+        response.Headers["X-Download-Options"] = "noopen";
+        response.Headers["Content-Security-Policy"] = "sandbox";
         response.Headers["Cache-Control"] = "no-store";
         if (!string.IsNullOrWhiteSpace(etag))
         {
@@ -305,7 +307,7 @@ public abstract class FunctionEndpointBase(
                 ? Error.Failure(ErrorCodes.PayloadEmpty)
                 : dto;
         }
-        catch
+        catch (JsonException)
         {
             return Error.Failure(ErrorCodes.JsonMalformed, new { Message = malformedMessage });
         }

@@ -1,25 +1,21 @@
 @using EstateDataCollection.Admin.UI.Models.ViewModels
 @namespace EstateDataCollection.Admin.UI.Components
 
-<fieldset class="govuk-fieldset govuk-!-margin-top-6 govuk-!-margin-bottom-6" data-file-policy-fieldset="true">
-    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+<fieldset class="govuk-fieldset" data-file-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
         Binary File Attachment Policy (optional)
     </legend>
-    <div class="govuk-hint">
-        Configure whether submissions against this schema version accept binary file attachments, along with per-schema limits and allowed extensions.
-        All limits are clamped to the environment security ceilings and cannot relax restricted extensions.
-    </div>
 
     <div class="govuk-form-group govuk-!-margin-bottom-0">
-        <div class="govuk-radios" data-module="govuk-radios">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
             <div class="govuk-radios__item">
                 <input class="govuk-radios__input" id="filePolicyMode-default" name="filePolicyMode" type="radio" value="default"
                        checked="@Model.IsDefault" />
                 <label class="govuk-label govuk-radios__label" for="filePolicyMode-default">
-                    Use contract or environment default (no explicit override)
+                    Use contract or environment default
                 </label>
                 <div class="govuk-hint govuk-radios__hint">
-                    Preserves any <code class="dfe-code-badge">filePolicy</code> defined in ODCS YAML <code class="dfe-code-badge">customProperties</code>, or inherits the environment default when absent.
+                    Preserves ODCS <code class="dfe-code-badge">filePolicy</code> or inherits environment limits (tighten-only).
                 </div>
             </div>
 
@@ -38,7 +34,7 @@
                         Allowed file extensions (optional)
                     </label>
                     <div class="govuk-hint">
-                        Comma-separated subset of permitted extensions (for example <code class="dfe-code-badge">.pdf, .jpg, .png</code>). Leave blank to allow all permitted environment types.
+                        Comma-separated subset of permitted extensions (e.g. <code class="dfe-code-badge">.pdf, .jpg, .png</code>). Blank allows all permitted environment types.
                     </div>
                     <input class="govuk-input" id="filePolicyAllowedExtensions" name="filePolicyAllowedExtensions"
                            type="text" value="@Model.AllowedExtensionsInput" />
@@ -80,7 +76,7 @@
                             <label class="govuk-label govuk-label--s" for="filePolicyUnsafeFinalisationPolicy">
                                 Unsafe file finalisation policy
                             </label>
-                            <select class="govuk-select" id="filePolicyUnsafeFinalisationPolicy" name="filePolicyUnsafeFinalisationPolicy">
+                            <select class="govuk-select dfe-select-full" id="filePolicyUnsafeFinalisationPolicy" name="filePolicyUnsafeFinalisationPolicy">
                                 @foreach (var option in Model.UnsafePolicyOptions)
                                 {
                                     <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
@@ -93,7 +89,7 @@
                             <label class="govuk-label govuk-label--s" for="filePolicyInvalidFinalisationPolicy">
                                 Invalid file finalisation policy
                             </label>
-                            <select class="govuk-select" id="filePolicyInvalidFinalisationPolicy" name="filePolicyInvalidFinalisationPolicy">
+                            <select class="govuk-select dfe-select-full" id="filePolicyInvalidFinalisationPolicy" name="filePolicyInvalidFinalisationPolicy">
                                 @foreach (var option in Model.InvalidPolicyOptions)
                                 {
                                     <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
@@ -115,7 +111,7 @@
                     </div>
                 </div>
 
-                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.AreCategoriesExpanded">
+                <details class="govuk-details govuk-!-margin-bottom-3" data-module="govuk-details" open="@Model.AreCategoriesExpanded">
                     <summary class="govuk-details__summary">
                         <span class="govuk-details__summary-text">
                             Optional file categories JSON
@@ -127,9 +123,71 @@
                                 Categories JSON array
                             </label>
                             <div class="govuk-hint">
-                                Optional JSON array of category objects (for example <code class="dfe-code-badge">[{"name":"site-photo","allowedExtensions":[".jpg",".png"],"maxFiles":10}]</code>).
+                                Example: <code class="dfe-code-badge">[{"name":"site-photo","allowedExtensions":[".jpg",".png"],"maxFiles":10}]</code>.
                             </div>
                             <textarea class="govuk-textarea dfe-code-textarea" id="filePolicyCategoriesJson" name="filePolicyCategoriesJson" rows="5">@Model.CategoriesJsonInput</textarea>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.IsManifestBindingExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional payload file manifest binding
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-grid-row">
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="filePolicyManifestArrayPointer">
+                                        Array JSON Pointer
+                                    </label>
+                                    <input class="govuk-input" id="filePolicyManifestArrayPointer" name="filePolicyManifestArrayPointer"
+                                           type="text" value="@Model.ManifestArrayPointerInput" placeholder="/evidence" />
+                                </div>
+                            </div>
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="filePolicyManifestFileIdProperty">
+                                        File ID property name
+                                    </label>
+                                    <input class="govuk-input" id="filePolicyManifestFileIdProperty" name="filePolicyManifestFileIdProperty"
+                                           type="text" value="@Model.ManifestFileIdPropertyInput" placeholder="evidenceId" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="govuk-grid-row">
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="filePolicyManifestSha256Property">
+                                        SHA-256 property name (optional)
+                                    </label>
+                                    <input class="govuk-input" id="filePolicyManifestSha256Property" name="filePolicyManifestSha256Property"
+                                           type="text" value="@Model.ManifestSha256PropertyInput" placeholder="checksumSha256" />
+                                </div>
+                            </div>
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="filePolicyManifestCategoryProperty">
+                                        Category property name (optional)
+                                    </label>
+                                    <input class="govuk-input" id="filePolicyManifestCategoryProperty" name="filePolicyManifestCategoryProperty"
+                                           type="text" value="@Model.ManifestCategoryPropertyInput" placeholder="evidenceTag" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                                <div class="govuk-checkboxes__item">
+                                    <input class="govuk-checkboxes__input" id="filePolicyManifestRequireReadyOnFinalise" name="filePolicyManifestRequireReadyOnFinalise"
+                                           type="checkbox" value="true" checked="@Model.ManifestRequireReadyOnFinalise" />
+                                    <input type="hidden" name="filePolicyManifestRequireReadyOnFinalise" value="false" />
+                                    <label class="govuk-label govuk-checkboxes__label" for="filePolicyManifestRequireReadyOnFinalise">
+                                        Require referenced files to be in Ready state on finalise
+                                    </label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </details>

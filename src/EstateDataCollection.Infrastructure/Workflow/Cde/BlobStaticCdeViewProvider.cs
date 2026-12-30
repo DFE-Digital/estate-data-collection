@@ -90,19 +90,47 @@ public sealed class BlobStaticCdeViewProvider(
                 }
             }
 
-            var resolvedView = await ResolveStaticViewAsync(candidates, cancellationToken);
-            if (resolvedView is null)
-            {
-                // A missing static resource is Unavailable, not Empty: Empty is reserved for an existing view with zero rows.
-                return CdeViewResponse.Unavailable(
-                    effectiveRequest.ViewAddress,
-                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
-            }
-
-            Result<CdeViewResponse> response;
+            var loadLock = _viewLoadLocks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+            await loadLock.WaitAsync(cancellationToken);
+            ResolvedStaticView? resolvedView;
             try
             {
-                response = await CreateFoundResponseAsync(resolvedView, effectiveRequest, cacheKey, cancellationToken);
+                if (ttlSeconds > 0 &&
+                    _cache.TryGetValue(cacheKey, out cachedView) &&
+                    cachedView is not null)
+                {
+                    try
+                    {
+                        return await CreateFoundResponseAsync(cachedView, effectiveRequest, cacheKey, cancellationToken);
+                    }
+                    catch (Exception ex) when (IsMissingResourceException(ex))
+                    {
+                        _cache.Remove(cacheKey);
+                    }
+                }
+
+                resolvedView = await ResolveStaticViewAsync(candidates, cancellationToken);
+                if (resolvedView is null)
+                {
+                    return CdeViewResponse.Unavailable(
+                        effectiveRequest.ViewAddress,
+                        message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
+                }
+
+                if (ttlSeconds > 0)
+                {
+                    var cachedBytes = await TryReadCacheableBytesAsync(resolvedView, cancellationToken);
+                    if (cachedBytes is not null)
+                    {
+                        resolvedView = resolvedView with { CachedBytes = cachedBytes };
+                    }
+
+                    _cache.Set(cacheKey, resolvedView, new MemoryCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(ttlSeconds),
+                        Size = 1
+                    });
+                }
             }
             catch (Exception ex) when (IsMissingResourceException(ex))
             {
@@ -111,17 +139,22 @@ public sealed class BlobStaticCdeViewProvider(
                     effectiveRequest.ViewAddress,
                     message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
             }
-
-            if (ttlSeconds > 0)
+            finally
             {
-                _cache.Set(cacheKey, resolvedView, new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(ttlSeconds),
-                    Size = 1
-                });
+                loadLock.Release();
             }
 
-            return response;
+            try
+            {
+                return await CreateFoundResponseAsync(resolvedView, effectiveRequest, cacheKey, cancellationToken);
+            }
+            catch (Exception ex) when (IsMissingResourceException(ex))
+            {
+                _cache.Remove(cacheKey);
+                return CdeViewResponse.Unavailable(
+                    effectiveRequest.ViewAddress,
+                    message: WorkflowMessages.CdeViewNotFoundInStaticStore(effectiveRequest.ViewAddress, _options.ContainerName));
+            }
         }
         catch (OperationCanceledException)
         {
@@ -177,7 +210,7 @@ public sealed class BlobStaticCdeViewProvider(
 
                 if (File.Exists(localPath))
                 {
-                    return new ResolvedStaticView(candidate, IsBlob: false, LocalFullPath: localPath);
+                    return new ResolvedStaticView(candidate, IsBlob: false, LocalFullPath: localPath, LastWriteTimeUtc: File.GetLastWriteTimeUtc(localPath));
                 }
             }
         }
@@ -185,37 +218,76 @@ public sealed class BlobStaticCdeViewProvider(
         return null;
     }
 
+    private const int MaxCachedStaticViewBytes = 16 * 1024 * 1024;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _viewLoadLocks = new(StringComparer.Ordinal);
+
     private async Task<Result<CdeViewResponse>> CreateFoundResponseAsync(
         ResolvedStaticView view,
         CdeViewQueryRequest request,
         string cacheKey,
         CancellationToken cancellationToken)
     {
-        Func<CancellationToken, Task<Stream>> rawStreamFactory;
-        if (view.IsBlob)
+        Func<CancellationToken, Task<Stream>> streamFactory;
+        if (view.CachedBytes is not null)
         {
-            var container = blobServiceClient.GetBlobContainerClient(_options.ContainerName);
-            var blob = container.GetBlobClient(view.RelativePath);
-            rawStreamFactory = ct => blob.OpenReadAsync(cancellationToken: ct);
+            if (!view.IsBlob && !string.IsNullOrWhiteSpace(view.LocalFullPath))
+            {
+                if (!File.Exists(view.LocalFullPath))
+                {
+                    _cache.Remove(cacheKey);
+                    throw new FileNotFoundException("Cached static CDE view file was deleted.", view.LocalFullPath);
+                }
+
+                if (view.LastWriteTimeUtc.HasValue &&
+                    File.GetLastWriteTimeUtc(view.LocalFullPath) != view.LastWriteTimeUtc.Value)
+                {
+                    var refreshedBytes = await TryReadCacheableBytesAsync(view, cancellationToken);
+                    if (refreshedBytes is not null)
+                    {
+                        var bytesUpdated = refreshedBytes;
+                        streamFactory = _ => Task.FromResult<Stream>(new MemoryStream(bytesUpdated, writable: false));
+                        var updatedDataset = await CreateDatasetAsync(
+                            view.RelativePath,
+                            streamFactory,
+                            request.ResolvedFilters,
+                            request.ColumnMapping,
+                            cancellationToken);
+                        return CdeViewResponse.Found(request.ViewAddress, updatedDataset);
+                    }
+                }
+            }
+
+            var bytes = view.CachedBytes;
+            streamFactory = _ => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
         }
         else
         {
-            var localPath = view.LocalFullPath!;
-            rawStreamFactory = _ => Task.FromResult<Stream>(File.OpenRead(localPath));
-        }
+            Func<CancellationToken, Task<Stream>> rawStreamFactory;
+            if (view.IsBlob)
+            {
+                var container = blobServiceClient.GetBlobContainerClient(_options.ContainerName);
+                var blob = container.GetBlobClient(view.RelativePath);
+                rawStreamFactory = ct => blob.OpenReadAsync(cancellationToken: ct);
+            }
+            else
+            {
+                var localPath = view.LocalFullPath!;
+                rawStreamFactory = _ => Task.FromResult<Stream>(File.OpenRead(localPath));
+            }
 
-        Func<CancellationToken, Task<Stream>> streamFactory = async ct =>
-        {
-            try
+            streamFactory = async ct =>
             {
-                return await rawStreamFactory(ct);
-            }
-            catch (Exception ex) when (IsMissingResourceException(ex))
-            {
-                _cache.Remove(cacheKey);
-                throw;
-            }
-        };
+                try
+                {
+                    return await rawStreamFactory(ct);
+                }
+                catch (Exception ex) when (IsMissingResourceException(ex))
+                {
+                    _cache.Remove(cacheKey);
+                    throw;
+                }
+            };
+        }
 
         var dataset = await CreateDatasetAsync(
             view.RelativePath,
@@ -225,6 +297,62 @@ public sealed class BlobStaticCdeViewProvider(
             cancellationToken);
 
         return CdeViewResponse.Found(request.ViewAddress, dataset);
+    }
+
+    private async Task<byte[]?> TryReadCacheableBytesAsync(ResolvedStaticView view, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (view.IsBlob)
+            {
+                var container = blobServiceClient.GetBlobContainerClient(_options.ContainerName);
+                var blob = container.GetBlobClient(view.RelativePath);
+                await using var stream = await blob.OpenReadAsync(cancellationToken: cancellationToken);
+                return await ReadBoundedBytesAsync(stream, MaxCachedStaticViewBytes, cancellationToken);
+            }
+
+            if (!string.IsNullOrWhiteSpace(view.LocalFullPath))
+            {
+                var info = new FileInfo(view.LocalFullPath);
+                if (info.Exists && info.Length <= MaxCachedStaticViewBytes)
+                {
+                    return await File.ReadAllBytesAsync(view.LocalFullPath, cancellationToken);
+                }
+            }
+        }
+        catch (Exception ex) when (IsMissingResourceException(ex))
+        {
+            throw;
+        }
+        catch
+        {
+            // Fall back to streaming per query if byte pre-buffering fails.
+        }
+
+        return null;
+    }
+
+    private static async Task<byte[]?> ReadBoundedBytesAsync(Stream stream, int maxBytes, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        var total = 0;
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+            if (read == 0)
+            {
+                return ms.ToArray();
+            }
+
+            total += read;
+            if (total > maxBytes)
+            {
+                return null;
+            }
+
+            ms.Write(buffer, 0, read);
+        }
     }
 
     private static bool IsMissingResourceException(Exception ex)
@@ -253,7 +381,12 @@ public sealed class BlobStaticCdeViewProvider(
     private string BuildCacheKey(string viewAddress) =>
         $"cde-static::{_options.ContainerName}::{_options.LocalPath}::{viewAddress.Trim().ToLowerInvariant()}";
 
-    private sealed record ResolvedStaticView(string RelativePath, bool IsBlob, string? LocalFullPath);
+    private sealed record ResolvedStaticView(
+        string RelativePath,
+        bool IsBlob,
+        string? LocalFullPath,
+        byte[]? CachedBytes = null,
+        DateTime? LastWriteTimeUtc = null);
 
     internal static IReadOnlyList<string> BuildCandidateRelativePaths(string viewAddress)
     {

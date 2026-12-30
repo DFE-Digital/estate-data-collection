@@ -1,4 +1,31 @@
 (() => {
+  const currentScript = document.querySelector<HTMLScriptElement>("script[data-govuk-js]");
+  const supportedClass =
+    currentScript?.getAttribute("data-govuk-supported-class") ?? "govuk-frontend-supported";
+  if (document.body) {
+    document.body.className +=
+      " js-enabled" +
+      ("noModule" in HTMLScriptElement.prototype ? ` ${supportedClass}` : "");
+  }
+
+  function initGovUkFrontend(): void {
+    const govukJsUrl = currentScript?.getAttribute("data-govuk-js");
+    if (!govukJsUrl) {
+      return;
+    }
+
+    import(govukJsUrl)
+      .then((mod: { initAll?: () => void }) => {
+        if (mod && typeof mod.initAll === "function") {
+          mod.initAll();
+          syncDefaultTabs();
+        }
+      })
+      .catch(() => {
+        // Progressive enhancement fallback: SSR forms remain functional without JS.
+      });
+  }
+
   function getRadioValue(name: string): string | null {
     const checked = document.querySelector<HTMLInputElement>(
       `input[name="${name}"]:checked`
@@ -241,6 +268,7 @@
       .getElementById("identifierLabel")
       ?.addEventListener("input", syncIdentifierControls);
 
+    initGovUkFrontend();
     syncModePanels();
     syncIdentifierControls();
     wireFileInputs();

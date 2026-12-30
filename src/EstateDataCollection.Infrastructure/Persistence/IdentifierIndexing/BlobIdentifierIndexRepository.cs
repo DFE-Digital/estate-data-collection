@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -9,18 +10,23 @@ using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence.IdentifierIndexing;
 
 public sealed class BlobIdentifierIndexRepository(
     BlobServiceClient blobServiceClient,
-    IOptions<BlobSubmissionRepositoryOptions> options
+    IOptions<BlobSubmissionRepositoryOptions> options,
+    IStorageContainerEnsurer? containerEnsurer = null
 ) : IIdentifierIndexRepository
 {
     private const int MaxRetries = 4;
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private const int MaxSiblingDraftChunks = 200;
+
+    private readonly ConcurrentDictionary<string, bool> _ensuredContainers = new(StringComparer.Ordinal);
 
     public async Task<Result> UpsertEntryAsync(
         string identifierType,
@@ -35,8 +41,21 @@ public sealed class BlobIdentifierIndexRepository(
 
         try
         {
-            var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
-            await container.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+            var containerName = options.Value.PayloadContainerName;
+            BlobContainerClient container;
+            if (containerEnsurer is not null)
+            {
+                container = await containerEnsurer.GetEnsuredContainerAsync(blobServiceClient, containerName, PublicAccessType.None, cancellationToken);
+            }
+            else
+            {
+                container = blobServiceClient.GetBlobContainerClient(containerName);
+                if (!_ensuredContainers.ContainsKey(containerName))
+                {
+                    await container.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
+                    _ensuredContainers.TryAdd(containerName, true);
+                }
+            }
 
             var blobName = ResolveIndexBlobName(identifierType, identifierValue);
             var blobClient = container.GetBlobClient(blobName);
@@ -48,15 +67,25 @@ public sealed class BlobIdentifierIndexRepository(
                 ETag? existingETag = null;
                 List<IdentifierIndexEntry> entries = [];
 
-                if ((await blobClient.ExistsAsync(cancellationToken)).Value)
+                // Skip redundant ExistsAsync round-trip; attempt direct download and treat 404 as new index blob.
+                try
                 {
                     var download = await blobClient.DownloadContentAsync(cancellationToken);
-                    existingETag = download.Value.Details.ETag;
-                    var existingDoc = JsonSerializer.Deserialize<IdentifierIndexDocument>(download.Value.Content.ToString());
-                    if (existingDoc?.Submissions is { Count: > 0 })
+                    if (download?.Value is not null)
                     {
-                        entries.AddRange(existingDoc.Submissions);
+                        existingETag = download.Value.Details?.ETag;
+                        var existingDoc = JsonSerializer.Deserialize(
+                            download.Value.Content.ToString(),
+                            IndentedPersistenceJsonSerializerContext.Default.IdentifierIndexDocument);
+                        if (existingDoc?.Submissions is { Count: > 0 })
+                        {
+                            entries.AddRange(existingDoc.Submissions);
+                        }
                     }
+                }
+                catch (RequestFailedException ex) when (ex.Status == 404)
+                {
+                    // New index document
                 }
 
                 entries.RemoveAll(e => e.SubmissionId == entry.SubmissionId);
@@ -69,7 +98,7 @@ public sealed class BlobIdentifierIndexRepository(
                     UpdatedAtUtc: DateTimeOffset.UtcNow,
                     Submissions: entries);
 
-                var json = JsonSerializer.Serialize(doc, JsonOptions);
+                var json = JsonSerializer.Serialize(doc, IndentedPersistenceJsonSerializerContext.Default.IdentifierIndexDocument);
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
 
                 var uploadOptions = new BlobUploadOptions
@@ -114,21 +143,23 @@ public sealed class BlobIdentifierIndexRepository(
         try
         {
             var container = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
-            if (!(await container.ExistsAsync(cancellationToken)).Value)
-            {
-                return Array.Empty<IdentifierIndexEntry>();
-            }
-
             var blobName = ResolveIndexBlobName(identifierType, identifierValue);
             var blobClient = container.GetBlobClient(blobName);
-            if (!(await blobClient.ExistsAsync(cancellationToken)).Value)
+
+            var download = await blobClient.DownloadContentAsync(cancellationToken);
+            if (download?.Value is null)
             {
                 return Array.Empty<IdentifierIndexEntry>();
             }
 
-            var download = await blobClient.DownloadContentAsync(cancellationToken);
-            var doc = JsonSerializer.Deserialize<IdentifierIndexDocument>(download.Value.Content.ToString());
+            var doc = JsonSerializer.Deserialize(
+                download.Value.Content.ToString(),
+                IndentedPersistenceJsonSerializerContext.Default.IdentifierIndexDocument);
             return doc?.Submissions?.ToArray() ?? Array.Empty<IdentifierIndexEntry>();
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return Array.Empty<IdentifierIndexEntry>();
         }
         catch (Exception ex)
         {
@@ -136,8 +167,16 @@ public sealed class BlobIdentifierIndexRepository(
         }
     }
 
+    public Task<Result<string?>> ReadSiblingPayloadAsync(
+        IdentifierIndexEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadSiblingPayloadAsync(entry, keyedArrayRules: null, cancellationToken);
+    }
+
     public async Task<Result<string?>> ReadSiblingPayloadAsync(
         IdentifierIndexEntry entry,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
         CancellationToken cancellationToken = default)
     {
         try
@@ -145,14 +184,14 @@ public sealed class BlobIdentifierIndexRepository(
             if (entry.Status == SubmissionLifecycleState.Finalised)
             {
                 var processedContainer = blobServiceClient.GetBlobContainerClient(options.Value.ProcessedContainerName);
-                if ((await processedContainer.ExistsAsync(cancellationToken)).Value)
+                if ((await processedContainer.ExistsAsync(cancellationToken))?.Value == true)
                 {
                     string? bundlePayloadPath = null;
                     if (!string.IsNullOrWhiteSpace(entry.ProcessedBundlePrefix))
                     {
                         bundlePayloadPath = SubmissionBlobPathResolver.BuildProcessedPayloadBlobName(entry.ProcessedBundlePrefix);
                         var bundleBlob = processedContainer.GetBlobClient(bundlePayloadPath);
-                        if ((await bundleBlob.ExistsAsync(cancellationToken)).Value)
+                        if ((await bundleBlob.ExistsAsync(cancellationToken))?.Value == true)
                         {
                             var dl = await bundleBlob.DownloadContentAsync(cancellationToken);
                             return dl.Value.Content.ToString();
@@ -163,7 +202,7 @@ public sealed class BlobIdentifierIndexRepository(
                         !string.Equals(entry.PayloadPath, bundlePayloadPath, StringComparison.OrdinalIgnoreCase))
                     {
                         var directBlob = processedContainer.GetBlobClient(entry.PayloadPath);
-                        if ((await directBlob.ExistsAsync(cancellationToken)).Value)
+                        if ((await directBlob.ExistsAsync(cancellationToken))?.Value == true)
                         {
                             var dl = await directBlob.DownloadContentAsync(cancellationToken);
                             return dl.Value.Content.ToString();
@@ -172,15 +211,15 @@ public sealed class BlobIdentifierIndexRepository(
                 }
             }
 
-            // Read draft payload (merged chunks if present, otherwise draft.json)
+            // Read draft payload (parallel bounded chunk download + schema-aware keyed-array merge)
             var payloadContainer = blobServiceClient.GetBlobContainerClient(options.Value.PayloadContainerName);
-            if (!(await payloadContainer.ExistsAsync(cancellationToken)).Value)
+            if ((await payloadContainer.ExistsAsync(cancellationToken))?.Value != true)
             {
                 return Result<string?>.Success(null);
             }
 
             var draftPrefix = SubmissionBlobPathResolver.ResolveDraftPrefix(options.Value.DraftBlobPrefixFormat, entry.SubmissionId);
-            var chunks = new List<SubmissionDraftItem>();
+            var chunkBlobs = new List<BlobItem>();
             await foreach (var item in payloadContainer.GetBlobsAsync(
                 traits: BlobTraits.None,
                 states: BlobStates.None,
@@ -192,17 +231,39 @@ public sealed class BlobIdentifierIndexRepository(
                     continue;
                 }
 
-                var chunkBlob = payloadContainer.GetBlobClient(item.Name);
-                var dl = await chunkBlob.DownloadContentAsync(cancellationToken);
-                var content = dl.Value.Content.ToString();
-                var ts = item.Properties.CreatedOn ?? item.Properties.LastModified ?? DateTimeOffset.UtcNow;
-                chunks.Add(new SubmissionDraftItem(item.Name, ts, content, Encoding.UTF8.GetByteCount(content)));
+                chunkBlobs.Add(item);
+                if (chunkBlobs.Count >= MaxSiblingDraftChunks)
+                {
+                    break;
+                }
             }
 
-            if (chunks.Count > 0)
+            if (chunkBlobs.Count > 0)
             {
-                chunks.Sort((a, b) => string.CompareOrdinal(a.BlobName, b.BlobName));
-                var merged = DraftPayloadMerger.Merge(chunks);
+                var downloadedChunks = new ConcurrentBag<SubmissionDraftItem>();
+                await Parallel.ForEachAsync(
+                    chunkBlobs,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = 8,
+                        CancellationToken = cancellationToken
+                    },
+                    async (item, ct) =>
+                    {
+                        var chunkBlob = payloadContainer.GetBlobClient(item.Name);
+                        var dl = await chunkBlob.DownloadContentAsync(ct);
+                        var content = dl.Value.Content.ToString();
+                        var ts = item.Properties.CreatedOn ?? item.Properties.LastModified ?? DateTimeOffset.UtcNow;
+                        downloadedChunks.Add(new SubmissionDraftItem(item.Name, ts, content, Encoding.UTF8.GetByteCount(content)));
+                    });
+
+                var ordered = downloadedChunks
+                    .OrderBy(c => c.BlobName, StringComparer.Ordinal)
+                    .ToList();
+
+                var merged = keyedArrayRules is { Count: > 0 }
+                    ? DraftPayloadMerger.Merge(ordered, keyedArrayRules)
+                    : DraftPayloadMerger.Merge(ordered);
                 if (merged.IsSuccess)
                 {
                     return merged.Value;
@@ -214,7 +275,7 @@ public sealed class BlobIdentifierIndexRepository(
                 : options.Value.PayloadBlobNameFormat.FormatWith(new { submissionId = entry.SubmissionId });
 
             var draftBlob = payloadContainer.GetBlobClient(fallbackDraftPath);
-            if ((await draftBlob.ExistsAsync(cancellationToken)).Value)
+            if ((await draftBlob.ExistsAsync(cancellationToken))?.Value == true)
             {
                 var dl = await draftBlob.DownloadContentAsync(cancellationToken);
                 return dl.Value.Content.ToString();

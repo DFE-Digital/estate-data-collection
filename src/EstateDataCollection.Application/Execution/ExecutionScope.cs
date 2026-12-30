@@ -14,6 +14,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace EstateDataCollection.Application.Execution;
 
 /// <summary>
+/// Request-scoped pre-merged draft snapshot passed from <c>UpdateSubmissionUseCase</c> to
+/// <c>ISubmissionInfrastructure.SaveDraftPayloadAsync</c> via <see cref="ExecutionScope"/> so
+/// draft persistence avoids re-downloading and re-merging all historical draft chunks.
+/// </summary>
+public sealed record PrecomputedDraftSnapshot(
+    Guid SubmissionId,
+    string RawChunkJson,
+    string MergedSnapshotJson);
+
+/// <summary>
 /// Pipeline-agnostic ambient execution scope coordinating step timing, OpenTelemetry spans and metrics,
 /// structured instrumentation logging, actor attribution, flexible run-specific context metadata,
 /// and optional domain audit persistence (such as submission audit trails).
@@ -328,6 +338,11 @@ public sealed class ExecutionScope : IDisposable
     {
         ArgumentNullException.ThrowIfNull(extension);
         _extensions[typeof(T)] = extension;
+    }
+
+    public bool RemoveExtension<T>() where T : class
+    {
+        return _extensions.Remove(typeof(T));
     }
 
     public bool TryGetExtension<T>([NotNullWhen(true)] out T? extension) where T : class

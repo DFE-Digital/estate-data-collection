@@ -47,10 +47,15 @@ public sealed class ProcessFileScanVerdictEvent(
             return;
         }
 
+        var expectedHost = LandingEventGridParser.ResolveExpectedBlobHost(
+            landingOptions.Value.BlobEndpoint,
+            landingOptions.Value.AccountName);
+
         if (!LandingEventGridParser.TryParseDefenderVerdict(
                 gridEvent,
                 landingOptions.Value.ContainerName,
-                out var parsed) ||
+                out var parsed,
+                expectedHost) ||
             parsed is null)
         {
             logger?.LogWarning(

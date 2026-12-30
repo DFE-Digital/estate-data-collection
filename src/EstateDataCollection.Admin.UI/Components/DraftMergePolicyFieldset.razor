@@ -1,0 +1,56 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset" data-draft-merge-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
+        Draft Payload Merge Policy (optional)
+    </legend>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="draftMergePolicyMode-default" name="draftMergePolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="draftMergePolicyMode-default">
+                    Use contract or environment default
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves ODCS <code class="dfe-code-badge">draftMergeStrategy</code> and <code class="dfe-code-badge">keyedArrayMergeRules</code>, or defaults to RFC 7396.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="draftMergePolicyMode-rfc7396" name="draftMergePolicyMode" type="radio" value="rfc7396"
+                       checked="@Model.IsRfc7396" />
+                <label class="govuk-label govuk-radios__label" for="draftMergePolicyMode-rfc7396">
+                    RFC 7396 JSON Merge Patch (replace arrays wholesale)
+                </label>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="draftMergePolicyMode-keyed" name="draftMergePolicyMode" type="radio" value="keyed"
+                       data-aria-controls="draft-merge-policy-config-panel"
+                       checked="@Model.IsKeyedArray" />
+                <label class="govuk-label govuk-radios__label" for="draftMergePolicyMode-keyed">
+                    Keyed array merge (merge array elements by composite key)
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="draft-merge-policy-config-panel">
+                <div class="govuk-form-group govuk-!-margin-bottom-0">
+                    <label class="govuk-label govuk-label--s" for="draftMergeKeyedArrayRulesJson">
+                        Keyed array merge rules JSON array (optional)
+                    </label>
+                    <div class="govuk-hint">
+                        Example: <code class="dfe-code-badge">[{"arrayPath":"/entities","keyFields":["entityId"]},{"arrayPath":"/answerSets/*/answers","keyFields":["answerId"]}]</code>. Blank uses ODCS <code class="dfe-code-badge">primaryKey</code>/unique or dialect defaults.
+                    </div>
+                    <textarea class="govuk-textarea dfe-code-textarea" id="draftMergeKeyedArrayRulesJson" name="draftMergeKeyedArrayRulesJson" rows="5">@Model.KeyedArrayMergeRulesJsonInput</textarea>
+                </div>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public DraftMergePolicyFieldsetViewModel Model { get; set; } = default!;
+}

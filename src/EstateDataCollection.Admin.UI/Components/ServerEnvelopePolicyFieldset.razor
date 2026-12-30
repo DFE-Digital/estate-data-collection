@@ -1,0 +1,136 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset" data-server-envelope-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
+        Server Envelope &amp; Anti-Spoofing Policy (optional)
+    </legend>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="serverEnvelopePolicyMode-default" name="serverEnvelopePolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="serverEnvelopePolicyMode-default">
+                    Use contract or dialect default
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves ODCS <code class="dfe-code-badge">serverEnvelope</code> or inherits the matched contract dialect default.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="serverEnvelopePolicyMode-custom" name="serverEnvelopePolicyMode" type="radio" value="custom"
+                       data-aria-controls="server-envelope-policy-config-panel"
+                       checked="@Model.IsCustom" />
+                <label class="govuk-label govuk-radios__label" for="serverEnvelopePolicyMode-custom">
+                    Configure custom server envelope policy
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="server-envelope-policy-config-panel">
+                <div class="govuk-form-group">
+                    <div class="govuk-checkboxes govuk-checkboxes--small" data-module="govuk-checkboxes">
+                        <div class="govuk-checkboxes__item">
+                            <input class="govuk-checkboxes__input" id="serverEnvelopeOnlyStampDeclared" name="serverEnvelopeOnlyStampDeclared"
+                                   type="checkbox" value="true" checked="@Model.OnlyStampSchemaDeclaredProperties" />
+                            <input type="hidden" name="serverEnvelopeOnlyStampDeclared" value="false" />
+                            <label class="govuk-label govuk-checkboxes__label" for="serverEnvelopeOnlyStampDeclared">
+                                Only stamp top-level properties declared in the JSON Schema (<code class="dfe-code-badge">additionalProperties: false</code> safe)
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="govuk-form-group">
+                    <label class="govuk-label govuk-label--s" for="serverEnvelopeForbiddenClientPaths">
+                        Forbidden client-supplied JSON Pointers (optional)
+                    </label>
+                    <div class="govuk-hint">
+                        Comma-separated paths rejected with HTTP 422 if client-supplied (e.g. <code class="dfe-code-badge">/validationResults</code>).
+                    </div>
+                    <input class="govuk-input" id="serverEnvelopeForbiddenClientPaths" name="serverEnvelopeForbiddenClientPaths"
+                           type="text" value="@Model.ForbiddenClientPathsInput" />
+                </div>
+
+                <details class="govuk-details govuk-!-margin-bottom-3" data-module="govuk-details" open="@Model.IsStatusBindingExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional server-controlled status field binding
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-grid-row">
+                            <div class="govuk-grid-column-one-third">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="serverEnvelopeStatusTargetPointer">
+                                        Target pointer
+                                    </label>
+                                    <input class="govuk-input" id="serverEnvelopeStatusTargetPointer" name="serverEnvelopeStatusTargetPointer"
+                                           type="text" value="@Model.StatusTargetPointerInput" placeholder="/status" />
+                                </div>
+                            </div>
+                            <div class="govuk-grid-column-one-third">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="serverEnvelopeStatusDraftValue">
+                                        Draft value
+                                    </label>
+                                    <input class="govuk-input" id="serverEnvelopeStatusDraftValue" name="serverEnvelopeStatusDraftValue"
+                                           type="text" value="@Model.StatusDraftValueInput" placeholder="DRAFT" />
+                                </div>
+                            </div>
+                            <div class="govuk-grid-column-one-third">
+                                <div class="govuk-form-group">
+                                    <label class="govuk-label govuk-label--s" for="serverEnvelopeStatusFinaliseValue">
+                                        Finalise value
+                                    </label>
+                                    <input class="govuk-input" id="serverEnvelopeStatusFinaliseValue" name="serverEnvelopeStatusFinaliseValue"
+                                           type="text" value="@Model.StatusFinaliseValueInput" placeholder="VALIDATED" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <label class="govuk-label govuk-label--s" for="serverEnvelopeStatusForbiddenClientValues">
+                                Forbidden client status values (optional)
+                            </label>
+                            <input class="govuk-input" id="serverEnvelopeStatusForbiddenClientValues" name="serverEnvelopeStatusForbiddenClientValues"
+                                   type="text" value="@Model.StatusForbiddenClientValuesInput" placeholder="VALIDATED, ACCEPTED, REJECTED" />
+                        </div>
+                    </div>
+                </details>
+
+                <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" open="@Model.AreFieldBindingsExpanded">
+                    <summary class="govuk-details__summary">
+                        <span class="govuk-details__summary-text">
+                            Optional server field bindings JSON
+                        </span>
+                    </summary>
+                    <div class="govuk-details__text">
+                        <div class="govuk-form-group govuk-!-margin-bottom-0">
+                            <label class="govuk-label govuk-label--s" for="serverEnvelopeFieldBindingsJson">
+                                Field bindings JSON array
+                            </label>
+                            <div class="govuk-hint">
+                                Tokens: <code class="dfe-code-badge">session.*</code>, <code class="dfe-code-badge">clock.utcNow</code>, <code class="dfe-code-badge">schema.*</code>, <code class="dfe-code-badge">actor.*</code>, <code class="dfe-code-badge">contract.*</code>. Conflict modes: <code class="dfe-code-badge">Overwrite</code> | <code class="dfe-code-badge">RejectMismatch</code>.
+                            </div>
+                            <textarea class="govuk-textarea dfe-code-textarea" id="serverEnvelopeFieldBindingsJson" name="serverEnvelopeFieldBindingsJson" rows="5">@Model.FieldBindingsJsonInput</textarea>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="serverEnvelopePolicyMode-disabled" name="serverEnvelopePolicyMode" type="radio" value="disabled"
+                       checked="@Model.IsDisabled" />
+                <label class="govuk-label govuk-radios__label" for="serverEnvelopePolicyMode-disabled">
+                    Disable server envelope stamping
+                </label>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public ServerEnvelopePolicyFieldsetViewModel Model { get; set; } = default!;
+}

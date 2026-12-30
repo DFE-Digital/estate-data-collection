@@ -297,7 +297,7 @@ public sealed class AdminAuthMiddlewareTests
         var userContext = new UserContext();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/manage/schemas/cdc_survey";
+        context.Request.Path = "/manage/contracts/cdc_survey";
         context.Request.QueryString = new QueryString("?notice=ok");
 
         var nextCalled = false;
@@ -310,7 +310,7 @@ public sealed class AdminAuthMiddlewareTests
         nextCalled.Should().BeFalse();
         context.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
         context.Response.Headers.Location.ToString()
-            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage%2Fschemas%2Fcdc_survey%3Fnotice%3Dok");
+            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage%2Fcontracts%2Fcdc_survey%3Fnotice%3Dok");
         userContext.IsAuthenticated.Should().BeFalse();
     }
 
@@ -400,7 +400,7 @@ public sealed class AdminAuthMiddlewareTests
         });
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
             EncodeEasyAuthPrincipal("external@other.org", ["Edc.Admin.Automation"], tid: "tid-foreign-999");
         context.Response.Body = new MemoryStream();
@@ -588,7 +588,7 @@ public sealed class AdminAuthMiddlewareTests
         var middleware = CreateMiddleware();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
-        context.Request.Path = "/api/schemas/verify";
+        context.Request.Path = "/api/contracts/verify";
         context.Request.Headers["x-functions-key"] = "host-key-value";
         context.Response.Body = new MemoryStream();
 
@@ -612,7 +612,7 @@ public sealed class AdminAuthMiddlewareTests
         var userContext = new UserContext();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
-        context.Request.Path = "/api/schemas/tests/run";
+        context.Request.Path = "/api/contracts/tests/run";
         context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
             EncodeEasyAuthPrincipal("github-cd-sp", ["Edc.Admin.Automation"], oid: "sp-oid-1", tid: "tid-dfe");
 
@@ -635,7 +635,7 @@ public sealed class AdminAuthMiddlewareTests
         var middleware = CreateMiddleware();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers[EasyAuthPrincipalParser.ClientPrincipalHeader] =
             EncodeEasyAuthPrincipal("jane.estates@education.gov.uk", ["Edc.Admin.Operator"]);
         context.Response.Body = new MemoryStream();
@@ -697,8 +697,8 @@ public sealed class AdminAuthMiddlewareTests
     {
         var options = new AdminAuthOptions();
 
-        options.BuildLoginUrl("/manage/schemas/cdc?notice=ok")
-            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage%2Fschemas%2Fcdc%3Fnotice%3Dok");
+        options.BuildLoginUrl("/manage/contracts/cdc?notice=ok")
+            .Should().Be("/.auth/login/aad?post_login_redirect_uri=%2Fmanage%2Fcontracts%2Fcdc%3Fnotice%3Dok");
         options.BuildLogoutUrl()
             .Should().Be("/.auth/logout?post_logout_redirect_uri=%2Fmanage%2Fsigned-out");
     }

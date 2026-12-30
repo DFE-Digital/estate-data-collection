@@ -4,7 +4,7 @@ namespace EstateDataCollection.Application.Models.Schemas;
 
 /// <summary>
 /// Represents a candidate contract bundle read from the staging/draft schema blob container
-/// (supporting paired .schema.json + .rules.json, direct .odcs.yaml contracts, and optional .meta.json).
+/// (supporting paired .schema.json + .rules.json, direct .odcs.yaml contracts, companion .reference-data.yaml, and optional .meta.json).
 /// </summary>
 public sealed record DraftSchemaArtifact(
     string TriggerBlobPath,
@@ -19,4 +19,9 @@ public sealed record DraftSchemaArtifact(
     bool IsIgnoredCompanionBlob = false,
     SchemaIdentifierConfig? IdentifierConfig = null,
     string Group = ContractGroupNames.Default,
-    string? PathSemanticVersion = null);
+    string? PathSemanticVersion = null)
+{
+    public string? RawReferenceDataYaml { get; init; }
+    public SchemaValidationPolicy? SidecarValidationPolicy { get; init; }
+    public SchemaFilePolicy? SidecarFilePolicy { get; init; }
+}

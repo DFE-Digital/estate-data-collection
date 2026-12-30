@@ -26,6 +26,9 @@ public sealed record ParsedDefenderScanEvent(
 /// </summary>
 public static class LandingEventGridParser
 {
+    public const string BlobCreatedEventType = "Microsoft.Storage.BlobCreated";
+    public const string DefenderScanResultEventType = "Microsoft.Security.MalwareScanningResult";
+
     public static bool IsTopicAllowed(string? eventTopic, string? expectedTopic)
     {
         if (string.IsNullOrWhiteSpace(expectedTopic))
@@ -39,10 +42,17 @@ public static class LandingEventGridParser
     public static bool TryParseBlobCreatedTarget(
         EventGridEvent gridEvent,
         string expectedLandingContainer,
-        out ParsedLandingBlobTarget? target)
+        out ParsedLandingBlobTarget? target,
+        string? expectedBlobHost = null)
     {
         target = null;
         if (gridEvent is null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(gridEvent.EventType) &&
+            !string.Equals(gridEvent.EventType.Trim(), BlobCreatedEventType, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -59,7 +69,7 @@ public static class LandingEventGridParser
                 using var doc = JsonDocument.Parse(gridEvent.Data.ToMemory());
                 if (doc.RootElement.TryGetProperty("url", out var urlEl) &&
                     urlEl.ValueKind == JsonValueKind.String &&
-                    TryExtractFromBlobUri(urlEl.GetString(), expectedLandingContainer, out target))
+                    TryExtractFromBlobUri(urlEl.GetString(), expectedLandingContainer, out target, expectedBlobHost))
                 {
                     return true;
                 }
@@ -76,10 +86,17 @@ public static class LandingEventGridParser
     public static bool TryParseDefenderVerdict(
         EventGridEvent gridEvent,
         string expectedLandingContainer,
-        out ParsedDefenderScanEvent? parsed)
+        out ParsedDefenderScanEvent? parsed,
+        string? expectedBlobHost = null)
     {
         parsed = null;
         if (gridEvent?.Data is null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(gridEvent.EventType) &&
+            !string.Equals(gridEvent.EventType.Trim(), DefenderScanResultEventType, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -91,7 +108,7 @@ public static class LandingEventGridParser
 
             var blobUri = GetStringProperty(root, "blobUri") ?? GetStringProperty(root, "url");
             ParsedLandingBlobTarget? target = null;
-            if (!TryExtractFromBlobUri(blobUri, expectedLandingContainer, out target) &&
+            if (!TryExtractFromBlobUri(blobUri, expectedLandingContainer, out target, expectedBlobHost) &&
                 !TryExtractFromSubject(gridEvent.Subject, expectedLandingContainer, out target))
             {
                 return false;
@@ -206,10 +223,17 @@ public static class LandingEventGridParser
     private static bool TryExtractFromBlobUri(
         string? blobUri,
         string expectedLandingContainer,
-        out ParsedLandingBlobTarget? target)
+        out ParsedLandingBlobTarget? target,
+        string? expectedBlobHost = null)
     {
         target = null;
         if (string.IsNullOrWhiteSpace(blobUri) || !Uri.TryCreate(blobUri.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(expectedBlobHost) &&
+            !string.Equals(uri.Host, expectedBlobHost.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -225,6 +249,22 @@ public static class LandingEventGridParser
         }
 
         return false;
+    }
+
+    public static string? ResolveExpectedBlobHost(string? blobEndpoint, string? accountName)
+    {
+        if (!string.IsNullOrWhiteSpace(blobEndpoint) &&
+            Uri.TryCreate(blobEndpoint.Trim(), UriKind.Absolute, out var uri))
+        {
+            return uri.Host;
+        }
+
+        if (!string.IsNullOrWhiteSpace(accountName))
+        {
+            return $"{accountName.Trim()}.blob.core.windows.net";
+        }
+
+        return null;
     }
 
     private static bool TryParseGuidPair(string blobPath, out ParsedLandingBlobTarget? target)

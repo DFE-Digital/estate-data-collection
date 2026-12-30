@@ -5,6 +5,7 @@ using EstateDataCollection.Application.Validation;
 using EstateDataCollection.Common;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Schemas.UpdateSchemaTests;
@@ -39,7 +40,13 @@ public sealed class UpdateSchemaTestsUseCase(
                 validationErrors);
         }
 
-        var schemaName = request.SchemaName.Trim();
+        var schemaNameCheck = SchemaNameValidator.Validate(request.SchemaName);
+        if (schemaNameCheck.IsFailure)
+        {
+            return schemaNameCheck.Error;
+        }
+
+        var schemaName = schemaNameCheck.Value;
         var validFixtures = request.ValidFixtures ?? [];
         var invalidFixtures = request.InvalidFixtures ?? [];
 
@@ -66,16 +73,42 @@ public sealed class UpdateSchemaTestsUseCase(
         }
 
         var groupProfile = contractGroupOptions.Value.ResolveProfile(meta.Group);
-        var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-            meta.RawJsonSchema,
-            rulesJson,
-            validFixtures,
-            invalidFixtures,
-            meta.IdentifierConfig,
-            cancellationToken,
-            meta.ValidationPolicy,
-            ambientFixtures: null,
-            groupProfile: groupProfile);
+        var hasExtras = existing.DialectAttachments is { Count: > 0 };
+        var verification = hasExtras
+            ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                meta.RawJsonSchema,
+                rulesJson,
+                validFixtures,
+                invalidFixtures,
+                meta.IdentifierConfig,
+                cancellationToken,
+                meta.ValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile,
+                filePolicy: meta.FilePolicy,
+                extras: new SchemaVerificationExtras(DialectAttachments: existing.DialectAttachments))
+            : meta.FilePolicy is not null
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    meta.RawJsonSchema,
+                    rulesJson,
+                    validFixtures,
+                    invalidFixtures,
+                    meta.IdentifierConfig,
+                    cancellationToken,
+                    meta.ValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile,
+                    filePolicy: meta.FilePolicy)
+                : await schemaVerifier.VerifyCandidateSchemaAsync(
+                    meta.RawJsonSchema,
+                    rulesJson,
+                    validFixtures,
+                    invalidFixtures,
+                    meta.IdentifierConfig,
+                    cancellationToken,
+                    meta.ValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {

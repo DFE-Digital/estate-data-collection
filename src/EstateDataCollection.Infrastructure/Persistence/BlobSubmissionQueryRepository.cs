@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Text.Json;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Models.Submissions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
 using EstateDataCollection.Domain.Submission;
@@ -15,7 +17,8 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public sealed class BlobSubmissionQueryRepository(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionQueryRepositoryInstrumentation instrumentation
+    BlobSubmissionQueryRepositoryInstrumentation instrumentation,
+    ISubmissionReadIndex? readIndex = null
 ) : ISubmissionQueryRepository
 {
     private sealed class SubmissionAccumulator
@@ -32,6 +35,47 @@ public sealed class BlobSubmissionQueryRepository(
         public int FileCount { get; set; }
         public int UnsafeOrFailedFileCount { get; set; }
         public long TotalFileBytes { get; set; }
+    }
+
+    public async Task<Result<SubmissionSummaryPage>> ListSubmissionsPageAsync(
+        SubmissionQueryPageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (readIndex is { IsEnabled: true })
+        {
+            return await readIndex.QueryPageAsync(request, cancellationToken);
+        }
+
+        var page = Math.Max(1, request.Page);
+        var pageSize = Math.Clamp(request.PageSize, 1, 500);
+
+        var allResult = await ListSubmissionsAsync(
+            request.SchemaName,
+            request.SchemaVersion,
+            request.Status,
+            request.SearchQuery,
+            cancellationToken,
+            request.OwnerOrgKey);
+
+        if (allResult.IsFailure)
+        {
+            return allResult.Error;
+        }
+
+        var all = allResult.Value;
+        var skip = (page - 1) * pageSize;
+        var items = skip < all.Count
+            ? all.Skip(skip).Take(pageSize).ToArray()
+            : Array.Empty<SubmissionSummary>();
+
+        return new SubmissionSummaryPage(
+            Items: items,
+            TotalCount: all.Count,
+            Page: page,
+            PageSize: pageSize,
+            HasMore: skip + items.Length < all.Count);
     }
 
     public async Task<Result<IReadOnlyList<SubmissionSummary>>> ListSubmissionsAsync(
@@ -150,105 +194,77 @@ public sealed class BlobSubmissionQueryRepository(
                 .Where(kv => MatchesMetadataSchemaFilter(kv.Value.SessionMetadata, schemaName, schemaVersion))
                 .ToList();
 
-            var summaries = new List<SubmissionSummary>(candidateSessions.Count);
+            var summaries = new ConcurrentBag<SubmissionSummary>();
+            var fallbackDownloads = new List<KeyValuePair<Guid, SubmissionAccumulator>>();
 
-            foreach (var (submissionId, acc) in candidateSessions)
+            // Fast-path: build summaries directly from stamped v2 session.json blob metadata (0 blob downloads).
+            foreach (var candidate in candidateSessions)
             {
-                var sessionBlob = container.GetBlobClient(acc.SessionBlobName!);
-                var download = await sessionBlob.DownloadContentAsync(cancellationToken);
-                var session = JsonSerializer.Deserialize<SubmissionSession>(download.Value.Content.ToString());
-                if (session is null)
+                if (TryBuildSummaryFromMetadata(
+                        candidate.Key,
+                        candidate.Value,
+                        schemaName,
+                        schemaVersion,
+                        status,
+                        ownerOrgKey,
+                        searchQuery,
+                        out var fastSummary,
+                        out var filteredOut))
                 {
-                    continue;
-                }
-
-                if (!string.IsNullOrWhiteSpace(schemaName) &&
-                    !string.Equals(session.SchemaName, schemaName.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (schemaVersion.HasValue && session.EffectiveSchemaVersion != schemaVersion.Value)
-                {
-                    continue;
-                }
-
-                var effectiveDraftCount = acc.DraftChunkCount > 0
-                    ? acc.DraftChunkCount
-                    : acc.HasDraftJson ? 1 : 0;
-
-                var hasDraftPayload = !session.IsFinalised && (acc.HasDraftJson || acc.DraftChunkCount > 0);
-                var lifecycleState = session.IsFinalised
-                    ? SubmissionLifecycleState.Finalised
-                    : hasDraftPayload
-                        ? SubmissionLifecycleState.Draft
-                        : SubmissionLifecycleState.AwaitingPayload;
-
-                string? lastAuditAction = null;
-                SubmissionAuditOutcomeStatus? lastAuditOutcome = null;
-                int? lastAuditHttp = null;
-
-                if (acc.LatestAuditMetadata is not null)
-                {
-                    acc.LatestAuditMetadata.TryGetValue("action", out lastAuditAction);
-                    if (acc.LatestAuditMetadata.TryGetValue("outcome_status", out var rawOutcome) &&
-                        Enum.TryParse<SubmissionAuditOutcomeStatus>(rawOutcome, ignoreCase: true, out var parsedOutcome))
+                    if (!filteredOut && fastSummary is not null)
                     {
-                        lastAuditOutcome = parsedOutcome;
-                    }
-                    if (acc.LatestAuditMetadata.TryGetValue("http_status", out var rawHttp) &&
-                        int.TryParse(rawHttp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedHttp))
-                    {
-                        lastAuditHttp = parsedHttp;
+                        summaries.Add(fastSummary);
                     }
                 }
-
-                var lastActivity = MaxTimestamp(
-                    session.CreatedAtUtc,
-                    session.FinalisedAtUtc,
-                    acc.LastDraftAtUtc,
-                    acc.LatestAuditAtUtc);
-
-                var summary = new SubmissionSummary(
-                    SubmissionId: submissionId,
-                    SchemaName: session.SchemaName,
-                    SchemaVersion: session.EffectiveSchemaVersion,
-                    CreatedAtUtc: session.CreatedAtUtc,
-                    FinalisedAtUtc: session.FinalisedAtUtc,
-                    LastActivityAtUtc: lastActivity,
-                    IsFinalised: session.IsFinalised,
-                    LifecycleState: lifecycleState,
-                    IdentifierType: session.IdentifierType,
-                    IdentifierValue: session.IdentifierValue,
-                    HasDraftPayload: hasDraftPayload,
-                    DraftCount: effectiveDraftCount,
-                    LastDraftAtUtc: acc.LastDraftAtUtc,
-                    AuditEventCount: acc.AuditCount,
-                    LastAuditAction: lastAuditAction,
-                    LastAuditOutcome: lastAuditOutcome,
-                    LastAuditHttpStatus: lastAuditHttp,
-                    LastAuditAtUtc: acc.LatestAuditAtUtc,
-                    FileCount: acc.FileCount,
-                    UnsafeOrFailedFileCount: acc.UnsafeOrFailedFileCount,
-                    TotalFileBytes: acc.TotalFileBytes,
-                    OwnerOrgKey: session.OwnerOrgKey);
-
-                if (!MatchesStatusFilter(summary, status))
+                else
                 {
-                    continue;
+                    fallbackDownloads.Add(candidate);
                 }
+            }
 
-                if (!MatchesOwnerOrgFilter(summary, ownerOrgKey))
-                {
-                    continue;
-                }
+            // Legacy fallback: download session.json concurrently in bounded parallelism (replaces serial N+1 loop).
+            if (fallbackDownloads.Count > 0)
+            {
+                await Parallel.ForEachAsync(
+                    fallbackDownloads,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = 8,
+                        CancellationToken = cancellationToken
+                    },
+                    async (pair, ct) =>
+                    {
+                        var (submissionId, acc) = pair;
+                        var sessionBlob = container.GetBlobClient(acc.SessionBlobName!);
+                        var download = await sessionBlob.DownloadContentAsync(ct);
+                        var session = JsonSerializer.Deserialize<SubmissionSession>(download.Value.Content.ToString());
+                        if (session is null)
+                        {
+                            return;
+                        }
 
-                if (!MatchesSearchQuery(summary, searchQuery))
-                {
-                    continue;
-                }
+                        var summary = BuildSummaryIfMatches(
+                            submissionId: submissionId,
+                            sessionSchemaName: session.SchemaName,
+                            effectiveSchemaVersion: session.EffectiveSchemaVersion,
+                            createdAtUtc: session.CreatedAtUtc,
+                            finalisedAtUtc: session.FinalisedAtUtc,
+                            isFinalised: session.IsFinalised,
+                            identifierType: session.IdentifierType,
+                            identifierValue: session.IdentifierValue,
+                            sessionOwnerOrgKey: session.OwnerOrgKey,
+                            acc: acc,
+                            schemaNameFilter: schemaName,
+                            schemaVersionFilter: schemaVersion,
+                            statusFilter: status,
+                            ownerOrgFilter: ownerOrgKey,
+                            searchQuery: searchQuery);
 
-                summaries.Add(summary);
+                        if (summary is not null)
+                        {
+                            summaries.Add(summary);
+                        }
+                    });
             }
 
             return summaries
@@ -328,35 +344,212 @@ public sealed class BlobSubmissionQueryRepository(
         BlobClient blobClient,
         CancellationToken cancellationToken)
     {
-        var props = await blobClient.GetPropertiesAsync(cancellationToken: cancellationToken);
+        // Single round-trip: DownloadContentAsync already returns Details.Metadata, ContentLength, and LastModified.
         var download = await blobClient.DownloadContentAsync(cancellationToken);
         var content = download.Value.Content.ToString();
+        var details = download.Value.Details;
+        var metadata = details?.Metadata;
 
         string? sha256 = null;
         var status = ProcessedArtifactStatus.ReadyForCde;
         DateTimeOffset? finalisedAtUtc = null;
 
-        if (props.Value.Metadata is not null)
+        if (metadata is not null)
         {
-            props.Value.Metadata.TryGetValue("payload_sha256", out sha256);
-            if (props.Value.Metadata.TryGetValue("status", out var rawStatus) &&
+            metadata.TryGetValue("payload_sha256", out sha256);
+            if (metadata.TryGetValue("status", out var rawStatus) &&
                 Enum.TryParse<ProcessedArtifactStatus>(rawStatus, ignoreCase: true, out var parsedStatus))
             {
                 status = parsedStatus;
             }
-            finalisedAtUtc = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(props.Value.Metadata, "finalized_at_utc");
+            finalisedAtUtc = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(metadata, "finalized_at_utc");
         }
 
         sha256 ??= Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var sizeBytes = details is { ContentLength: > 0 }
+            ? details.ContentLength
+            : Encoding.UTF8.GetByteCount(content);
+        var lastModified = details?.LastModified ?? DateTimeOffset.UtcNow;
 
         return new SubmissionProcessedArtifact(
             BlobName: blobClient.Name,
-            BlobUri: blobClient.Uri.ToString(),
+            BlobUri: blobClient.Uri.AbsolutePath,
             PayloadJson: content,
             Sha256Hash: sha256,
-            SizeBytes: props.Value.ContentLength,
-            FinalisedAtUtc: finalisedAtUtc ?? props.Value.LastModified,
+            SizeBytes: sizeBytes,
+            FinalisedAtUtc: finalisedAtUtc ?? lastModified,
             Status: status);
+    }
+
+    private static bool TryBuildSummaryFromMetadata(
+        Guid submissionId,
+        SubmissionAccumulator acc,
+        string? schemaNameFilter,
+        int? schemaVersionFilter,
+        SubmissionStatusFilter? statusFilter,
+        string? ownerOrgFilter,
+        string? searchQuery,
+        out SubmissionSummary? summary,
+        out bool filteredOut)
+    {
+        summary = null;
+        filteredOut = false;
+
+        var meta = acc.SessionMetadata;
+        if (meta is null ||
+            !meta.TryGetValue("meta_v", out var metaVer) ||
+            !string.Equals(metaVer, "2", StringComparison.Ordinal) ||
+            !meta.TryGetValue("schema_name", out var rawSchemaName) ||
+            string.IsNullOrWhiteSpace(rawSchemaName) ||
+            !meta.TryGetValue("schema_version", out var rawVersion) ||
+            !int.TryParse(rawVersion, NumberStyles.Integer, CultureInfo.InvariantCulture, out var effectiveVersion) ||
+            !meta.TryGetValue("is_finalised", out var rawFinalised) ||
+            !bool.TryParse(rawFinalised, out var isFinalised))
+        {
+            return false;
+        }
+
+        var createdAt = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(meta, "created_at_utc");
+        if (!createdAt.HasValue)
+        {
+            return false;
+        }
+
+        var finalisedAt = SubmissionBlobPathResolver.TryReadTimestampFromMetadata(meta, "finalised_at_utc");
+        var ownerOrg = meta.TryGetValue("owner_org_key", out var rawOrg) && !string.IsNullOrWhiteSpace(rawOrg)
+            ? UnescapeMetadataValue(rawOrg)
+            : null;
+        var idType = meta.TryGetValue("identifier_type", out var rawIdType) && !string.IsNullOrWhiteSpace(rawIdType)
+            ? UnescapeMetadataValue(rawIdType)
+            : null;
+        var idValue = meta.TryGetValue("identifier_value", out var rawIdVal) && !string.IsNullOrWhiteSpace(rawIdVal)
+            ? UnescapeMetadataValue(rawIdVal)
+            : null;
+
+        summary = BuildSummaryIfMatches(
+            submissionId: submissionId,
+            sessionSchemaName: UnescapeMetadataValue(rawSchemaName),
+            effectiveSchemaVersion: effectiveVersion,
+            createdAtUtc: createdAt.Value,
+            finalisedAtUtc: finalisedAt,
+            isFinalised: isFinalised,
+            identifierType: idType,
+            identifierValue: idValue,
+            sessionOwnerOrgKey: ownerOrg,
+            acc: acc,
+            schemaNameFilter: schemaNameFilter,
+            schemaVersionFilter: schemaVersionFilter,
+            statusFilter: statusFilter,
+            ownerOrgFilter: ownerOrgFilter,
+            searchQuery: searchQuery);
+
+        filteredOut = summary is null;
+        return true;
+    }
+
+    private static string UnescapeMetadataValue(string value)
+    {
+        return value.Contains('%', StringComparison.Ordinal)
+            ? Uri.UnescapeDataString(value)
+            : value;
+    }
+
+    private static SubmissionSummary? BuildSummaryIfMatches(
+        Guid submissionId,
+        string sessionSchemaName,
+        int effectiveSchemaVersion,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset? finalisedAtUtc,
+        bool isFinalised,
+        string? identifierType,
+        string? identifierValue,
+        string? sessionOwnerOrgKey,
+        SubmissionAccumulator acc,
+        string? schemaNameFilter,
+        int? schemaVersionFilter,
+        SubmissionStatusFilter? statusFilter,
+        string? ownerOrgFilter,
+        string? searchQuery)
+    {
+        if (!string.IsNullOrWhiteSpace(schemaNameFilter) &&
+            !string.Equals(sessionSchemaName, schemaNameFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (schemaVersionFilter.HasValue && effectiveSchemaVersion != schemaVersionFilter.Value)
+        {
+            return null;
+        }
+
+        var effectiveDraftCount = acc.DraftChunkCount > 0
+            ? acc.DraftChunkCount
+            : acc.HasDraftJson ? 1 : 0;
+
+        var hasDraftPayload = !isFinalised && (acc.HasDraftJson || acc.DraftChunkCount > 0);
+        var lifecycleState = isFinalised
+            ? SubmissionLifecycleState.Finalised
+            : hasDraftPayload
+                ? SubmissionLifecycleState.Draft
+                : SubmissionLifecycleState.AwaitingPayload;
+
+        string? lastAuditAction = null;
+        SubmissionAuditOutcomeStatus? lastAuditOutcome = null;
+        int? lastAuditHttp = null;
+
+        if (acc.LatestAuditMetadata is not null)
+        {
+            acc.LatestAuditMetadata.TryGetValue("action", out lastAuditAction);
+            if (acc.LatestAuditMetadata.TryGetValue("outcome_status", out var rawOutcome) &&
+                Enum.TryParse<SubmissionAuditOutcomeStatus>(rawOutcome, ignoreCase: true, out var parsedOutcome))
+            {
+                lastAuditOutcome = parsedOutcome;
+            }
+            if (acc.LatestAuditMetadata.TryGetValue("http_status", out var rawHttp) &&
+                int.TryParse(rawHttp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedHttp))
+            {
+                lastAuditHttp = parsedHttp;
+            }
+        }
+
+        var lastActivity = MaxTimestamp(
+            createdAtUtc,
+            finalisedAtUtc,
+            acc.LastDraftAtUtc,
+            acc.LatestAuditAtUtc);
+
+        var summary = new SubmissionSummary(
+            SubmissionId: submissionId,
+            SchemaName: sessionSchemaName,
+            SchemaVersion: effectiveSchemaVersion,
+            CreatedAtUtc: createdAtUtc,
+            FinalisedAtUtc: finalisedAtUtc,
+            LastActivityAtUtc: lastActivity,
+            IsFinalised: isFinalised,
+            LifecycleState: lifecycleState,
+            IdentifierType: identifierType,
+            IdentifierValue: identifierValue,
+            HasDraftPayload: hasDraftPayload,
+            DraftCount: effectiveDraftCount,
+            LastDraftAtUtc: acc.LastDraftAtUtc,
+            AuditEventCount: acc.AuditCount,
+            LastAuditAction: lastAuditAction,
+            LastAuditOutcome: lastAuditOutcome,
+            LastAuditHttpStatus: lastAuditHttp,
+            LastAuditAtUtc: acc.LatestAuditAtUtc,
+            FileCount: acc.FileCount,
+            UnsafeOrFailedFileCount: acc.UnsafeOrFailedFileCount,
+            TotalFileBytes: acc.TotalFileBytes,
+            OwnerOrgKey: sessionOwnerOrgKey);
+
+        if (!MatchesStatusFilter(summary, statusFilter) ||
+            !MatchesOwnerOrgFilter(summary, ownerOrgFilter) ||
+            !MatchesSearchQuery(summary, searchQuery))
+        {
+            return null;
+        }
+
+        return summary;
     }
 
     private static bool MatchesMetadataSchemaFilter(
@@ -371,7 +564,7 @@ public sealed class BlobSubmissionQueryRepository(
 
         if (!string.IsNullOrWhiteSpace(schemaName) &&
             metadata.TryGetValue("schema_name", out var metaSchema) &&
-            !string.Equals(metaSchema, schemaName.Trim(), StringComparison.OrdinalIgnoreCase))
+            !string.Equals(UnescapeMetadataValue(metaSchema), schemaName.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

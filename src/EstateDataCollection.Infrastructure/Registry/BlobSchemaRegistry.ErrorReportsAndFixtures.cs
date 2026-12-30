@@ -97,7 +97,7 @@ public sealed partial class BlobSchemaRegistry
         try
         {
             await schemasContainer.CreateIfNotExistsAsync(cancellationToken: cancellationToken);
-            var json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+            var json = JsonSerializer.Serialize(report, IndentedJsonOptions);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
             await errorBlob.UploadAsync(stream, new BlobUploadOptions
             {

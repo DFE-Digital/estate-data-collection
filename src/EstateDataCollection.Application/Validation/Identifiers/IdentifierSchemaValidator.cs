@@ -1,5 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Schema;
@@ -19,7 +23,9 @@ public static class IdentifierSchemaValidator
         string? rawJsonSchema,
         SchemaIdentifierConfig? requestedConfig,
         IReadOnlyList<string> defaultPaths,
-        bool requireDefaultIdentifier = true)
+        bool requireDefaultIdentifier = true,
+        SchemaIdentifierConfig? dialectDefaultConfig = null,
+        IContractDialectRegistry? dialectRegistry = null)
     {
         SchemaIdentifierConfig? normalized = null;
         if (requestedConfig is not null)
@@ -156,6 +162,44 @@ public static class IdentifierSchemaValidator
                 Errors: []);
         }
 
+        // Case A2: Explicit IndirectLookup configured (generic array-keyed identifier extraction)
+        if (normalized is not null && normalized.IndirectLookup is not null)
+        {
+            var indirectCheck = InspectIndirectLookupInSchema(rootObj, normalized.IndirectLookup);
+            if (!indirectCheck.IsValid)
+            {
+                return new IdentifierSchemaAlignmentResult(
+                    IsValid: false,
+                    IsEnabled: true,
+                    EffectiveConfig: null,
+                    ResolvedPaths: [],
+                    IsRequiredInSchema: false,
+                    Errors:
+                    [
+                        new ValidationMessage(
+                            typeof(IdentifierSchemaValidator),
+                            "identifierConfig.indirectLookup",
+                            indirectCheck.FailureReason ?? "Indirect identifier lookup does not align with the JSON Schema.",
+                            source: ValidationSources.Identifier,
+                            path: normalized.IndirectLookup.ArrayPointer)
+                    ]);
+            }
+
+            var alignedConfig = normalized with
+            {
+                JsonPointer = null,
+                Required = indirectCheck.IsRequiredInSchema
+            };
+
+            return new IdentifierSchemaAlignmentResult(
+                IsValid: true,
+                IsEnabled: true,
+                EffectiveConfig: alignedConfig,
+                ResolvedPaths: [normalized.IndirectLookup.MatchValuePointer ?? normalized.IndirectLookup.ArrayPointer],
+                IsRequiredInSchema: indirectCheck.IsRequiredInSchema,
+                Errors: []);
+        }
+
         // Case B: Enabled without an explicit pointer, or null config -> search defaultPaths (e.g. /school/urn, /urn)
         foreach (var candidatePath in fallbackPaths)
         {
@@ -177,6 +221,29 @@ public static class IdentifierSchemaValidator
                     EffectiveConfig: alignedConfig,
                     ResolvedPaths: [inspection.NormalizedPointer],
                     IsRequiredInSchema: effectiveRequired,
+                    Errors: []);
+            }
+        }
+
+        // Case B2: Dialect-provided indirect identifier default (explicit or matched via IContractDialectRegistry)
+        var effectiveRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
+        var effectiveDialectConfig = dialectDefaultConfig
+                                     ?? effectiveRegistry.ResolveJsonSchema(rootObj).AsCapability<IDialectPolicyProvider>()?.GetDefaultIdentifierConfig();
+        if (effectiveDialectConfig?.IndirectLookup is { } dialectLookup)
+        {
+            var indirectCheck = InspectIndirectLookupInSchema(rootObj, dialectLookup);
+            if (indirectCheck.IsValid)
+            {
+                var effectiveConfig = normalized is not null
+                    ? normalized with { JsonPointer = null, IndirectLookup = dialectLookup.Normalise(), Required = indirectCheck.IsRequiredInSchema }
+                    : effectiveDialectConfig.Normalise() with { Required = indirectCheck.IsRequiredInSchema };
+
+                return new IdentifierSchemaAlignmentResult(
+                    IsValid: true,
+                    IsEnabled: true,
+                    EffectiveConfig: effectiveConfig,
+                    ResolvedPaths: [dialectLookup.MatchValuePointer ?? dialectLookup.ArrayPointer],
+                    IsRequiredInSchema: indirectCheck.IsRequiredInSchema,
                     Errors: []);
             }
         }
@@ -596,5 +663,73 @@ public static class IdentifierSchemaValidator
         }
 
         return false;
+    }
+
+    private static (bool IsValid, bool IsRequiredInSchema, string? FailureReason) InspectIndirectLookupInSchema(
+        JsonObject rootObj,
+        IndirectIdentifierLookup lookup)
+    {
+        var norm = lookup.Normalise();
+        if (!SchemaIdentifierConfig.TryParsePointerSegments(norm.ArrayPointer, out var arraySegments))
+        {
+            return (false, false, $"Indirect lookup arrayPointer '{norm.ArrayPointer}' is invalid.");
+        }
+
+        var current = rootObj;
+        var arrayRequired = true;
+        for (var i = 0; i < arraySegments.Count; i++)
+        {
+            var resolved = ResolveEffectiveObject(current, rootObj, new HashSet<string>(StringComparer.OrdinalIgnoreCase), depth: 0);
+            if (!TryGetPropertySchema(resolved, arraySegments[i], out var matchedName, out var nextSchema) || nextSchema is null)
+            {
+                return (false, false, $"Property '{arraySegments[i]}' along indirect lookup arrayPointer '{norm.ArrayPointer}' is not declared in schema.");
+            }
+
+            if (!IsPropertyInRequiredList(resolved, matchedName))
+            {
+                arrayRequired = false;
+            }
+
+            current = nextSchema;
+        }
+
+        var resolvedArray = ResolveEffectiveObject(current, rootObj, new HashSet<string>(StringComparer.OrdinalIgnoreCase), depth: 0);
+        if (!resolvedArray.TryGetPropertyValue("items", out var itemsNode) || itemsNode is not JsonObject itemsObj)
+        {
+            return (false, false, $"Schema property at '{norm.ArrayPointer}' must declare an array 'items' object schema.");
+        }
+
+        var resolvedItem = ResolveEffectiveObject(itemsObj, rootObj, new HashSet<string>(StringComparer.OrdinalIgnoreCase), depth: 0);
+        if (!TryGetPropertySchema(resolvedItem, norm.MatchKeyProperty, out _, out _))
+        {
+            return (false, false, $"Array item schema at '{norm.ArrayPointer}' does not declare matchKeyProperty '{norm.MatchKeyProperty}'.");
+        }
+
+        if (!TryGetPropertySchema(resolvedItem, norm.ValueProperty, out var valueMatchedName, out var valueSchema) || valueSchema is null)
+        {
+            return (false, false, $"Array item schema at '{norm.ArrayPointer}' does not declare valueProperty '{norm.ValueProperty}'.");
+        }
+
+        var valueLeaf = ResolveEffectiveObject(valueSchema, rootObj, new HashSet<string>(StringComparer.OrdinalIgnoreCase), depth: 0);
+        var (isScalar, allowsNull, scalarReason) = EvaluateScalarCompatibility(valueLeaf, rootObj, $"{norm.ArrayPointer}/*/{norm.ValueProperty}");
+        if (!isScalar)
+        {
+            return (false, false, scalarReason);
+        }
+
+        var matchPointerRequired = true;
+        if (!string.IsNullOrWhiteSpace(norm.MatchValuePointer))
+        {
+            var keyInspection = InspectPathInSchema(rootObj, norm.MatchValuePointer);
+            if (!keyInspection.Exists || !keyInspection.IsScalarCompatible)
+            {
+                return (false, false, keyInspection.FailureReason ?? $"Indirect lookup matchValuePointer '{norm.MatchValuePointer}' does not exist or is not scalar.");
+            }
+
+            matchPointerRequired = keyInspection.IsRequiredInSchema && !keyInspection.AllowsNull;
+        }
+
+        var valueRequired = IsPropertyInRequiredList(resolvedItem, valueMatchedName) && !allowsNull;
+        return (true, arrayRequired && matchPointerRequired && valueRequired, null);
     }
 }

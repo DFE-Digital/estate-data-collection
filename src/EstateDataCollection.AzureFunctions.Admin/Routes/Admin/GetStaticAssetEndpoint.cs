@@ -32,7 +32,17 @@ public sealed class GetStaticAssetEndpoint(
     {
         _instrumentation.EndpointInvoked(EndpointName, assetPath);
 
-        if (!EmbeddedUiAssetProvider.TryReadAsset(assetPath, out var bytes, out var contentType, out var etag))
+        var acceptEncoding = http.Headers.TryGetValue("Accept-Encoding", out var encodingValues)
+            ? encodingValues.ToString()
+            : null;
+
+        if (!EmbeddedUiAssetProvider.TryReadNegotiatedAsset(
+                assetPath,
+                acceptEncoding,
+                out var bytes,
+                out var contentType,
+                out var etag,
+                out var contentEncoding))
         {
             _instrumentation.EndpointCompleted(EndpointName, StatusCodes.Status404NotFound);
             return new NotFoundResult();
@@ -44,11 +54,22 @@ public sealed class GetStaticAssetEndpoint(
         var responseHeaders = http.HttpContext?.Response.Headers;
         responseHeaders?.TryAdd("Cache-Control", cacheControl);
         responseHeaders?.TryAdd("ETag", etag);
+        responseHeaders?.TryAdd("Vary", "Accept-Encoding");
+
+        if (string.Equals(contentType, "image/svg+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            responseHeaders?.TryAdd("Content-Security-Policy", "sandbox");
+        }
 
         if (IsNotModified(http, etag))
         {
             _instrumentation.EndpointCompleted(EndpointName, StatusCodes.Status304NotModified);
             return new StatusCodeResult(StatusCodes.Status304NotModified);
+        }
+
+        if (!string.IsNullOrWhiteSpace(contentEncoding))
+        {
+            responseHeaders?.TryAdd("Content-Encoding", contentEncoding);
         }
 
         _instrumentation.EndpointCompleted(EndpointName, StatusCodes.Status200OK);

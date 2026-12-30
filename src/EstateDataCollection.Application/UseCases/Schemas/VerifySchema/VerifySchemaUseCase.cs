@@ -38,6 +38,15 @@ public class VerifySchemaUseCase(
             }
         }
 
+        if (request.ValidationPolicyPatch is { HasAnyOverride: true })
+        {
+            var patchValidation = request.ValidationPolicyPatch.ValidateDefinition();
+            if (patchValidation.IsFailure)
+            {
+                return BuildErrorReportResult(patchValidation.Error, nameof(request.ValidationPolicy));
+            }
+        }
+
         if (request.FilePolicy is not null)
         {
             var filePolicyValidation = request.FilePolicy.ValidateDefinition();
@@ -59,14 +68,19 @@ public class VerifySchemaUseCase(
         }
 
         var (schemaInput, rulesInput, _, _, _, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
-        var effectivePolicy = request.ValidationPolicy ?? parsedValidationPolicy;
+        var dialectAttachments = resolvedInputs.Value.DialectAttachments;
+        var effectivePolicy = request.ValidationPolicy
+            ?? (request.ValidationPolicyPatch is { HasAnyOverride: true }
+                ? request.ValidationPolicyPatch.ApplyTo(parsedValidationPolicy)
+                : parsedValidationPolicy);
         var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var effectiveRulesInput = string.IsNullOrWhiteSpace(rulesInput) && !string.IsNullOrWhiteSpace(schemaInput)
             ? null
             : rulesInput;
         var groupProfile = contractGroupOptions.Value.ResolveProfile(request.Group);
 
-        var verification = effectiveFilePolicy is not null
+        var hasExtras = dialectAttachments is { Count: > 0 } || !string.IsNullOrWhiteSpace(request.ReferenceDataYaml);
+        var verification = hasExtras
             ? await schemaVerifier.VerifyCandidateSchemaAsync(
                 schemaInput,
                 effectiveRulesInput,
@@ -77,17 +91,33 @@ public class VerifySchemaUseCase(
                 effectivePolicy,
                 request.AmbientFixtures,
                 groupProfile,
-                effectiveFilePolicy)
-            : await schemaVerifier.VerifyCandidateSchemaAsync(
-                schemaInput,
-                effectiveRulesInput,
-                request.SampleValidFixtures ?? [],
-                request.SampleInvalidFixtures ?? [],
-                request.IdentifierConfig,
-                cancellationToken,
-                effectivePolicy,
-                request.AmbientFixtures,
-                groupProfile);
+                effectiveFilePolicy,
+                new SchemaVerificationExtras(
+                    DialectAttachments: dialectAttachments,
+                    RawReferenceDataYaml: request.ReferenceDataYaml,
+                    ExternalSchemaJson: !string.IsNullOrWhiteSpace(request.OdcsYaml) ? request.SchemaJson : null))
+            : effectiveFilePolicy is not null
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    schemaInput,
+                    effectiveRulesInput,
+                    request.SampleValidFixtures ?? [],
+                    request.SampleInvalidFixtures ?? [],
+                    request.IdentifierConfig,
+                    cancellationToken,
+                    effectivePolicy,
+                    request.AmbientFixtures,
+                    groupProfile,
+                    effectiveFilePolicy)
+                : await schemaVerifier.VerifyCandidateSchemaAsync(
+                    schemaInput,
+                    effectiveRulesInput,
+                    request.SampleValidFixtures ?? [],
+                    request.SampleInvalidFixtures ?? [],
+                    request.IdentifierConfig,
+                    cancellationToken,
+                    effectivePolicy,
+                    request.AmbientFixtures,
+                    groupProfile);
 
         if (verification.IsFailure)
         {

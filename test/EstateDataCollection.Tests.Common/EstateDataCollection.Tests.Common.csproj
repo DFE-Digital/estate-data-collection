@@ -6,6 +6,7 @@
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\EstateDataCollection.Domain\EstateDataCollection.Domain.csproj" />

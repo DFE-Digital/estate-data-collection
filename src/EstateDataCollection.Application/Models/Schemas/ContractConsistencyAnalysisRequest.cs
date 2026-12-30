@@ -1,3 +1,4 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Domain.Schema;
@@ -15,4 +16,8 @@ public sealed record ContractConsistencyAnalysisRequest(
     ValidationOptions? ValidationOptions = null,
     ContractGroupProfile? GroupProfile = null,
     SchemaFilePolicy? FilePolicy = null,
-    FileManagementOptions? FileManagementOptions = null);
+    FileManagementOptions? FileManagementOptions = null)
+{
+    public DialectAttachmentBag? DialectAttachments { get; init; }
+    public string? ExternalSchemaJson { get; init; }
+}

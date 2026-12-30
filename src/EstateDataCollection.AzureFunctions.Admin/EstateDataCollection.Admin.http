@@ -8,7 +8,7 @@
 ### =========================================================================
 
 ### 1.1 Verify Schema Candidate (Draft 2020-12 / Draft-07 Syntax & Fixture Dry-Run)
-POST {{adminBaseUrl}}/schemas/verify
+POST {{adminBaseUrl}}/contracts/verify
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -23,8 +23,8 @@ x-functions-key: {{adminFunctionKey}}
 }
 
 
-### 1.2 Verify Multi-Engine Quality Rules (JsonLogic & CEL) via /schemas/verify
-POST {{adminBaseUrl}}/schemas/verify
+### 1.2 Verify Multi-Engine Quality Rules (JsonLogic & CEL) via /contracts/verify
+POST {{adminBaseUrl}}/contracts/verify
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -40,7 +40,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 1.3 Verify ODCS v3.2.0 Data Contract (Direct Raw YAML)
-POST {{adminBaseUrl}}/schemas/verify
+POST {{adminBaseUrl}}/contracts/verify
 Content-Type: application/yaml
 X-File-Name: edc-school-site-jsonlogic.odcs.yaml
 x-functions-key: {{adminFunctionKey}}
@@ -65,7 +65,7 @@ x-functions-key: {{adminFunctionKey}}
 ### =========================================================================
 
 ### 2.1 Submit Schema v1 with URN Identifier Metadata (Stored as 'Validated' / Unscheduled)
-POST {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1
+POST {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -81,7 +81,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.2 Submit ODCS v3.2.0 Contract via File Streaming (edc-survey-sites v1)
-POST {{adminBaseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1
+POST {{adminBaseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1
 Content-Type: application/yaml
 X-File-Name: edc-school-site-jsonlogic.odcs.yaml
 X-Urn-Pointer: /school/urn
@@ -92,19 +92,19 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.3 Get Admin Schema Catalogue (Includes Unscheduled, Upcoming & Retired Versions by Default)
-GET {{adminBaseUrl}}/schemas?includeUnscheduled=true&includeUpcoming=true&includeRetired=true&includeFields=true
+GET {{adminBaseUrl}}/contracts?includeUnscheduled=true&includeUpcoming=true&includeRetired=true&includeFields=true
 Accept: application/json
 x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.4 Get Admin Schema Version Detail (Includes Raw JSON Schema, Extracted Fields, Quality Rules & IdentifierConfig)
-GET {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1?includeUnscheduled=true&includeUpcoming=true&includeRetired=true&includeRawJsonSchema=true
+GET {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1?includeUnscheduled=true&includeUpcoming=true&includeRetired=true&includeRawJsonSchema=true
 Accept: application/json
 x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.5 Schedule / Activate Schema Version & Configure URN Pointer Metadata
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -121,7 +121,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.6 Schedule / Activate ODCS Site Schema & Configure Nested URN Pointer (/school/urn)
-PATCH {{adminBaseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -138,7 +138,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.7 Update IdentifierConfig Metadata Only (Without Changing Lifecycle State)
-PATCH {{adminBaseUrl}}/schemas/edc-survey-elements/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/edc-survey-elements/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -152,7 +152,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.8 Update Schema Details — File Policy & Validation Policy (Without Changing Lifecycle State)
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -188,7 +188,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.8b Reject Invalid File Policy Update (Platform Ceiling / Denied Extension -> 422)
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -203,7 +203,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.8c Disable File Policy on Schema Version
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -215,7 +215,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.8 Deprecate Schema Version
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -225,7 +225,7 @@ x-functions-key: {{adminFunctionKey}}
 
 
 ### 2.9 Retire Schema Version
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -238,7 +238,7 @@ x-functions-key: {{adminFunctionKey}}
 # Under the 'submission' group's WarnAndPrompt policies (ADR 0029), omitting effectiveFromUtc or
 # activating while another version is Active returns 409 Conflict (Schema.ActivationRequiresConfirmation)
 # with structured warnings, activeVersions, and allowedResolutions.
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/2/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 
@@ -250,7 +250,7 @@ x-functions-key: {{adminFunctionKey}}
 ### 2.11 Confirm Activation with Conflict Resolution & Missing Effective Date Acknowledgement
 # Supported conflictResolution values:
 #   RetirePreviousImmediately | DeprecatePrevious | RunInParallel | ScheduleInstead
-PATCH {{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule
+PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/2/schedule
 Content-Type: application/json
 x-functions-key: {{adminFunctionKey}}
 

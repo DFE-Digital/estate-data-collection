@@ -218,6 +218,8 @@ public sealed class OperationalDashboardsIntegrationTests(AzuriteFixture fixture
                 .HandleAsync(HttpRequestBuilder.Empty(), "so-live", CancellationToken.None);
             var bookmarksRes = await scope.ServiceProvider.GetRequiredService<GetWorkflowBookmarksPage>()
                 .HandleAsync(new HttpRequestBuilder().WithQuery("overdueOnly", "true").Build(), CancellationToken.None);
+            var bookmarkDetailRes = await scope.ServiceProvider.GetRequiredService<GetWorkflowBookmarkDetailPage>()
+                .HandleAsync(HttpRequestBuilder.Empty(), "file-upload-preflight", fileId.ToString(), CancellationToken.None);
 
             // Assert
             var alertsHtml = WebUtility.HtmlDecode(alertsRes.Should().BeOfType<ContentResult>().Subject.Content!);
@@ -229,8 +231,13 @@ public sealed class OperationalDashboardsIntegrationTests(AzuriteFixture fixture
             var bookmarksHtml = WebUtility.HtmlDecode(bookmarksRes.Should().BeOfType<ContentResult>().Subject.Content!);
             bookmarksHtml.Should().Contain("file-upload-preflight");
             bookmarksHtml.Should().Contain("Overdue");
-            bookmarksHtml.Should().Contain("abcdef0123456789abcdef0123456789");
-            bookmarksHtml.Should().Contain($"/manage/submissions/{subId}#submission-files");
+            bookmarksHtml.Should().Contain($"/manage/workflow/bookmarks/file-upload-preflight/{fileId}");
+
+            var bookmarkDetailHtml = WebUtility.HtmlDecode(bookmarkDetailRes.Should().BeOfType<ContentResult>().Subject.Content!);
+            bookmarkDetailHtml.Should().Contain("eicar.pdf");
+            bookmarkDetailHtml.Should().Contain("Overdue");
+            bookmarkDetailHtml.Should().Contain("abcdef0123456789abcdef0123456789");
+            bookmarkDetailHtml.Should().Contain($"/manage/submissions/{subId}#submission-files");
         }
         finally
         {
@@ -256,6 +263,7 @@ public sealed class OperationalDashboardsAuthIntegrationTests
     [InlineData(GetAlertsPage.EndpointName, "/manage/alerts")]
     [InlineData(GetAlertOrganisationDetailPage.EndpointName, "/manage/alerts/so-acme")]
     [InlineData(GetWorkflowBookmarksPage.EndpointName, "/manage/workflow/bookmarks")]
+    [InlineData(GetWorkflowBookmarkDetailPage.EndpointName, "/manage/workflow/bookmarks/file-upload-preflight/test-key")]
     public async Task OperationalDashboards_Should_Enforce_Operator_Role_In_AdminAuth_Pipeline(
         string endpointName,
         string path)

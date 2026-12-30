@@ -139,7 +139,7 @@ public sealed class DashboardAndSchemaCardRenderingTests
         // Assert
         html.Should().Contain("None (disabled)");
         html.Should().Contain("/urn");
-        html.Should().Contain("/manage/schemas/school-site/1/tests");
+        html.Should().Contain("/manage/contracts/school-site/1/tests");
     }
 
     [Fact]

@@ -21,6 +21,12 @@ public sealed class SignOffSchemaUseCase(
                 SchemaValidationMessages.SchemaNameAndPositiveVersionRequired);
         }
 
+        var schemaNameCheck = SchemaNameValidator.Validate(request.SchemaName);
+        if (schemaNameCheck.IsFailure)
+        {
+            return schemaNameCheck.Error;
+        }
+
         if (string.IsNullOrWhiteSpace(request.SignedOffBy))
         {
             return Error.Validation(

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -5,9 +6,11 @@ using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Infrastructure.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Persistence;
@@ -15,17 +18,10 @@ namespace EstateDataCollection.Infrastructure.Persistence;
 public sealed class BlobSubmissionAuditStore(
     BlobServiceClient blobServiceClient,
     IOptions<BlobSubmissionRepositoryOptions> options,
-    BlobSubmissionAuditStoreInstrumentation instrumentation
+    BlobSubmissionAuditStoreInstrumentation instrumentation,
+    ISubmissionRequestCache? requestCache = null
 ) : ISubmissionAuditStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = true
-    };
-
     public async Task<Result<string>> AppendAsync(SubmissionAuditEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -38,7 +34,8 @@ public sealed class BlobSubmissionAuditStore(
             var blobName = $"{prefix}{fileName}";
             var blobClient = payloadContainer.GetBlobClient(blobName);
 
-            var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(entry, JsonOptions));
+            var jsonBytes = Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(entry, CamelCasePersistenceJsonSerializerContext.Default.SubmissionAuditEntry));
             using var stream = new MemoryStream(jsonBytes);
 
             var metadata = new Dictionary<string, string>
@@ -108,23 +105,41 @@ public sealed class BlobSubmissionAuditStore(
             }
 
             var prefix = ResolvePrefix(submissionId);
-            var entries = new List<SubmissionAuditEntry>();
+            var blobNames = new List<string>();
 
             await foreach (var blobItem in container.GetBlobsAsync(traits: BlobTraits.None, states: BlobStates.None, prefix: prefix, cancellationToken: cancellationToken))
             {
-                if (!blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                if (blobItem.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    continue;
-                }
-
-                var blobClient = container.GetBlobClient(blobItem.Name);
-                var download = await blobClient.DownloadContentAsync(cancellationToken);
-                var entry = JsonSerializer.Deserialize<SubmissionAuditEntry>(download.Value.Content.ToString(), JsonOptions);
-                if (entry is not null)
-                {
-                    entries.Add(entry);
+                    blobNames.Add(blobItem.Name);
                 }
             }
+
+            if (blobNames.Count == 0)
+            {
+                return Array.Empty<SubmissionAuditEntry>();
+            }
+
+            var entries = new ConcurrentBag<SubmissionAuditEntry>();
+            await Parallel.ForEachAsync(
+                blobNames,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 8,
+                    CancellationToken = cancellationToken
+                },
+                async (name, ct) =>
+                {
+                    var blobClient = container.GetBlobClient(name);
+                    var download = await blobClient.DownloadContentAsync(ct);
+                    var entry = JsonSerializer.Deserialize(
+                        download.Value.Content.ToString(),
+                        CamelCasePersistenceJsonSerializerContext.Default.SubmissionAuditEntry);
+                    if (entry is not null)
+                    {
+                        entries.Add(entry);
+                    }
+                });
 
             var ordered = entries
                 .OrderBy(e => e.TimestampUtc)
@@ -148,29 +163,59 @@ public sealed class BlobSubmissionAuditStore(
         Dictionary<string, string> metadata,
         CancellationToken cancellationToken)
     {
-        var sessionBlobName = options.Value.SessionBlobNameFormat.FormatWith(new { submissionId });
-        var sessionBlob = payloadContainer.GetBlobClient(sessionBlobName);
-        if (sessionBlob is null)
+        string? processedBundlePrefix = null;
+
+        // Fast-path: reuse the SubmissionSession from explicit scoped ISubmissionRequestCache (or ExecutionScope fallback)
+        // to avoid 2 redundant Blob round-trips (Exists + Download) on every draft PUT / status / file init audit write.
+        if (requestCache is not null && requestCache.TryGetSession(submissionId, out var reqCachedSession))
         {
-            return;
+            if (!reqCachedSession.IsFinalised)
+            {
+                return;
+            }
+
+            processedBundlePrefix = reqCachedSession.ProcessedBundlePrefix;
+        }
+        else if (ExecutionScope.Current is { } scope &&
+            scope.TryGetExtension<SubmissionSession>(out var cachedSession) &&
+            cachedSession.SubmissionId == submissionId)
+        {
+            if (!cachedSession.IsFinalised)
+            {
+                return;
+            }
+
+            processedBundlePrefix = cachedSession.ProcessedBundlePrefix;
         }
 
-        var existsResponse = await sessionBlob.ExistsAsync(cancellationToken);
-        if (existsResponse?.Value != true)
+        if (string.IsNullOrWhiteSpace(processedBundlePrefix))
         {
-            return;
-        }
+            var sessionBlobName = options.Value.SessionBlobNameFormat.FormatWith(new { submissionId });
+            var sessionBlob = payloadContainer.GetBlobClient(sessionBlobName);
+            if (sessionBlob is null)
+            {
+                return;
+            }
 
-        var sessionDownload = await sessionBlob.DownloadContentAsync(cancellationToken);
-        if (sessionDownload?.Value is null)
-        {
-            return;
-        }
+            var existsResponse = await sessionBlob.ExistsAsync(cancellationToken);
+            if (existsResponse?.Value != true)
+            {
+                return;
+            }
 
-        var session = JsonSerializer.Deserialize<SubmissionSession>(sessionDownload.Value.Content.ToString());
-        if (session is null || string.IsNullOrWhiteSpace(session.ProcessedBundlePrefix))
-        {
-            return;
+            var sessionDownload = await sessionBlob.DownloadContentAsync(cancellationToken);
+            if (sessionDownload?.Value is null)
+            {
+                return;
+            }
+
+            var session = JsonSerializer.Deserialize<SubmissionSession>(sessionDownload.Value.Content.ToString());
+            if (session is null || string.IsNullOrWhiteSpace(session.ProcessedBundlePrefix))
+            {
+                return;
+            }
+
+            processedBundlePrefix = session.ProcessedBundlePrefix;
         }
 
         var processedContainer = blobServiceClient.GetBlobContainerClient(options.Value.ProcessedContainerName);
@@ -179,7 +224,7 @@ public sealed class BlobSubmissionAuditStore(
             return;
         }
 
-        var mirrorBlobName = SubmissionBlobPathResolver.BuildProcessedAuditBlobName(session.ProcessedBundlePrefix, fileName);
+        var mirrorBlobName = SubmissionBlobPathResolver.BuildProcessedAuditBlobName(processedBundlePrefix, fileName);
         var mirrorBlob = processedContainer.GetBlobClient(mirrorBlobName);
         if (mirrorBlob is null)
         {

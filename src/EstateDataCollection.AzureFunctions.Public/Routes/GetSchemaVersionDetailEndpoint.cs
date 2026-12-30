@@ -20,7 +20,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// Route: GET /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [OpenApiOrder(30)]
-[OpenApiWiki("Schema-Discovery#get-schema-version-detail", "Inspecting a specific schema version contract")]
+[OpenApiWiki("Contract-Discovery#get-contract-version-detail", "Inspecting a specific contract version")]
 public sealed class GetSchemaVersionDetailEndpoint(
     IUseCase<SchemaVersionDetail, GetSchemaDetailRequest> getSchemaDetailUseCase,
     FunctionEndpointInstrumentation? instrumentation = null
@@ -59,16 +59,44 @@ public sealed class GetSchemaVersionDetailEndpoint(
         var includeRetired = http.GetBoolFromQuery("includeRetired", defaultValue: false);
         var includeRawJsonSchema = http.GetBoolFromQuery("includeRawJsonSchema", defaultValue: false);
 
-        return ExecuteAsync(
+        return ExecuteAsync<SchemaVersionDetail>(
             EndpointName,
-            getSchemaDetailUseCase,
-            () => Task.FromResult(Result<GetSchemaDetailRequest>.Success(new GetSchemaDetailRequest(
-                SchemaName: schemaName,
-                Version: version,
-                IncludeUnscheduled: false,
-                IncludeRawJsonSchema: includeRawJsonSchema,
-                IncludeUpcoming: includeUpcoming,
-                IncludeRetired: includeRetired))),
+            async ct =>
+            {
+                var result = await getSchemaDetailUseCase.ExecuteAsync(
+                    new GetSchemaDetailRequest(
+                        SchemaName: schemaName,
+                        Version: version,
+                        IncludeUnscheduled: false,
+                        IncludeRawJsonSchema: includeRawJsonSchema,
+                        IncludeUpcoming: includeUpcoming,
+                        IncludeRetired: includeRetired),
+                    ct);
+
+                if (result.IsFailure)
+                {
+                    return result;
+                }
+
+                // Security (H-05): Redact internal Admin operational metadata (staff PII SignedOffBy,
+                // internal regression test fixtures, error diagnostics, engine lists) on Public API responses.
+                return result.Value with
+                {
+                    ValidFixtures = [],
+                    InvalidFixtures = [],
+                    LastTestRunAtUtc = null,
+                    LastTestRunAppVersion = null,
+                    LastTestRunPassed = null,
+                    LastTestRunErrors = [],
+                    LastTestRunInvalidFixtures = [],
+                    LastTestRunWarnings = [],
+                    LastTestRunEngineTraces = [],
+                    RegisteredEngines = [],
+                    ErrorReport = null,
+                    SignedOffBy = null,
+                    SignedOffAtUtc = null
+                };
+            },
             StatusCodes.Status200OK,
             context: $"{schemaName} v{version}",
             cancellationToken: cancellationToken);

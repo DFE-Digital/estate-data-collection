@@ -11,6 +11,16 @@ public sealed record SchemaFieldTreeViewModel(
     string HeadCssClass,
     string FieldColumnStyle)
 {
+    public string FieldColumnCssClass => Depth switch
+    {
+        <= 0 => "dfe-schema-col-field",
+        1 => "dfe-schema-col-field--depth-1",
+        2 => "dfe-schema-col-field--depth-2",
+        3 => "dfe-schema-col-field--depth-3",
+        4 => "dfe-schema-col-field--depth-4",
+        5 => "dfe-schema-col-field--depth-5",
+        _ => "dfe-schema-col-field--depth-deep"
+    };
     public static SchemaFieldTreeViewModel From(
         IReadOnlyList<SchemaFieldDescriptor>? fields,
         int depth = 0)

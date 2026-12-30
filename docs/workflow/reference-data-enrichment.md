@@ -44,7 +44,7 @@ When enabled by layered step policy, runs on payload validation operations (`Sub
 - `GET /manage/submissions/{submissionId}` (`GetSubmissionDetailUseCase`)
 
 ### Dry-Run / Verification Fixtures
-- During `POST /api/schemas/verify`, workbench verification, and regression test runs, callers can supply `ambientFixtures` containing `reference` or `ambient.reference`.
+- During `POST /api/contracts/verify`, workbench verification, and regression test runs, callers can supply `ambientFixtures` containing `reference` or `ambient.reference`.
 - When fixtures are present alongside `BlobReferenceDataProvider`, fixture keys overlay any loaded storage datasets so offline tests can deterministically override reference data.
 
 ---

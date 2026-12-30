@@ -551,7 +551,8 @@ public sealed class PipelineDispatcher(
                     executionId: activeScope.ExecutionId,
                     traceId: currentTraceId,
                     nowUtc: failed.FailedAtUtc,
-                    failureSummary: failed.Summary ?? failed.Error.Description ?? failed.Error.Code),
+                    failureSummary: failed.Summary ?? failed.Error.Description ?? failed.Error.Code,
+                    resumedPipelineName: definition.Name),
                 _ => existingBookmarkRecord.Bookmark
             };
 

@@ -18,4 +18,8 @@ public sealed record ScheduleSchemaRequest(
     ActiveVersionConflictResolution? ConflictResolution = null,
     bool ConfirmMissingEffectiveDate = false,
     SchemaFilePolicy? FilePolicy = null
-);
+)
+{
+    public SchemaValidationPolicyPatch? ValidationPolicyPatch { get; init; }
+    public bool ClearValidationPolicy { get; init; }
+}

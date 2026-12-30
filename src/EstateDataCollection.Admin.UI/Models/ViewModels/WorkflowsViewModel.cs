@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.UseCases.Workflow.GetWorkflowCatalog;
 using EstateDataCollection.Application.Workflow.Catalog;
 using EstateDataCollection.Application.Workflow.Engine;
@@ -48,6 +49,8 @@ public sealed record WorkflowsViewModel(
     public int EnabledEngineCount => Catalog?.Engines.Count(e => e.EffectiveEnabled) ?? 0;
 
     public int SchemaOverrideCount => Catalog?.SchemaOverrides.Count ?? 0;
+
+    public int TotalDialectCount => Catalog?.Dialects?.Count ?? 0;
 
     public string DefaultRuleEngineDisplay => string.IsNullOrWhiteSpace(Catalog?.DefaultRuleEngine)
         ? "—"
@@ -136,6 +139,20 @@ public sealed record WorkflowsViewModel(
     private IReadOnlyList<WorkflowEngineStatusRowViewModel>? _engineRows;
 
     public bool HasEngineRows => EngineRows.Count > 0;
+
+    public IReadOnlyList<WorkflowDialectRowViewModel> DialectRows
+    {
+        get
+        {
+            return _dialectRows ??= (Catalog?.Dialects ?? [])
+                .Select(WorkflowDialectRowViewModel.From)
+                .ToList();
+        }
+    }
+
+    private IReadOnlyList<WorkflowDialectRowViewModel>? _dialectRows;
+
+    public bool HasDialectRows => DialectRows.Count > 0;
 
     public IReadOnlyList<SchemaWorkflowOverrideRowViewModel> SchemaOverrideRows
     {
@@ -477,5 +494,27 @@ public sealed record WorkflowStepOverrideBadgeViewModel(
             Enabled: enabled,
             DisplayText: $"{stepName}: {(enabled ? "on" : "off")}",
             TagCssClass: enabled ? "govuk-tag govuk-tag--green" : "govuk-tag govuk-tag--grey");
+    }
+}
+
+public sealed record WorkflowDialectRowViewModel(
+    string DialectId,
+    string DisplayName,
+    string Version,
+    int Priority,
+    IReadOnlyList<string> Capabilities,
+    string Description)
+{
+    public bool HasCapabilities => Capabilities.Count > 0;
+
+    public static WorkflowDialectRowViewModel From(ContractDialectDescriptor item)
+    {
+        return new WorkflowDialectRowViewModel(
+            DialectId: item.DialectId,
+            DisplayName: item.DisplayName,
+            Version: item.Version,
+            Priority: item.Priority,
+            Capabilities: item.Capabilities,
+            Description: item.Description);
     }
 }

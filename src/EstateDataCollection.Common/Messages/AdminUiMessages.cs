@@ -9,7 +9,8 @@ public static class AdminUiMessages
     public static string SubmissionDetailTitle(Guid submissionId) => $"Submission {submissionId}";
     public const string SubmissionsTitle = "Submissions";
     public const string WorkflowsTitle = "Workflows & Engines";
-    public const string WorkflowBookmarksTitle = "Workflow Bookmarks";
+    public const string WorkflowBookmarksTitle = "Workflow bookmarks";
+    public static string WorkflowBookmarkDetailTitle(string title) => $"{title} - Workflow bookmarks";
     public const string AlertsTitle = "Security Alerts";
     public static string AlertOrganisationTitle(string orgKey) => $"Security Alerts - {orgKey}";
     public const string WorkbenchTitle = "Contract Workbench";
@@ -204,4 +205,48 @@ public static class AdminUiMessages
     public static string FilePolicyUnsupportedFinalisationPolicy(string rawValue) =>
         $"Unsupported rejected-file finalisation policy '{rawValue}'. Allowed values: AllowAutoDeleted, BlockUntilDismissed.";
     public const string FilePolicyCategoriesMustBeJsonArray = "File categories must be a JSON array of category objects.";
+
+    public const string PolicyDefaultSummary = "Using contract or environment default";
+    public const string PolicyDialectDefaultSummary = "Using contract or dialect default";
+    public const string PolicyDisabledSummary = "Disabled";
+
+    public const string SeverityCriticalLabel = "Critical (only Critical blocks finalisation)";
+    public const string SeverityErrorLabel = "Error (Critical and Error block finalisation — default)";
+    public const string SeverityWarningLabel = "Warning (escalates Warnings to block finalisation)";
+    public const string SeverityInfoLabel = "Info (all findings including Info block finalisation)";
+    public static string ValidationPolicyUnsupportedSeverity(string rawValue) =>
+        $"Unsupported fail-on minimum severity '{rawValue}'. Allowed values: Critical, Error, Warning, Info.";
+
+    public const string CrossSubmissionAllowDraftLabel = "AllowDraftReferences (allow references to unfinalised sibling drafts)";
+    public const string CrossSubmissionWarnDraftLabel = "WarnOnDraftReferences (record warning on unfinalised sibling drafts — default)";
+    public const string CrossSubmissionBlockFinaliseDraftLabel = "BlockFinaliseOnDraftReferences (block finalisation until sibling drafts are finalised)";
+    public static string ValidationPolicyUnsupportedCrossSubmissionDraftPolicy(string rawValue) =>
+        $"Unsupported cross-submission draft policy '{rawValue}'. Allowed values: AllowDraftReferences, WarnOnDraftReferences, BlockFinaliseOnDraftReferences.";
+    public const string ValidationPolicyNumericToleranceInvalid =
+        "Numeric tolerance override must be a non-negative decimal number (for example 0.005).";
+
+    public const string DraftMergeKeyedRulesMustBeJsonArray =
+        "Keyed array merge rules must be a JSON array of rule objects with arrayPath and keyFields.";
+
+    public const string WorkflowStepStateInheritLabel = "Inherit default (no override)";
+    public const string WorkflowStepStateEnabledLabel = "Enabled";
+    public const string WorkflowStepStateDisabledLabel = "Disabled";
+    public static string WorkflowStepUnsupportedOperation(string stepId, string operation) =>
+        $"Workflow step '{stepId}' contains unsupported operation '{operation}'. Allowed values: SubmissionDraft, SubmissionStatus, SubmissionFinalise, SchemaVerify, SchemaIngest, FileUploadPreflight, FileTriage.";
+    public const string WorkflowStepsCdeViewsMustBeJsonArray =
+        "CDE views must be a JSON array of view query objects with alias and viewAddress.";
+    public static string WorkflowStepsCdeViewInvalidItem(int index, string detail) =>
+        $"CDE view at index {index} is invalid: {detail}";
+    public const string WorkflowStepsAdditionalMustBeJsonObject =
+        "Additional workflow steps must be a JSON object mapping step IDs to boolean or step policy objects.";
+    public static string WorkflowStepsInvalidStepEntry(string stepId, string detail) =>
+        $"Workflow step '{stepId}' is invalid: {detail}";
+
+    public const string ServerEnvelopeFieldBindingsMustBeJsonArray =
+        "Server envelope field bindings must be a JSON array of binding objects.";
+    public const string ServerEnvelopeStatusBindingIncomplete =
+        "Server status binding requires target pointer, draft value, and finalise value when any status field is provided.";
+
+    public const string DialectOptionsMustBeJsonObject =
+        "Dialect options must be a JSON object of key/value pairs (for example {\"allowEmptyCatalogueTagWarnings\": true}).";
 }

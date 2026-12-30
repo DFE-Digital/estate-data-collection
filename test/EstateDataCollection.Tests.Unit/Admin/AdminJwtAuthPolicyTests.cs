@@ -24,8 +24,8 @@ public sealed class AdminJwtAuthPolicyTests
 
     [Theory]
     [InlineData("/api")]
-    [InlineData("/api/schemas")]
-    [InlineData("/api/schemas/verify")]
+    [InlineData("/api/contracts")]
+    [InlineData("/api/contracts/verify")]
     [InlineData("/API/schemas/tests/run")]
     public void Evaluate_When_Enabled_On_Api_Path_Should_Require_Jwt_And_Defer_Endpoint_Role_Mapping(string path)
     {
@@ -43,7 +43,7 @@ public sealed class AdminJwtAuthPolicyTests
 
     [Theory]
     [InlineData("/manage")]
-    [InlineData("/manage/schemas")]
+    [InlineData("/manage/contracts")]
     [InlineData("/assets/css/dfe-branding.css")]
     [InlineData("/apiv2/other")]
     public void Evaluate_When_Enabled_On_Non_Api_Path_Should_Skip_Even_With_Json_Accept_Header(string path)
@@ -66,7 +66,7 @@ public sealed class AdminJwtAuthPolicyTests
             Mode = AdminAuthMode.Disabled
         }));
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
 
         var decision = policy.Evaluate(context, EndpointAuthMetadata.DefaultProtected);
 

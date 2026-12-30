@@ -1,12 +1,18 @@
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Dialects.Contexts;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Workflow.ContextItems;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Contexts;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.Workflow.Steps;
@@ -16,9 +22,13 @@ namespace EstateDataCollection.Application.Workflow.Steps;
 /// (<c>valid_site_ids</c>, <c>valid_block_ids</c>, <c>valid_evidence_ids</c>) into both a typed
 /// <see cref="PayloadEntitiesContextItem"/> and ambient rule variables (ADR 0028).
 /// </summary>
-public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
+public sealed class PayloadEntityEnrichmentWorkflowStep(
+    IContractDialectRegistry? dialectRegistry = null
+) : WorkflowStepBase
 {
     public const string Address = "payload-entity-enrichment";
+
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
     public override string StepName => Address;
 
@@ -41,7 +51,9 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
             () =>
             {
                 var rootNode = ResolvePayloadRoot(context);
-                var extracted = ExtractEntities(rootNode);
+                var dialect = _dialectRegistry.ResolveResolvedSchema(context.Schema);
+                var manifestBinding = context.Schema.Metadata.FilePolicy?.ManifestBinding;
+                var extracted = ExtractEntities(rootNode, dialect.AsCapability<IDialectEntityExtractor>(), manifestBinding);
 
                 context.SetItem(extracted);
                 InjectAmbientCollections(context, extracted);
@@ -77,10 +89,12 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
 
     private static JsonNode? ResolvePayloadRoot(WorkflowContext context)
     {
-        var rawJson = context.TryGetItem<PayloadContextItem>(out var payloadItem)
-            ? payloadItem.RawPayloadJson
-            : context.RawPayloadJson;
+        if (context.TryGetItem<PayloadContextItem>(out var payloadItem))
+        {
+            return payloadItem.TryGetOrParseNode(out var cachedNode, out _) ? cachedNode : null;
+        }
 
+        var rawJson = context.RawPayloadJson;
         if (string.IsNullOrWhiteSpace(rawJson))
         {
             return null;
@@ -96,7 +110,10 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
         }
     }
 
-    private static PayloadEntitiesContextItem ExtractEntities(JsonNode? rootNode)
+    private static PayloadEntitiesContextItem ExtractEntities(
+        JsonNode? rootNode,
+        IDialectEntityExtractor? entityExtractor,
+        FileManifestBinding? manifestBinding)
     {
         var siteIds = new List<string>();
         var siteIdSet = new HashSet<string>(StringComparer.Ordinal);
@@ -150,6 +167,33 @@ public sealed class PayloadEntityEnrichmentWorkflowStep : WorkflowStepBase
                 AddIfPresent(TryGetStringValue(evidenceObj["id"]), evidenceIds, evidenceIdSet);
             }
         }
+
+        // Generic declarative FileManifestBinding extraction (works for any schema/attachments array)
+        if (manifestBinding is not null &&
+            SchemaIdentifierConfig.TryParsePointerSegments(manifestBinding.Normalise().ArrayPointer, out var manifestSegs))
+        {
+            JsonNode? cursor = rootObj;
+            foreach (var seg in manifestSegs)
+            {
+                cursor = cursor is JsonObject curObj && curObj.TryGetPropertyValue(seg, out var next) ? next : null;
+            }
+
+            if (cursor is JsonArray manifestArr)
+            {
+                var propName = manifestBinding.Normalise().FileIdProperty;
+                foreach (var itemObj in manifestArr.OfType<JsonObject>())
+                {
+                    AddIfPresent(TryGetStringValue(itemObj[propName]), evidenceIds, evidenceIdSet);
+                }
+            }
+        }
+
+        // Pluggable dialect-specific entity extraction (e.g. EDC v1.1.0 entities[] & evidence[].evidenceId)
+        entityExtractor?.ExtractPayloadEntities(new PayloadEntityExtractionContext(
+            rootObj,
+            id => AddIfPresent(id, siteIds, siteIdSet),
+            id => AddIfPresent(id, blockIds, blockIdSet),
+            id => AddIfPresent(id, evidenceIds, evidenceIdSet)));
 
         return new PayloadEntitiesContextItem(siteIds, blockIds, evidenceIds);
     }

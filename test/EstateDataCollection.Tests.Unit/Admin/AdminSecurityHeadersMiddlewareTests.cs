@@ -48,7 +48,7 @@ public sealed class AdminSecurityHeadersMiddlewareTests
         var middleware = CreateMiddleware();
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
 
         var nextCalled = false;
         await middleware.InvokeHttpAsync(context, () =>
@@ -138,7 +138,7 @@ public sealed class AdminSecurityHeadersMiddlewareTests
         context.Request.Method = HttpMethods.Post;
         context.Request.Scheme = "http";
         context.Request.Host = new HostString("admin.edc.education.gov.uk");
-        context.Request.Path = "/manage/schemas/promote";
+        context.Request.Path = "/manage/contracts/promote";
         context.Request.Headers["X-Forwarded-Proto"] = "https";
         context.Request.Headers["Origin"] = "https://admin.edc.education.gov.uk";
 
@@ -169,7 +169,7 @@ public sealed class AdminSecurityHeadersMiddlewareTests
         context.Request.Method = HttpMethods.Post;
         context.Request.Scheme = "https";
         context.Request.Host = new HostString("admin.edc.education.gov.uk");
-        context.Request.Path = "/manage/schemas/promote";
+        context.Request.Path = "/manage/contracts/promote";
         context.Response.Body = new MemoryStream();
 
         if (origin is not null)

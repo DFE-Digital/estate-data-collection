@@ -1,6 +1,7 @@
 using EstateDataCollection.Common.Web.Extensions;
 using EstateDataCollection.Common.Web.Models.Options;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,14 @@ public class RequestSizeLimitMiddleware(
 
         var maxBytes = options.Value.MaxSizeBytes;
         httpContext.Items[HttpRequestExtensions.MaxBodySizeItemKey] = maxBytes;
+
+        // Enforce body size cap at ASP.NET Core server level as well so chunked multipart/form-data
+        // uploads cannot bypass Content-Length checks (M-03).
+        var bodySizeFeature = httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+        {
+            bodySizeFeature.MaxRequestBodySize = maxBytes;
+        }
 
         // 1. Fast fail if Content-Length header exceeds the configured limit
         if (httpContext.Request.ContentLength.HasValue && httpContext.Request.ContentLength.Value > maxBytes)

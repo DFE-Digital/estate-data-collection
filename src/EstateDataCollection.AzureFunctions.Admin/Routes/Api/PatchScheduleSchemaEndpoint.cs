@@ -16,7 +16,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Schedules activation windows, lifecycle transitions (Activate, Deprecate, Retire), identifier configuration, or validation policy.
-/// Route: PATCH /api/schemas/{schemaName}/versions/{version:int}/schedule
+/// Route: PATCH /api/contracts/{schemaName}/versions/{version:int}/schedule
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PatchScheduleSchemaEndpoint(

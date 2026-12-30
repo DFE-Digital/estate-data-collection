@@ -6,7 +6,8 @@ public sealed record AdminPageMeta(
     string? SignedInUser = null,
     string AppVersion = "",
     string? SignOutUrl = null,
-    bool ShowServiceNav = true)
+    bool ShowServiceNav = true,
+    string? CsrfToken = null)
 {
     public string DocumentTitle => $"{Title} - Estate Data Collection - Department for Education";
 
@@ -15,6 +16,8 @@ public sealed record AdminPageMeta(
     public bool HasSignOutUrl => !string.IsNullOrWhiteSpace(SignOutUrl);
 
     public bool HasAppVersion => !string.IsNullOrWhiteSpace(AppVersion);
+
+    public bool HasCsrfToken => !string.IsNullOrWhiteSpace(CsrfToken);
 
     public string SchemasNavLinkCssClass =>
         string.Equals(ActiveNav, "schemas", StringComparison.OrdinalIgnoreCase)

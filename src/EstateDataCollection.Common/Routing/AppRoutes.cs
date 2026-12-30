@@ -20,11 +20,13 @@ public static class AppRoutes
         public static class Templates
         {
             public const string Dashboard = Prefix;
+            public const string Health = $"{Prefix}/health";
             public const string SignedOut = $"{Prefix}/signed-out";
             public const string Statistics = $"{Prefix}/statistics";
             public const string Submissions = $"{Prefix}/submissions";
             public const string Workflows = $"{Prefix}/workflows";
             public const string WorkflowBookmarks = $"{Prefix}/workflow/bookmarks";
+            public const string WorkflowBookmarkDetail = $"{Prefix}/workflow/bookmarks/{{pipelineName}}/{{correlationKey}}";
             public const string Alerts = $"{Prefix}/alerts";
             public const string AlertOrganisationDetail = $"{Prefix}/alerts/{{orgKey}}";
             public const string SubmissionDetail = $"{Prefix}/submissions/{{submissionId:guid}}";
@@ -32,16 +34,17 @@ public static class AppRoutes
             public const string WorkbenchVerify = $"{Prefix}/workbench/verify";
             public const string WorkbenchSubmit = $"{Prefix}/workbench/submit";
             public const string RunAllTests = $"{Prefix}/tests/run";
-            public const string SchemaVersions = $"{Prefix}/schemas/{{schemaName}}";
-            public const string SchemaDetail = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/details";
-            public const string SchemaTests = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/tests";
-            public const string SchemaTestsRun = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/tests/run";
-            public const string SchemaSchedule = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/schedule";
-            public const string SchemaSignOff = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/signoff";
-            public const string SchemaDelete = $"{Prefix}/schemas/{{schemaName}}/{{version:int}}/delete";
+            public const string SchemaVersions = $"{Prefix}/contracts/{{schemaName}}";
+            public const string SchemaDetail = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/details";
+            public const string SchemaTests = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/tests";
+            public const string SchemaTestsRun = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/tests/run";
+            public const string SchemaSchedule = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/schedule";
+            public const string SchemaSignOff = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/signoff";
+            public const string SchemaDelete = $"{Prefix}/contracts/{{schemaName}}/{{version:int}}/delete";
         }
 
         public const string Dashboard = $"/{Templates.Dashboard}";
+        public const string Health = $"/{Templates.Health}";
         public const string SignedOut = $"/{Templates.SignedOut}";
         public const string Statistics = $"/{Templates.Statistics}";
         public const string Submissions = $"/{Templates.Submissions}";
@@ -153,6 +156,15 @@ public static class AppRoutes
             return parameters.Count == 0
                 ? WorkflowBookmarks
                 : $"{WorkflowBookmarks}?{string.Join("&", parameters)}";
+        }
+
+        public static string WorkflowBookmarkDetail(string pipelineName, string correlationKey)
+        {
+            return $"/{Templates.WorkflowBookmarkDetail}".FormatWith(new
+            {
+                pipelineName = Uri.EscapeDataString(pipelineName),
+                correlationKey = Uri.EscapeDataString(correlationKey)
+            });
         }
 
         public static string SubmissionDetail(Guid submissionId)
@@ -271,17 +283,19 @@ public static class AppRoutes
 
         public static class Templates
         {
-            public const string Schemas = $"{Prefix}/schemas";
-            public const string ValidationEngines = $"{Prefix}/schemas/engines";
+            public const string Schemas = $"{Prefix}/contracts";
+            public const string ValidationEngines = $"{Prefix}/contracts/engines";
             public const string Workflows = $"{Prefix}/workflows";
-            public const string VerifySchema = $"{Prefix}/schemas/verify";
-            public const string RunSchemaTests = $"{Prefix}/schemas/tests/run";
-            public const string SchemaVersionDetail = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}";
-            public const string SubmitSchema = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}";
-            public const string DeleteSchemaVersion = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}";
-            public const string ScheduleSchema = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}/schedule";
-            public const string SignOffSchema = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}/signoff";
-            public const string UpdateSchemaTests = $"{Prefix}/schemas/{{schemaName}}/versions/{{version:int}}/tests";
+            public const string VerifySchema = $"{Prefix}/contracts/verify";
+            public const string RunSchemaTests = $"{Prefix}/contracts/tests/run";
+            public const string SchemaVersionDetail = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}";
+            public const string SubmitSchema = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}";
+            public const string DeleteSchemaVersion = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}";
+            public const string ScheduleSchema = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}/schedule";
+            public const string SignOffSchema = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}/signoff";
+            public const string UpdateSchemaTests = $"{Prefix}/contracts/{{schemaName}}/versions/{{version:int}}/tests";
+            public const string CleanupExpiredFileUploads = $"{Prefix}/files/cleanup-expired";
+            public const string ProcessWorkflowOutbox = $"{Prefix}/workflows/outbox/process";
         }
 
         public const string Schemas = $"/{Templates.Schemas}";
@@ -289,6 +303,8 @@ public static class AppRoutes
         public const string Workflows = $"/{Templates.Workflows}";
         public const string VerifySchema = $"/{Templates.VerifySchema}";
         public const string RunSchemaTests = $"/{Templates.RunSchemaTests}";
+        public const string CleanupExpiredFileUploads = $"/{Templates.CleanupExpiredFileUploads}";
+        public const string ProcessWorkflowOutbox = $"/{Templates.ProcessWorkflowOutbox}";
 
         public static string SchemaVersionDetail(string schemaName, int version)
         {
@@ -348,13 +364,14 @@ public static class AppRoutes
         public static class Templates
         {
             public const string About = "about";
+            public const string Health = "health";
             public const string OpenApiJson = "openapi/{documentName}.json";
             public const string OpenApiYaml = "openapi/{documentName}.yaml";
             public const string ScalarDocs = "scalar/{*path}";
             public const string Schemas = "contracts";
             public const string SchemaByName = "contracts/{schemaName}";
             public const string SchemaVersionDetail = "contracts/{schemaName}/versions/{version:int}";
-            public const string CreateSubmission = "submissions/{schemeName}";
+            public const string CreateSubmission = "submissions/{schemaName}";
             public const string SubmissionStatus = "submissions/{submissionId:guid}";
             public const string UpdateSubmission = "submissions/{submissionId:guid}";
             public const string CheckSubmission = "submissions/{submissionId:guid}/check";
@@ -365,6 +382,7 @@ public static class AppRoutes
         }
 
         public const string About = $"{Root}/{Templates.About}";
+        public const string Health = $"{Root}/{Templates.Health}";
         public const string ScalarDocs = $"{Root}/scalar";
         public const string Schemas = $"{Root}/{Templates.Schemas}";
         public const string CreateSubmissionTemplate = $"{Root}/submissions/{{schemaName}}";
@@ -406,7 +424,7 @@ public static class AppRoutes
         {
             var basePath = $"{Root}/{Templates.CreateSubmission}".FormatWith(new
             {
-                schemeName = Uri.EscapeDataString(schemaName)
+                schemaName = Uri.EscapeDataString(schemaName)
             });
             return version.HasValue
                 ? $"{basePath}?version={version.Value}"

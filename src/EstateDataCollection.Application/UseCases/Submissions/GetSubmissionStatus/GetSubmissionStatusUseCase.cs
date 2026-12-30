@@ -1,7 +1,11 @@
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Submissions;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
@@ -15,9 +19,14 @@ public class GetSubmissionStatusUseCase(
     ISubmissionInfrastructure infrastructure,
     ISubmissionEvaluationService evaluationService,
     GetSubmissionStatusUseCaseInstrumentation instrumentation,
-    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null
+    ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
+    IActorContext? actorContext = null,
+    IContractDialectRegistry? dialectRegistry = null,
+    ISubmissionDraftAssembler? draftAssembler = null
 ) : IUseCase<GetSubmissionStatusResult, GetSubmissionStatusRequest>
 {
+    private readonly ISubmissionDraftAssembler _draftAssembler =
+        draftAssembler ?? new SubmissionDraftAssembler(evaluationService, dialectRegistry ?? ContractDialectRegistry.Default);
     public async Task<Result<GetSubmissionStatusResult>> ExecuteAsync(
         GetSubmissionStatusRequest request,
         CancellationToken cancellationToken = default)
@@ -39,10 +48,12 @@ public class GetSubmissionStatusUseCase(
 
         var session = sessionResult.Value;
 
-        var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-
         if (session.IsFinalised)
         {
+            var summaryResult = await infrastructure.GetDraftSummaryAsync(request.SubmissionId, cancellationToken);
+            var finalisedDraftCount = summaryResult is { IsSuccess: true } ? summaryResult.Value.Count : 0;
+            var finalisedLastDraftAtUtc = summaryResult is { IsSuccess: true } ? summaryResult.Value.LastDraftAtUtc : null;
+
             var finalisedFileReadiness = await EvaluateFileReadinessBestEffortAsync(
                 session,
                 schemaMetadata: null,
@@ -53,7 +64,7 @@ public class GetSubmissionStatusUseCase(
                 isFinalised: true,
                 finalisedAtUtc: session.FinalisedAtUtc,
                 hasDraftPayload: false,
-                draftCount: inventory.Count,
+                draftCount: finalisedDraftCount,
                 pendingErrors: []);
 
             ExecutionScope.Current?.SetAuditOutcome(
@@ -80,85 +91,117 @@ public class GetSubmissionStatusUseCase(
                 PendingErrors: [],
                 Identifier: session.IdentifierValue,
                 IdentifierType: session.IdentifierType,
-                DraftCount: inventory.Count,
-                LastDraftAtUtc: inventory.LastDraftAtUtc,
+                DraftCount: finalisedDraftCount,
+                LastDraftAtUtc: finalisedLastDraftAtUtc,
                 NextSteps: finalisedGuidance.NextSteps,
                 Summary: finalisedGuidance.Summary,
                 Issues: ValidationIssuesHelper.EmptyIssues,
                 FilesSummary: finalisedFileReadiness?.Summary);
         }
 
-        var draftPayload = await evaluationService.AssembleStoredDraftAsync(
-            request.SubmissionId,
-            inventory,
-            cancellationToken);
+        var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
 
-        if (draftPayload.IsFailure)
+        Result<string>? preloadedSingleDraft = null;
+        if (inventory.Count == 0)
         {
-            if (evaluationService.IsMissingDraftError(draftPayload.Error))
-            {
-                var noDraftFileReadiness = await EvaluateFileReadinessBestEffortAsync(
-                    session,
-                    schemaMetadata: null,
-                    cancellationToken);
+            preloadedSingleDraft = await evaluationService.AssembleStoredDraftAsync(
+                request.SubmissionId,
+                inventory,
+                cancellationToken);
 
-                var missingDraftErrors = new List<ValidationError>
+            if (preloadedSingleDraft.IsFailure)
+            {
+                if (evaluationService.IsMissingDraftError(preloadedSingleDraft.Error))
                 {
-                    new("$", SubmissionMessages.NoDraftPayloadUploadedYet)
-                };
-                if (noDraftFileReadiness is { BlockingErrors.Count: > 0 })
-                {
-                    missingDraftErrors.AddRange(noDraftFileReadiness.BlockingErrors);
+                    var noDraftFileReadiness = await EvaluateFileReadinessBestEffortAsync(
+                        session,
+                        schemaMetadata: null,
+                        cancellationToken);
+
+                    var missingDraftErrors = new List<ValidationError>
+                    {
+                        new("$", SubmissionMessages.NoDraftPayloadUploadedYet)
+                    };
+                    if (noDraftFileReadiness is { BlockingErrors.Count: > 0 })
+                    {
+                        missingDraftErrors.AddRange(noDraftFileReadiness.BlockingErrors);
+                    }
+
+                    var emptyGuidance = SubmissionNextStepsBuilder.Build(
+                        session.SubmissionId,
+                        isFinalised: false,
+                        finalisedAtUtc: null,
+                        hasDraftPayload: false,
+                        draftCount: 0,
+                        pendingErrors: missingDraftErrors);
+
+                    var emptyNextSteps = MergeNextSteps(emptyGuidance.NextSteps, noDraftFileReadiness?.RecommendedNextSteps);
+
+                    ExecutionScope.Current?.SetAuditOutcome(
+                        outcomeStatus: SubmissionAuditOutcomeStatus.DraftAwaitingPayload,
+                        httpStatus: 200,
+                        message: emptyGuidance.Summary,
+                        validationErrors: missingDraftErrors);
+
+                    instrumentation.SubmissionStatusChecked(
+                        session.SubmissionId,
+                        nameof(SubmissionLifecycleState.Draft),
+                        isReadyToFinalise: false,
+                        pendingErrorCount: missingDraftErrors.Count);
+
+                    return new GetSubmissionStatusResult(
+                        SubmissionId: session.SubmissionId,
+                        Status: SubmissionLifecycleState.Draft,
+                        SchemaName: session.SchemaName,
+                        SchemaVersion: session.EffectiveSchemaVersion,
+                        CreatedAtUtc: session.CreatedAtUtc,
+                        FinalisedAtUtc: null,
+                        HasDraftPayload: false,
+                        IsReadyToFinalise: false,
+                        PendingErrors: missingDraftErrors,
+                        Identifier: session.IdentifierValue,
+                        IdentifierType: session.IdentifierType,
+                        DraftCount: 0,
+                        LastDraftAtUtc: null,
+                        NextSteps: emptyNextSteps,
+                        Summary: emptyGuidance.Summary,
+                        Issues: ValidationIssuesHelper.GroupBySeverity(missingDraftErrors),
+                        FilesSummary: noDraftFileReadiness?.Summary);
                 }
 
-                var emptyGuidance = SubmissionNextStepsBuilder.Build(
-                    session.SubmissionId,
-                    isFinalised: false,
-                    finalisedAtUtc: null,
-                    hasDraftPayload: false,
-                    draftCount: 0,
-                    pendingErrors: missingDraftErrors);
-
-                var emptyNextSteps = MergeNextSteps(emptyGuidance.NextSteps, noDraftFileReadiness?.RecommendedNextSteps);
-
-                ExecutionScope.Current?.SetAuditOutcome(
-                    outcomeStatus: SubmissionAuditOutcomeStatus.DraftAwaitingPayload,
-                    httpStatus: 200,
-                    message: emptyGuidance.Summary,
-                    validationErrors: missingDraftErrors);
-
-                instrumentation.SubmissionStatusChecked(
-                    session.SubmissionId,
-                    nameof(SubmissionLifecycleState.Draft),
-                    isReadyToFinalise: false,
-                    pendingErrorCount: missingDraftErrors.Count);
-
-                return new GetSubmissionStatusResult(
-                    SubmissionId: session.SubmissionId,
-                    Status: SubmissionLifecycleState.Draft,
-                    SchemaName: session.SchemaName,
-                    SchemaVersion: session.EffectiveSchemaVersion,
-                    CreatedAtUtc: session.CreatedAtUtc,
-                    FinalisedAtUtc: null,
-                    HasDraftPayload: false,
-                    IsReadyToFinalise: false,
-                    PendingErrors: missingDraftErrors,
-                    Identifier: session.IdentifierValue,
-                    IdentifierType: session.IdentifierType,
-                    DraftCount: 0,
-                    LastDraftAtUtc: null,
-                    NextSteps: emptyNextSteps,
-                    Summary: emptyGuidance.Summary,
-                    Issues: ValidationIssuesHelper.GroupBySeverity(missingDraftErrors),
-                    FilesSummary: noDraftFileReadiness?.Summary);
+                return preloadedSingleDraft.Error;
             }
-
-            return draftPayload.Error;
         }
 
+        var resolvedSchemaResult = await evaluationService.ResolveSchemaForSessionAsync(session, cancellationToken);
+        if (resolvedSchemaResult.IsFailure)
+        {
+            return resolvedSchemaResult.Error;
+        }
+
+        var resolvedSchema = resolvedSchemaResult.Value;
+        var assembled = await _draftAssembler.AssembleStoredDraftAsync(
+            request.SubmissionId,
+            inventory,
+            preloadedSingleDraft,
+            resolvedSchema,
+            session,
+            actorContext,
+            isFinalise: false,
+            tolerateNormalisationFailure: true,
+            cancellationToken: cancellationToken);
+
+        if (assembled.IsFailure)
+        {
+            return assembled.Error;
+        }
+
+        var effectiveDraftPayload = assembled.Value.EffectivePayloadJson;
+
         var effectiveDraftCount = Math.Max(1, inventory.Count);
-        var evaluationResult = await evaluationService.EvaluatePayloadAsync(
-            draftPayload.Value,
+        var evaluationResult = await evaluationService.EvaluateResolvedPayloadAsync(
+            effectiveDraftPayload,
+            resolvedSchema,
             session,
             WorkflowOperationKind.SubmissionStatus,
             cancellationToken);

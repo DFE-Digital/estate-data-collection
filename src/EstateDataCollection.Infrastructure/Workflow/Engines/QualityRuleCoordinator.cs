@@ -2,10 +2,17 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Dialects.Contexts;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Helpers;
 using EstateDataCollection.Common.Messages;
@@ -15,7 +22,7 @@ using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 
-public partial class QualityRuleCoordinator : IBusinessLogicValidator
+public partial class QualityRuleCoordinator : IPreparsedBusinessLogicValidator
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -23,6 +30,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
     private readonly IReadOnlyList<WorkflowEngineDescriptor> _registeredDescriptors;
     private readonly FrozenSet<string> _enabledEngines;
     private readonly IReadOnlyList<IRuleContextEnricher> _contextEnrichers;
+    private readonly IRuleFunctionRegistry _functionRegistry;
+    private readonly IContractDialectRegistry _dialectRegistry;
     private readonly ValidationOptions _options;
     private readonly QualityRuleCoordinatorInstrumentation _instrumentation;
 
@@ -31,7 +40,9 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
         IEnumerable<IQualityRuleEngine> engines,
         IEnumerable<IRuleContextEnricher> contextEnrichers,
         IOptions<ValidationOptions> options,
-        QualityRuleCoordinatorInstrumentation instrumentation)
+        QualityRuleCoordinatorInstrumentation instrumentation,
+        IRuleFunctionRegistry? functionRegistry = null,
+        IContractDialectRegistry? dialectRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(engines);
         ArgumentNullException.ThrowIfNull(contextEnrichers);
@@ -40,6 +51,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
         _options = options.Value;
         _instrumentation = instrumentation;
+        _functionRegistry = functionRegistry ?? RuleFunctionRegistry.Default;
+        _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
 
         var engineList = engines.ToList();
 
@@ -181,40 +194,107 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             cancellationToken);
     }
 
-    public async Task<Result<BusinessRuleValidationResult>> ValidateAsync(
+    public Task<Result<BusinessRuleValidationResult>> ValidateAsync(
         string payloadJson,
         IReadOnlyList<BusinessRule> rules,
         IReadOnlyDictionary<string, JsonNode?>? additionalAmbientContext,
         double? numericToleranceOverride = null,
         CancellationToken cancellationToken = default)
     {
+        return ValidateAsync(
+            payloadJson,
+            rules,
+            new BusinessRuleValidationOptions(
+                AdditionalAmbientContext: additionalAmbientContext,
+                NumericToleranceOverride: numericToleranceOverride),
+            cancellationToken);
+    }
+
+    public async Task<Result<BusinessRuleValidationResult>> ValidateAsync(
+        string payloadJson,
+        IReadOnlyList<BusinessRule> rules,
+        BusinessRuleValidationOptions validationOptions,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(validationOptions);
+
         if (string.IsNullOrWhiteSpace(payloadJson))
         {
             return Error.Validation(ErrorCodes.JsonEmptyPayload);
         }
 
-        if (rules is null || rules.Count == 0)
+        var dialect = _dialectRegistry.ResolveValidationOptions(validationOptions);
+        var dialectRuleEvaluator = dialect.AsCapability<IDialectRuleEvaluator>();
+        var dialectPolicyProvider = dialect.AsCapability<IDialectPolicyProvider>();
+        var hasDialectRules = dialectRuleEvaluator?.HasAdditionalRules(validationOptions) == true;
+        var manifestBinding = validationOptions.FilePolicy is { Enabled: true }
+            ? (validationOptions.FilePolicy.ManifestBinding ?? dialectPolicyProvider?.GetDefaultFileManifestBinding())
+            : null;
+        if ((rules is null || rules.Count == 0) && !hasDialectRules && manifestBinding is null)
         {
             return Result<BusinessRuleValidationResult>.Success(
-                new BusinessRuleValidationResult(EngineTraces: [], Issues: ValidationIssuesHelper.EmptyIssues));
+                new BusinessRuleValidationResult(Errors: [], EngineTraces: [], Issues: ValidationIssuesHelper.EmptyIssues));
         }
 
-        using var toleranceScope = numericToleranceOverride.HasValue
-            ? NumericToleranceScope.Push(numericToleranceOverride.Value)
-            : null;
+        var effectiveEpsilon = validationOptions.NumericToleranceOverride
+                               ?? NumericToleranceScope.Current
+                               ?? (_options.CurrencyRoundingTolerance is { } currency
+                                   ? (double)currency
+                                   : _options.FloatArtifactEpsilon);
+        using var toleranceScope = NumericToleranceScope.Push(effectiveEpsilon);
 
         try
         {
-            _instrumentation.ValidationStarted(rules.Count);
+            var effectiveRules = rules ?? [];
+            _instrumentation.ValidationStarted(effectiveRules.Count);
 
-            var rootNode = JsonNode.Parse(payloadJson);
+            JsonNode? rootNode = validationOptions.PreparsedRootNode;
+            if (rootNode is null)
+            {
+                try
+                {
+                    rootNode = JsonNode.Parse(payloadJson);
+                }
+                catch (JsonException ex)
+                {
+                    _instrumentation.ValidationMalformedJson(ex.Message);
+                    return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+                }
+            }
+
             if (rootNode is null)
             {
                 return Error.Validation(ErrorCodes.JsonEmptyPayload);
             }
 
+            var ambientContext = BuildMergedAmbientContext(rootNode, validationOptions.AdditionalAmbientContext);
+            var isLiveSubmission = validationOptions.OperationKind is WorkflowOperationKind.SubmissionDraft
+                or WorkflowOperationKind.SubmissionFinalise
+                or WorkflowOperationKind.SubmissionStatus;
+
+            using var validationTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            validationTimeoutCts.CancelAfter(TimeSpan.FromSeconds(60));
+
+            var fnContext = new RuleFunctionExecutionContext
+            {
+                RootPayload = rootNode,
+                AmbientContext = ambientContext,
+                DialectAttachments = validationOptions.DialectAttachments,
+                ValidationPolicy = validationOptions.ValidationPolicy,
+                IsLiveSubmission = isLiveSubmission,
+                TargetEnrichers = _contextEnrichers,
+                EvaluationCancellationToken = validationTimeoutCts.Token
+            };
+
+            foreach (var initializer in _functionRegistry.GetContextInitializers())
+            {
+                initializer.Initialize(fnContext);
+            }
+
+            using var functionScope = RuleFunctionScope.Push(fnContext);
+
             var violations = new List<ValidationError>();
-            var resolvedRules = new List<ResolvedRuleEntry>(rules.Count);
+            var resolvedRules = new List<ResolvedRuleEntry>(effectiveRules.Count);
             var traceAccumulators = new Dictionary<string, EngineTraceAccumulator>(StringComparer.OrdinalIgnoreCase);
 
             EngineTraceAccumulator GetOrCreateAccumulator(WorkflowEngineDescriptor descriptor)
@@ -229,10 +309,10 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
             }
 
             // Step 1: Resolve engines across ALL severities (Critical, Error, Warning, Info)
-            for (var i = 0; i < rules.Count; i++)
+            for (var i = 0; i < effectiveRules.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var rule = rules[i];
+                var rule = effectiveRules[i];
                 var engineName = rule.ResolveEngine(_options.DefaultEngine);
 
                 if (!TryResolveEngine(engineName, out var engine, out var engineError))
@@ -274,15 +354,15 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 }
             }
 
+            int? haltedAfterStage = null;
+
             if (resolvedRules.Count > 0)
             {
                 // Step 2: Topological & runbook sort by (Stage, Order) honoring DependsOn
                 var orderedRules = SortRulesForRunbook(resolvedRules);
-                var ambientContext = BuildMergedAmbientContext(rootNode, additionalAmbientContext);
                 var rawTargetCache = new Dictionary<string, IReadOnlyList<RuleTargetResolver.ResolvedRuleTarget>>(StringComparer.Ordinal);
                 var enrichedTargetCache = new Dictionary<string, IReadOnlyList<(RuleTargetResolver.ResolvedRuleTarget Target, JsonNode EnrichedNode)>>(StringComparer.Ordinal);
                 var failedRuleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int? haltedAfterStage = null;
 
                 IReadOnlyList<RuleTargetResolver.ResolvedRuleTarget> GetOrResolveRawTargets(string path)
                 {
@@ -294,6 +374,17 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     var targets = RuleTargetResolver.ResolvePathTargets(rootNode, path);
                     rawTargetCache[path] = targets;
                     return targets;
+                }
+
+                var enrichedPathRefCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var r in orderedRules)
+                {
+                    if (r.Engine is not IBatchQualityRuleEngine &&
+                        !string.Equals(r.Engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var p = r.Rule.Path ?? string.Empty;
+                        enrichedPathRefCounts[p] = enrichedPathRefCounts.TryGetValue(p, out var c) ? c + 1 : 1;
+                    }
                 }
 
                 IReadOnlyList<(RuleTargetResolver.ResolvedRuleTarget Target, JsonNode EnrichedNode)> GetOrResolveEnrichedTargets(string path)
@@ -318,7 +409,12 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                         prepared.Add((target, enriched));
                     }
 
-                    enrichedTargetCache[path] = prepared;
+                    // Only cache deep-cloned enriched trees when >1 non-CEL rule shares the same path.
+                    if (enrichedPathRefCounts.TryGetValue(path, out var refCount) && refCount > 1)
+                    {
+                        enrichedTargetCache[path] = prepared;
+                    }
+
                     return prepared;
                 }
 
@@ -416,7 +512,15 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     }
                     else
                     {
-                        var pathTargets = GetOrResolveEnrichedTargets(rule.Path ?? string.Empty);
+                        // All CEL rules use zero-clone shared CelValue bindings (avoiding O(N*S) deep-cloning
+                        // of rootNode and ambientContext per array item).
+                        var isCelEngine = string.Equals(engine.EngineName, "cel", StringComparison.OrdinalIgnoreCase);
+                        var pathTargets = isCelEngine
+                            ? GetOrResolveRawTargets(rule.Path ?? string.Empty)
+                                .Select(t => (Target: t, EnrichedNode: t.ContextNode))
+                                .ToList()
+                            : GetOrResolveEnrichedTargets(rule.Path ?? string.Empty);
+
                         foreach (var (target, enrichedNode) in pathTargets)
                         {
                             var targetPath = string.IsNullOrWhiteSpace(target.InstancePath) ? (rule.Path ?? "/") : target.InstancePath;
@@ -434,6 +538,12 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                                 acc.AdvisoryInfoCount++;
                                 continue;
                             }
+
+                            fnContext.CurrentTargetNode = target.ContextNode;
+                            fnContext.CurrentEnclosingParent = target.EnclosingParent;
+                            fnContext.CurrentChildFocusNode = target.ChildFocusNode;
+                            fnContext.CurrentAncestors = target.Ancestors;
+                            fnContext.CurrentIndex = target.Index;
 
                             var evalStart = Stopwatch.GetTimestamp();
                             var evalOutcome = engine.Evaluate(rule, enrichedNode, rootNode);
@@ -458,23 +568,43 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
                             if (!evalOutcome.Value)
                             {
+                                var downgradedSeverity = rule.Severity;
+                                var wasDowngraded = dialectRuleEvaluator is not null &&
+                                                    dialectRuleEvaluator.TryDowngradeRuleViolation(
+                                                        rule,
+                                                        target.ContextNode,
+                                                        fnContext,
+                                                        validationOptions.ValidationPolicy,
+                                                        out downgradedSeverity);
+                                var effectiveSeverity = wasDowngraded ? downgradedSeverity : rule.Severity;
+                                var effectiveAction = effectiveSeverity == RuleSeverity.Warning
+                                    ? "highlight_issue"
+                                    : rule.EffectiveAction;
+
                                 _instrumentation.RuleViolation(
                                     rule.Id,
                                     engine.EngineName,
-                                    rule.Severity.ToKeyString(),
+                                    effectiveSeverity.ToKeyString(),
                                     targetPath,
                                     rule.EffectiveMessage);
                                 violations.Add(new ValidationError(
                                     PropertyPath: targetPath,
                                     Message: rule.EffectiveMessage,
                                     RuleId: rule.Id,
-                                    Severity: rule.Severity,
-                                    Action: rule.EffectiveAction,
+                                    Severity: effectiveSeverity,
+                                    Action: effectiveAction,
                                     EngineId: engine.EngineName));
                                 acc.ViolationCount++;
-                                ruleFailed = true;
+                                var failMinSeverity = validationOptions.ValidationPolicy?.FailOnMinimumSeverity ?? RuleSeverity.Error;
+                                if (!wasDowngraded || effectiveSeverity.IsAtOrAbove(failMinSeverity))
+                                {
+                                    ruleFailed = true;
+                                }
                             }
                         }
+
+                        fnContext.CurrentTargetNode = null;
+                        fnContext.CurrentEnclosingParent = null;
                     }
 
                     if (ruleFailed)
@@ -490,6 +620,44 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                         }
                     }
                 }
+            }
+
+            // Pass B: Dialect-specific additional executable rules (e.g. entity-scoped survey question rules).
+            // Respect StopOnFailure stage halting from Pass A so critical structural failures short-circuit Pass B.
+            if (hasDialectRules && dialectRuleEvaluator is not null && !haltedAfterStage.HasValue)
+            {
+                dialectRuleEvaluator.EvaluateAdditionalRules(new ContractDialectRuleEvaluationContext(
+                    rootNode,
+                    fnContext,
+                    validationOptions,
+                    violations,
+                    engineName => TryResolveEngine(engineName, out var resolvedEngine, out _) ? resolvedEngine : null,
+                    (descriptor, evalCount, violCount, ticks, hasFail, lastErr) =>
+                    {
+                        var acc = GetOrCreateAccumulator(descriptor);
+                        acc.RulesEvaluatedCount += evalCount;
+                        acc.ViolationCount += violCount;
+                        acc.ElapsedTicks += ticks;
+                        if (hasFail)
+                        {
+                            acc.HasFailure = true;
+                            acc.LastErrorSummary ??= lastErr;
+                        }
+                    },
+                    (ruleId, engineName, sevKey, path, msg) => _instrumentation.RuleViolation(ruleId, engineName, sevKey, path, msg),
+                    cancellationToken));
+            }
+
+            // Pass C: Generic file-manifest cross-verification (works for any schema with FilePolicy.Enabled & ManifestBinding)
+            if (manifestBinding is not null)
+            {
+                EvaluateFileManifestCrossVerification(
+                    rootNode,
+                    ambientContext,
+                    manifestBinding,
+                    validationOptions,
+                    violations,
+                    GetOrCreateAccumulator);
             }
 
             var engineTraces = traceAccumulators.Values
@@ -509,10 +677,17 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 EngineTraces: engineTraces,
                 Issues: groupedIssues);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (JsonException ex)
         {
             _instrumentation.ValidationMalformedJson(ex.Message);
             return Error.Validation(ErrorCodes.JsonMalformed, new { ex.Message });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _instrumentation.ValidationMalformedJson(ex.Message);
+            return Error.Failure(
+                ErrorCodes.SchemaVerificationFailed.GetName(),
+                $"Unexpected error during quality rule evaluation: {ex.Message}");
         }
     }
 
@@ -526,39 +701,57 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
         {
             foreach (var (key, value) in additionalAmbientContext)
             {
-                merged[key] = value?.DeepClone();
+                merged[key] = value;
             }
         }
 
-        var ambientRoot = merged.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject existingObj
-            ? existingObj.DeepClone().AsObject()
-            : new JsonObject();
+        var existingAmbientObj = merged.TryGetValue("ambient", out var existingAmbient) && existingAmbient is JsonObject obj
+            ? obj
+            : null;
 
-        if (merged.TryGetValue("reference", out var refNode) && refNode is not null && !ambientRoot.ContainsKey("reference"))
+        // Avoid cloning ambient subtrees when all nested keys are already present on existingAmbientObj.
+        var needsAmbientMutation =
+            (merged.TryGetValue("reference", out var refNode) && refNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("reference"))) ||
+            (merged.TryGetValue("cross_submission", out var crossNode) && crossNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("cross_submission"))) ||
+            (merged.TryGetValue("cde", out var cdeNode) && cdeNode is not null && (existingAmbientObj is null || !existingAmbientObj.ContainsKey("cde")));
+
+        JsonObject ambientRoot;
+        if (needsAmbientMutation)
         {
-            ambientRoot["reference"] = refNode.DeepClone();
+            ambientRoot = existingAmbientObj is not null ? existingAmbientObj.DeepClone().AsObject() : new JsonObject();
+            if (merged.TryGetValue("reference", out var r) && r is not null && !ambientRoot.ContainsKey("reference"))
+            {
+                ambientRoot["reference"] = r.DeepClone();
+            }
+
+            if (merged.TryGetValue("cross_submission", out var cs) && cs is not null && !ambientRoot.ContainsKey("cross_submission"))
+            {
+                ambientRoot["cross_submission"] = cs.DeepClone();
+            }
+
+            if (merged.TryGetValue("cde", out var c) && c is not null && !ambientRoot.ContainsKey("cde"))
+            {
+                ambientRoot["cde"] = c.DeepClone();
+            }
         }
-        else if (ambientRoot.TryGetPropertyValue("reference", out var nestedRef) && nestedRef is not null && !merged.ContainsKey("reference"))
+        else
         {
-            merged["reference"] = nestedRef.DeepClone();
+            ambientRoot = existingAmbientObj ?? new JsonObject();
         }
 
-        if (merged.TryGetValue("cross_submission", out var crossNode) && crossNode is not null && !ambientRoot.ContainsKey("cross_submission"))
+        if (ambientRoot.TryGetPropertyValue("reference", out var nestedRef) && nestedRef is not null && !merged.ContainsKey("reference"))
         {
-            ambientRoot["cross_submission"] = crossNode.DeepClone();
-        }
-        else if (ambientRoot.TryGetPropertyValue("cross_submission", out var nestedCross) && nestedCross is not null && !merged.ContainsKey("cross_submission"))
-        {
-            merged["cross_submission"] = nestedCross.DeepClone();
+            merged["reference"] = nestedRef;
         }
 
-        if (merged.TryGetValue("cde", out var cdeNode) && cdeNode is not null && !ambientRoot.ContainsKey("cde"))
+        if (ambientRoot.TryGetPropertyValue("cross_submission", out var nestedCross) && nestedCross is not null && !merged.ContainsKey("cross_submission"))
         {
-            ambientRoot["cde"] = cdeNode.DeepClone();
+            merged["cross_submission"] = nestedCross;
         }
-        else if (ambientRoot.TryGetPropertyValue("cde", out var nestedCde) && nestedCde is not null && !merged.ContainsKey("cde"))
+
+        if (ambientRoot.TryGetPropertyValue("cde", out var nestedCde) && nestedCde is not null && !merged.ContainsKey("cde"))
         {
-            merged["cde"] = nestedCde.DeepClone();
+            merged["cde"] = nestedCde;
         }
 
         if (ambientRoot.Count > 0)

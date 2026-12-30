@@ -15,10 +15,16 @@ namespace EstateDataCollection.Admin.UI.Models.ViewModels;
 public sealed record WorkflowBookmarkRowViewModel(
     string PipelineName,
     string SuspendedAtStepId,
+    string PausedAtStepDisplay,
     string WaitingForEvent,
     string CorrelationKey,
     string ShortCorrelationKey,
+    string DetailUrl,
+    string PrimaryLinkLabel,
+    string AccessibleLinkSuffix,
+    string SecondaryIdentifier,
     Node<WorkflowBookmarkStatus> Status,
+    string StatusBadgeText,
     string StatusTagCssClass,
     bool IsOverdue,
     string ResumedPipelineName,
@@ -31,6 +37,7 @@ public sealed record WorkflowBookmarkRowViewModel(
     string OrgSubmissionsUrl,
     string OrgAlertsUrl,
     string SuspendedAtDisplay,
+    string SuspendedAtShortDisplay,
     string ExpiresAtDisplay,
     string CompletedAtDisplay,
     string ElapsedDisplay,
@@ -53,6 +60,8 @@ public sealed record WorkflowBookmarkRowViewModel(
     public bool HasResumedPipeline => !string.IsNullOrWhiteSpace(ResumedPipelineName);
     public bool HasFile => !string.IsNullOrWhiteSpace(FileDisplay);
     public bool HasOrgKey => !string.IsNullOrWhiteSpace(OrgKey);
+    public bool HasSecondaryIdentifier => !string.IsNullOrWhiteSpace(SecondaryIdentifier);
+    public bool HasAccessibleLinkSuffix => !string.IsNullOrWhiteSpace(AccessibleLinkSuffix);
     public bool HasExpiresAt => !string.IsNullOrWhiteSpace(ExpiresAtDisplay) && ExpiresAtDisplay != "—";
     public bool HasCompletedAt => !string.IsNullOrWhiteSpace(CompletedAtDisplay) && CompletedAtDisplay != "—";
     public bool HasResumedExecutionId => !string.IsNullOrWhiteSpace(ResumedExecutionIdDisplay);
@@ -66,16 +75,8 @@ public sealed record WorkflowBookmarkRowViewModel(
     {
         var b = item.Bookmark;
 
-        var statusCss = b.Status switch
-        {
-            WorkflowBookmarkStatus.Resumed => "govuk-tag govuk-tag--green",
-            WorkflowBookmarkStatus.Suspended when item.IsOverdue => "govuk-tag govuk-tag--red",
-            WorkflowBookmarkStatus.Suspended => "govuk-tag govuk-tag--blue",
-            WorkflowBookmarkStatus.TimedOut => "govuk-tag govuk-tag--orange",
-            WorkflowBookmarkStatus.Failed => "govuk-tag govuk-tag--red",
-            WorkflowBookmarkStatus.Cancelled => "govuk-tag govuk-tag--grey",
-            _ => "govuk-tag govuk-tag--grey"
-        };
+        var statusBadgeText = ResolveStatusBadgeText(b.Status, item.IsOverdue);
+        var statusCss = ResolveStatusTagCssClass(b.Status, item.IsOverdue);
 
         var hasSubmission = item.SubmissionId.HasValue && item.SubmissionId.Value != Guid.Empty;
         var submissionIdDisplay = hasSubmission ? item.SubmissionId!.Value.ToString() : string.Empty;
@@ -90,6 +91,17 @@ public sealed record WorkflowBookmarkRowViewModel(
                 ? ShortenIdentifier(item.FileId.Value.ToString())
                 : string.Empty;
 
+        var shortCorrelationKey = ShortenIdentifier(b.CorrelationKey);
+        var primaryLinkLabel = !string.IsNullOrWhiteSpace(item.FileName)
+            ? item.FileName
+            : shortCorrelationKey;
+        var secondaryIdentifier = !string.IsNullOrWhiteSpace(item.FileName)
+            ? shortCorrelationKey
+            : b.PipelineName;
+        var accessibleSuffix = !string.IsNullOrWhiteSpace(item.FileName)
+            ? $" ({shortCorrelationKey})"
+            : string.Empty;
+
         var orgKey = item.OrgKey ?? string.Empty;
         var orgSubmissionsUrl = !string.IsNullOrWhiteSpace(orgKey)
             ? AppRoutes.AdminUi.SubmissionsFiltered(orgKey: orgKey)
@@ -101,13 +113,23 @@ public sealed record WorkflowBookmarkRowViewModel(
         var originTrace = b.OriginTraceId?.Trim() ?? string.Empty;
         var resumedTrace = b.ResumedTraceId?.Trim() ?? string.Empty;
 
+        var pausedAtStepDisplay = !string.IsNullOrWhiteSpace(item.SuspendedAtStepDisplayName)
+            ? item.SuspendedAtStepDisplayName
+            : HumaniseSlug(b.SuspendedAtStepId);
+
         return new WorkflowBookmarkRowViewModel(
             PipelineName: b.PipelineName,
             SuspendedAtStepId: b.SuspendedAtStepId,
+            PausedAtStepDisplay: pausedAtStepDisplay,
             WaitingForEvent: b.WaitingForEvent,
             CorrelationKey: b.CorrelationKey,
-            ShortCorrelationKey: ShortenIdentifier(b.CorrelationKey),
+            ShortCorrelationKey: shortCorrelationKey,
+            DetailUrl: AppRoutes.AdminUi.WorkflowBookmarkDetail(b.PipelineName, b.CorrelationKey),
+            PrimaryLinkLabel: primaryLinkLabel,
+            AccessibleLinkSuffix: accessibleSuffix,
+            SecondaryIdentifier: secondaryIdentifier,
             Status: item.Status,
+            StatusBadgeText: statusBadgeText,
             StatusTagCssClass: statusCss,
             IsOverdue: item.IsOverdue,
             ResumedPipelineName: b.ResumedPipelineName ?? string.Empty,
@@ -120,12 +142,14 @@ public sealed record WorkflowBookmarkRowViewModel(
             OrgSubmissionsUrl: orgSubmissionsUrl,
             OrgAlertsUrl: orgAlertsUrl,
             SuspendedAtDisplay: b.SuspendedAtUtc.ToUniversalTime()
-                .ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                .ToString("d MMM yyyy, HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+            SuspendedAtShortDisplay: b.SuspendedAtUtc.ToUniversalTime()
+                .ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture),
             ExpiresAtDisplay: b.ExpiresAtUtc.HasValue
-                ? b.ExpiresAtUtc.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
+                ? b.ExpiresAtUtc.Value.ToUniversalTime().ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture)
                 : "—",
             CompletedAtDisplay: b.CompletedAtUtc.HasValue
-                ? b.CompletedAtUtc.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
+                ? b.CompletedAtUtc.Value.ToUniversalTime().ToString("d MMM yyyy, HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
                 : "—",
             ElapsedDisplay: FormatDuration(item.ElapsedDuration),
             OriginExecutionIdDisplay: b.OriginExecutionId.ToString(),
@@ -138,6 +162,30 @@ public sealed record WorkflowBookmarkRowViewModel(
             Reason: b.Reason ?? string.Empty,
             RawBookmarkJson: JsonSerializer.Serialize(b, PrettyJsonOptions));
     }
+
+    public static string ResolveStatusBadgeText(WorkflowBookmarkStatus status, bool isOverdue) =>
+        status switch
+        {
+            WorkflowBookmarkStatus.Suspended when isOverdue => "Overdue",
+            WorkflowBookmarkStatus.Suspended => "Waiting",
+            WorkflowBookmarkStatus.Resumed => "Resumed",
+            WorkflowBookmarkStatus.TimedOut => "Timed out",
+            WorkflowBookmarkStatus.Failed => "Failed",
+            WorkflowBookmarkStatus.Cancelled => "Cancelled",
+            _ => status.ToString()
+        };
+
+    public static string ResolveStatusTagCssClass(WorkflowBookmarkStatus status, bool isOverdue) =>
+        status switch
+        {
+            WorkflowBookmarkStatus.Resumed => "govuk-tag govuk-tag--green",
+            WorkflowBookmarkStatus.Suspended when isOverdue => "govuk-tag govuk-tag--red",
+            WorkflowBookmarkStatus.Suspended => "govuk-tag govuk-tag--blue",
+            WorkflowBookmarkStatus.TimedOut => "govuk-tag govuk-tag--orange",
+            WorkflowBookmarkStatus.Failed => "govuk-tag govuk-tag--red",
+            WorkflowBookmarkStatus.Cancelled => "govuk-tag govuk-tag--grey",
+            _ => "govuk-tag govuk-tag--grey"
+        };
 
     public static string FormatDuration(TimeSpan elapsed)
     {
@@ -164,7 +212,7 @@ public sealed record WorkflowBookmarkRowViewModel(
         return $"{(int)elapsed.TotalDays}d {elapsed.Hours}h {elapsed.Minutes:D2}m";
     }
 
-    private static string ShortenIdentifier(string value)
+    internal static string ShortenIdentifier(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -172,5 +220,22 @@ public sealed record WorkflowBookmarkRowViewModel(
         }
 
         return value.Length >= 16 ? $"{value[..8]}…{value[^6..]}" : value;
+    }
+
+    internal static string HumaniseSlug(string? slug)
+    {
+        if (string.IsNullOrWhiteSpace(slug))
+        {
+            return string.Empty;
+        }
+
+        var words = slug.Trim().Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return slug.Trim();
+        }
+
+        var joined = string.Join(' ', words).ToLowerInvariant();
+        return char.ToUpperInvariant(joined[0]) + joined[1..];
     }
 }

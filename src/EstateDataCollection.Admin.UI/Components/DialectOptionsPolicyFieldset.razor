@@ -1,0 +1,48 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset" data-dialect-options-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
+        Contract Dialect Options Policy (optional)
+    </legend>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="dialectOptionsPolicyMode-default" name="dialectOptionsPolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="dialectOptionsPolicyMode-default">
+                    Use contract or dialect default
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves ODCS <code class="dfe-code-badge">dialectOptions</code> or inherits dialect defaults.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="dialectOptionsPolicyMode-custom" name="dialectOptionsPolicyMode" type="radio" value="custom"
+                       data-aria-controls="dialect-options-policy-config-panel"
+                       checked="@Model.IsCustom" />
+                <label class="govuk-label govuk-radios__label" for="dialectOptionsPolicyMode-custom">
+                    Configure custom dialect options JSON
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="dialect-options-policy-config-panel">
+                <div class="govuk-form-group govuk-!-margin-bottom-0">
+                    <label class="govuk-label govuk-label--s" for="dialectOptionsJson">
+                        Dialect options JSON object
+                    </label>
+                    <div class="govuk-hint">
+                        Example: <code class="dfe-code-badge">{"allowEmptyCatalogueTagWarnings": true}</code>. Use <code class="dfe-code-badge">{}</code> to clear ODCS options.
+                    </div>
+                    <textarea class="govuk-textarea dfe-code-textarea" id="dialectOptionsJson" name="dialectOptionsJson" rows="4">@Model.DialectOptionsJsonInput</textarea>
+                </div>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public DialectOptionsPolicyFieldsetViewModel Model { get; set; } = default!;
+}

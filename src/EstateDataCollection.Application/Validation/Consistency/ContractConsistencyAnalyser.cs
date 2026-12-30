@@ -1,10 +1,16 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
+using EstateDataCollection.Application.Abstraction.Dialects.Contexts;
 using EstateDataCollection.Application.Abstraction.Schemas;
+using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Application.Workflow.Engine;
 using EstateDataCollection.Application.Workflow.Engine.Interfaces;
@@ -26,7 +32,10 @@ namespace EstateDataCollection.Application.Validation.Consistency;
 /// and ambient references targeting disabled workflow steps (ADR 0029).
 /// </summary>
 public sealed partial class ContractConsistencyAnalyser(
-    IEnumerable<IWorkflowStep> registeredSteps
+    IEnumerable<IWorkflowStep> registeredSteps,
+    IRuleFunctionRegistry? functionRegistry = null,
+    IEnumerable<IQualityRuleEngine>? ruleEngines = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : IContractConsistencyAnalyser
 {
     private const int MaxAstDepth = 12;
@@ -36,6 +45,17 @@ public sealed partial class ContractConsistencyAnalyser(
 
     private readonly IReadOnlyDictionary<string, WorkflowStepGovernanceTier> _stepGovernanceById =
         BuildStepGovernanceCatalog(registeredSteps);
+
+    private readonly IRuleFunctionRegistry _functionRegistry =
+        functionRegistry ?? RuleFunctionRegistry.Default;
+
+    private readonly IContractDialectRegistry _dialectRegistry =
+        dialectRegistry ?? ContractDialectRegistry.Default;
+
+    private readonly IReadOnlyDictionary<string, IQualityRuleEngine> _enginesByName =
+        (ruleEngines ?? [])
+            .GroupBy(e => e.EngineName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> CelReservedWords = new(StringComparer.Ordinal)
     {
@@ -112,7 +132,10 @@ public sealed partial class ContractConsistencyAnalyser(
         var hasRules = rules is { Count: > 0 };
         var hasStepPolicies = validationPolicy?.Steps is { Count: > 0 };
         var hasFilePolicy = filePolicy is not null;
-        if (!hasRules && !hasStepPolicies && !hasFilePolicy)
+        var matchedDialect = _dialectRegistry.ResolveAnalysisRequest(request);
+        var dialectAnalyser = matchedDialect.AsCapability<IDialectContractAnalyser>();
+        var hasDialect = !matchedDialect.IsNullDialect();
+        if (!hasRules && !hasStepPolicies && !hasFilePolicy && !hasDialect)
         {
             return new ContractConsistencyReport([], [], []);
         }
@@ -131,7 +154,7 @@ public sealed partial class ContractConsistencyAnalyser(
             string? ruleId,
             IReadOnlyDictionary<string, object?>? metadata = null)
         {
-            if (!TryApplyProfileSeverity(effectiveProfile, metadata, severity, out var effectiveSeverity))
+            if (!TryApplyProfileSeverity(effectiveProfile, dialectAnalyser, metadata, severity, out var effectiveSeverity))
             {
                 return;
             }
@@ -178,6 +201,16 @@ public sealed partial class ContractConsistencyAnalyser(
         if (hasFilePolicy)
         {
             AnalyseFilePolicyGovernance(filePolicy!, fileOptions ?? new FileManagementOptions(), AddFinding);
+        }
+
+        if (dialectAnalyser is not null)
+        {
+            dialectAnalyser.AnalyseContract(new ContractDialectAnalysisContext(
+                request,
+                _functionRegistry,
+                _enginesByName,
+                AddFinding,
+                (expr, rId, path) => ValidateCelFunctionCalls(expr, rId, path, AddFinding)));
         }
 
         if (!hasRules)
@@ -289,13 +322,14 @@ public sealed partial class ContractConsistencyAnalyser(
                 var expr = ExtractCelExpression(rule.EffectiveAssertion);
                 if (!string.IsNullOrWhiteSpace(expr))
                 {
-                    AnalyzeCelRule(
+                    AnalyseCelRule(
                         rule,
                         ruleId,
                         evalScope,
                         expr,
                         rootAst,
                         targetAst,
+                        matchedDialect,
                         AddFinding,
                         numericBounds,
                         unconditionalRequiredRules,
@@ -335,6 +369,7 @@ public sealed partial class ContractConsistencyAnalyser(
 
     private static bool TryApplyProfileSeverity(
         ContractAnalyserProfile profile,
+        IDialectContractAnalyser? dialectAnalyser,
         IReadOnlyDictionary<string, object?>? metadata,
         RuleSeverity defaultSeverity,
         out RuleSeverity effectiveSeverity)
@@ -349,25 +384,39 @@ public sealed partial class ContractConsistencyAnalyser(
             return true;
         }
 
-        if (string.Equals(checkKey.Trim(), GovernancePolicyViolationCheckKey, StringComparison.OrdinalIgnoreCase))
+        var normalizedKey = checkKey.Trim();
+        if (string.Equals(normalizedKey, GovernancePolicyViolationCheckKey, StringComparison.OrdinalIgnoreCase))
         {
             // Governance violations are strictly non-downgradable Errors regardless of ContractAnalyserProfile (ADR 0032).
             effectiveSeverity = RuleSeverity.Error;
             return true;
         }
 
-        AnalyserCheckSeverity? configured = checkKey.Trim().ToLowerInvariant() switch
+        AnalyserCheckSeverity? configured = null;
+        if (profile.CheckSeverities is { Count: > 0 } overrides &&
+            overrides.TryGetValue(normalizedKey, out var explicitOverride))
         {
-            "path_casing" or "missing_path" => profile.RuleTargetPaths,
-            "missing_dependency" or "later_stage_dependency" or "dependency_cycle" => profile.RuleDependencies,
-            "enum_literal_mismatch" => profile.EnumLiterals,
-            "threshold_severity_inversion" or "schema_bound_conflict" => profile.ThresholdInversions,
-            "required_vs_conditional_optional" => profile.RequiredVsOptionalConflicts,
-            "field_casing" => profile.RuleFieldCasing,
-            "missing_field" => profile.RuleFieldExistence,
-            "disabled_step_ambient_reference" => profile.DisabledStepAmbientReferences,
-            _ => null
-        };
+            configured = explicitOverride;
+        }
+        else
+        {
+            configured = normalizedKey.ToLowerInvariant() switch
+            {
+                "path_casing" or "missing_path" => profile.RuleTargetPaths,
+                "missing_dependency" or "later_stage_dependency" or "dependency_cycle" => profile.RuleDependencies,
+                "enum_literal_mismatch" => profile.EnumLiterals,
+                "threshold_severity_inversion" or "schema_bound_conflict" => profile.ThresholdInversions,
+                "required_vs_conditional_optional" => profile.RequiredVsOptionalConflicts,
+                "field_casing" => profile.RuleFieldCasing,
+                "missing_field" => profile.RuleFieldExistence,
+                "disabled_step_ambient_reference" => profile.DisabledStepAmbientReferences,
+                "unknown_function" or "invalid_function_arity" => profile.UnknownRuleFunction,
+                _ => dialectAnalyser?.DefaultCheckSeverities is { Count: > 0 } dialectDefaults &&
+                     dialectDefaults.TryGetValue(normalizedKey, out var dialectSeverity)
+                    ? dialectSeverity
+                    : null
+            };
+        }
 
         if (configured is null)
         {

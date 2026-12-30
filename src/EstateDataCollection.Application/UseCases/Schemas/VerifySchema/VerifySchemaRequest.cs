@@ -15,4 +15,8 @@ public sealed record VerifySchemaRequest(
     IReadOnlyDictionary<string, JsonNode?>? AmbientFixtures = null,
     string? Group = null,
     SchemaFilePolicy? FilePolicy = null
-);
+)
+{
+    public string? ReferenceDataYaml { get; init; }
+    public SchemaValidationPolicyPatch? ValidationPolicyPatch { get; init; }
+}

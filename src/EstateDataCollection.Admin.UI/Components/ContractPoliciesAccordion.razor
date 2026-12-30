@@ -1,0 +1,119 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<section data-contract-policies-section="true">
+    <div class="dfe-actions-inline govuk-!-margin-bottom-2">
+        <h2 class="govuk-heading-m govuk-!-margin-bottom-0">
+            Contract &amp; ODCS Policy Overrides
+        </h2>
+        @if (Model.HasConfiguredPolicies)
+        {
+            <strong class="govuk-tag govuk-tag--blue">@Model.HeadingBadgeText</strong>
+        }
+    </div>
+    <p class="govuk-hint govuk-!-margin-bottom-4">
+        Each section mirrors an ODCS YAML <code class="dfe-code-badge">customProperties</code> policy. Leave any policy on default to preserve contract or environment defaults.
+    </p>
+
+    <div class="govuk-accordion dfe-policy-accordion govuk-!-margin-bottom-0" data-module="govuk-accordion" data-remember-expanded="false" id="@Model.AccordionId">
+        <div class="@Model.ValidationSectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-validation">
+                        Validation &amp; Severity Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-validation">
+                    @Model.ValidationPolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-validation" class="govuk-accordion__section-content">
+                <ValidationPolicyFieldset Model="Model.ValidationPolicy" />
+            </div>
+        </div>
+
+        <div class="@Model.WorkflowStepsSectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-workflow-steps">
+                        Workflow Steps &amp; Enrichment Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-workflow-steps">
+                    @Model.WorkflowStepsPolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-workflow-steps" class="govuk-accordion__section-content">
+                <WorkflowStepsPolicyFieldset Model="Model.WorkflowStepsPolicy" />
+            </div>
+        </div>
+
+        <div class="@Model.DraftMergeSectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-draft-merge">
+                        Draft Payload Merge Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-draft-merge">
+                    @Model.DraftMergePolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-draft-merge" class="govuk-accordion__section-content">
+                <DraftMergePolicyFieldset Model="Model.DraftMergePolicy" />
+            </div>
+        </div>
+
+        <div class="@Model.ServerEnvelopeSectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-server-envelope">
+                        Server Envelope &amp; Anti-Spoofing Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-server-envelope">
+                    @Model.ServerEnvelopePolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-server-envelope" class="govuk-accordion__section-content">
+                <ServerEnvelopePolicyFieldset Model="Model.ServerEnvelopePolicy" />
+            </div>
+        </div>
+
+        <div class="@Model.FilePolicySectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-file-policy">
+                        Binary File Attachment Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-file-policy">
+                    @Model.FilePolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-file-policy" class="govuk-accordion__section-content">
+                <FilePolicyFieldset Model="Model.FilePolicy" />
+            </div>
+        </div>
+
+        <div class="@Model.DialectOptionsSectionCssClass">
+            <div class="govuk-accordion__section-header">
+                <h3 class="govuk-accordion__section-heading">
+                    <span class="govuk-accordion__section-button" id="@Model.AccordionId-heading-dialect-options">
+                        Contract Dialect Options Policy
+                    </span>
+                </h3>
+                <div class="govuk-accordion__section-summary govuk-body-s" id="@Model.AccordionId-summary-dialect-options">
+                    @Model.DialectOptionsPolicy.SummaryText
+                </div>
+            </div>
+            <div id="@Model.AccordionId-content-dialect-options" class="govuk-accordion__section-content">
+                <DialectOptionsPolicyFieldset Model="Model.DialectOptionsPolicy" />
+            </div>
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ContractPoliciesAccordionViewModel Model { get; set; } = default!;
+}

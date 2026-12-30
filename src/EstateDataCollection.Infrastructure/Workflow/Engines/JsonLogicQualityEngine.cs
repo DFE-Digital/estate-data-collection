@@ -1,14 +1,17 @@
-using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Functions;
 using EstateDataCollection.Application.Validation.Rules;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using Json.Logic;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Engines;
@@ -16,8 +19,11 @@ namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 {
     private const int MaxAstDepth = 64;
+    private const int MaxNormalizedAstCacheEntries = 8_192;
+    private static readonly TimeSpan NormalizedAstCacheSlidingExpiration = TimeSpan.FromMinutes(30);
 
     private static readonly object RegistryLock = new();
+    private static readonly AsyncLocal<IRuleFunctionRegistry?> ActiveFunctionRegistry = new();
     private static bool _toleranceHandlersInstalled;
 
     public static readonly WorkflowEngineDescriptor EngineDescriptor = new(
@@ -26,18 +32,27 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         Kind: ValidationEngineKinds.QualityRule,
         Description: WorkflowMessages.JsonLogicDescription);
 
+    private sealed record CachedJsonLogicAst(JsonNode NormalizedNode, bool NeedsContextBinding);
+
     private readonly ValidationOptions _options;
-    private readonly ConcurrentDictionary<string, JsonNode> _normalizedAstCache = new(StringComparer.Ordinal);
+    private readonly IRuleFunctionRegistry _functionRegistry;
+    private readonly MemoryCache _normalizedAstCache = new(new MemoryCacheOptions { SizeLimit = MaxNormalizedAstCacheEntries });
+    private readonly ConditionalWeakTable<JsonNode, CachedJsonLogicAst> _nodeAstCache = new();
 
     static JsonLogicQualityEngine()
     {
         EnsureToleranceComparisonHandlers();
     }
 
-    public JsonLogicQualityEngine(IOptions<ValidationOptions> options)
+    [ActivatorUtilitiesConstructor]
+    public JsonLogicQualityEngine(
+        IOptions<ValidationOptions> options,
+        IRuleFunctionRegistry? functionRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
+        _functionRegistry = functionRegistry ?? RuleFunctionRegistry.Default;
+        EnsureRegisteredBuiltInFunctions(_functionRegistry);
     }
 
     public string EngineName => EngineDescriptor.EngineId;
@@ -84,26 +99,61 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
 
         try
         {
-            var rawKey = assertion.ToJsonString();
-            var normalizedBase = _normalizedAstCache.GetOrAdd(rawKey, _ => NormaliseRuleNode(assertion));
+            var cached = GetOrNormalizeAst(assertion);
 
-            // Bind dynamic string/timestamp comparisons and .length properties against the current context
-            var boundAst = BindContextAwareOperations(normalizedBase, enrichedContextNode);
+            // Bind dynamic string/timestamp comparisons and .length properties only when the AST contains them.
+            var boundAst = cached.NeedsContextBinding
+                ? BindContextAwareOperations(cached.NormalizedNode, enrichedContextNode)
+                : cached.NormalizedNode;
 
-            // Validate deserialization structure if not cached, then evaluate through RuleRegistry handlers
             var effectiveEpsilon = NumericToleranceScope.Current
                                    ?? (_options.CurrencyRoundingTolerance is { } currency
                                        ? (double)currency
                                        : _options.FloatArtifactEpsilon);
 
             using var _ = NumericToleranceScope.Push(effectiveEpsilon);
-            var evalResult = Json.Logic.JsonLogic.Apply(boundAst, enrichedContextNode);
-            return IsTruthy(evalResult);
+            var previousRegistry = ActiveFunctionRegistry.Value;
+            ActiveFunctionRegistry.Value = _functionRegistry;
+            try
+            {
+                var evalResult = Json.Logic.JsonLogic.Apply(boundAst, enrichedContextNode);
+                return IsTruthy(evalResult);
+            }
+            finally
+            {
+                ActiveFunctionRegistry.Value = previousRegistry;
+            }
         }
         catch (Exception ex)
         {
             return Error.Validation(ErrorCodes.SchemaVerificationFailed, WorkflowMessages.RuleEvaluationFailed(rule.Id, ex.Message));
         }
+    }
+
+    private CachedJsonLogicAst GetOrNormalizeAst(JsonNode assertion)
+    {
+        if (_nodeAstCache.TryGetValue(assertion, out var byRef))
+        {
+            return byRef;
+        }
+
+        var rawKey = assertion.ToJsonString();
+        if (!_normalizedAstCache.TryGetValue(rawKey, out CachedJsonLogicAst? cached) || cached is null)
+        {
+            var normalized = NormaliseRuleNode(assertion, out var needsContextBinding);
+            cached = new CachedJsonLogicAst(normalized, needsContextBinding);
+            _normalizedAstCache.Set(
+                rawKey,
+                cached,
+                new MemoryCacheEntryOptions
+                {
+                    Size = 1,
+                    SlidingExpiration = NormalizedAstCacheSlidingExpiration
+                });
+        }
+
+        _nodeAstCache.AddOrUpdate(assertion, cached);
+        return cached;
     }
 
     private static void EnsureToleranceComparisonHandlers()
@@ -137,6 +187,64 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         }
 
         RuleRegistry.AddRule(opSymbol, new ToleranceComparisonRule(opKind, existing));
+    }
+
+    private static void EnsureRegisteredBuiltInFunctions(IRuleFunctionRegistry registry)
+    {
+        lock (RegistryLock)
+        {
+            foreach (var fn in registry.GetFunctionsForEngine(EngineDescriptor.EngineId))
+            {
+                if (RuleRegistry.GetHandler(fn.Descriptor.Name) is not null)
+                {
+                    continue;
+                }
+
+                // Register a stateless dispatcher keyed by name that resolves against the current
+                // engine instance's IRuleFunctionRegistry (avoiding cross-container/test registry leakage).
+                RuleRegistry.AddRule(fn.Descriptor.Name, new RuleFunctionJsonLogicAdapter(fn.Descriptor.Name));
+            }
+        }
+    }
+
+    private sealed class RuleFunctionJsonLogicAdapter(string functionName) : IRule
+    {
+        public JsonNode? Apply(JsonNode? args, EvaluationContext context)
+        {
+            var activeRegistry = ActiveFunctionRegistry.Value ?? RuleFunctionRegistry.Default;
+            if (!activeRegistry.TryGetFunction(EngineDescriptor.EngineId, functionName, out var function) ||
+                function is null)
+            {
+                throw new InvalidOperationException(
+                    $"Function '{functionName}' is not registered for engine '{EngineDescriptor.EngineId}' in the active registry.");
+            }
+
+            var evaluatedArgs = new List<object?>();
+            if (args is JsonArray arr)
+            {
+                foreach (var item in arr)
+                {
+                    var evalNode = Json.Logic.JsonLogic.Apply(item, context);
+                    evaluatedArgs.Add(JsonNodeClrConverter.ToClr(evalNode));
+                }
+            }
+            else if (args is not null)
+            {
+                var evalNode = Json.Logic.JsonLogic.Apply(args, context);
+                evaluatedArgs.Add(JsonNodeClrConverter.ToClr(evalNode));
+            }
+
+            var desc = function.Descriptor;
+            if (evaluatedArgs.Count < desc.MinArity ||
+                (desc.MaxArity >= 0 && evaluatedArgs.Count > desc.MaxArity))
+            {
+                throw new ArgumentException(
+                    $"Function '{functionName}' expects between {desc.MinArity} and {(desc.MaxArity < 0 ? "unbounded" : desc.MaxArity)} argument(s), but received {evaluatedArgs.Count}.");
+            }
+
+            var result = function.Invoke(evaluatedArgs, RuleFunctionScope.Current);
+            return JsonNodeClrConverter.FromClr(result);
+        }
     }
 
     private enum ComparisonOperator
@@ -280,15 +388,35 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         }
     }
 
-    private static JsonNode NormaliseRuleNode(JsonNode node, int depth = 0)
+    private static JsonNode NormaliseRuleNode(JsonNode node, int depth = 0) =>
+        NormaliseRuleNode(node, out _, depth);
+
+    private static JsonNode NormaliseRuleNode(JsonNode node, out bool needsContextBinding, int depth = 0)
     {
         if (depth > MaxAstDepth)
         {
             throw new InvalidOperationException(WorkflowMessages.JsonLogicMaxDepthExceeded(MaxAstDepth));
         }
 
+        needsContextBinding = false;
+
         if (node is JsonObject obj)
         {
+            if (obj.Count == 1)
+            {
+                if (obj.TryGetPropertyValue("var", out var varArg) &&
+                    varArg is JsonValue varVal &&
+                    varVal.TryGetValue<string>(out var varPath) &&
+                    varPath.EndsWith(".length", StringComparison.Ordinal))
+                {
+                    needsContextBinding = true;
+                }
+                else if (obj.ContainsKey(">") || obj.ContainsKey(">=") || obj.ContainsKey("<") || obj.ContainsKey("<="))
+                {
+                    needsContextBinding = true;
+                }
+            }
+
             var normalizedObj = new JsonObject();
             foreach (var (key, value) in obj)
             {
@@ -296,12 +424,14 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
                 {
                     normalizedObj["!"] = new JsonObject
                     {
-                        ["in"] = NormaliseRuleNode(value, depth + 1)
+                        ["in"] = NormaliseRuleNode(value, out var childNeeds, depth + 1)
                     };
+                    needsContextBinding |= childNeeds;
                 }
                 else if (value is not null)
                 {
-                    normalizedObj[key] = NormaliseRuleNode(value, depth + 1);
+                    normalizedObj[key] = NormaliseRuleNode(value, out var childNeeds, depth + 1);
+                    needsContextBinding |= childNeeds;
                 }
                 else
                 {
@@ -316,7 +446,15 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
             var normalizedArr = new JsonArray();
             foreach (var item in arr)
             {
-                normalizedArr.Add(item is not null ? NormaliseRuleNode(item, depth + 1) : null);
+                if (item is not null)
+                {
+                    normalizedArr.Add(NormaliseRuleNode(item, out var childNeeds, depth + 1));
+                    needsContextBinding |= childNeeds;
+                }
+                else
+                {
+                    normalizedArr.Add(null);
+                }
             }
             return normalizedArr;
         }

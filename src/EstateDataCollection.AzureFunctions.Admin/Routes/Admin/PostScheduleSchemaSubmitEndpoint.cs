@@ -86,8 +86,21 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
         }
 
         var identifierConfig = WorkbenchFormParser.ParseIdentifierConfig(form, validationErrors);
-        var filePolicyForm = WorkbenchFormParser.ParseFilePolicyFormValues(form);
+        var contractPoliciesForm = WorkbenchFormParser.ParseContractPoliciesFormValues(form);
+        var filePolicyForm = contractPoliciesForm.FilePolicy;
         var filePolicy = WorkbenchFormParser.ParseFilePolicy(form, validationErrors);
+        var hasAnyValidationPolicyForm = WorkbenchFormParser.HasValidationPolicyFormFields(form);
+        var hasAllValidationPolicyForm = WorkbenchFormParser.HasAllValidationPolicyFormFields(form);
+        var validationPolicyPatch = hasAnyValidationPolicyForm
+            ? WorkbenchFormParser.ParseValidationPolicyPatch(form, validationErrors)
+            : null;
+        var resolvedValidationPolicy = hasAllValidationPolicyForm && validationPolicyPatch is { HasAnyOverride: true }
+            ? validationPolicyPatch.ApplyTo(null)
+            : null;
+        var resolvedValidationPolicyPatch = !hasAllValidationPolicyForm && validationPolicyPatch is { HasAnyOverride: true }
+            ? validationPolicyPatch
+            : null;
+        var clearValidationPolicy = hasAllValidationPolicyForm && validationPolicyPatch is null;
 
         DateTimeOffset? effectiveFromUtc = null;
         DateTimeOffset? effectiveToUtc = null;
@@ -143,9 +156,14 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 EffectiveToUtc: effectiveToUtc,
                 LifecycleAction: lifecycleAction,
                 IdentifierConfig: identifierConfig,
+                ValidationPolicy: resolvedValidationPolicy,
                 ConflictResolution: conflictResolution,
                 ConfirmMissingEffectiveDate: confirmMissingEffectiveDate,
-                FilePolicy: filePolicy),
+                FilePolicy: filePolicy)
+            {
+                ValidationPolicyPatch = resolvedValidationPolicyPatch,
+                ClearValidationPolicy = clearValidationPolicy
+            },
             cancellationToken);
 
         if (result.IsFailure)
@@ -197,7 +215,8 @@ public sealed class PostScheduleSchemaSubmitEndpoint(
                 PageError: error,
                 SelectedConflictResolution: conflictResolution,
                 ConfirmMissingEffectiveDate: confirmMissingEffectiveDate,
-                FilePolicyForm: filePolicyForm);
+                FilePolicyForm: filePolicyForm,
+                ContractPoliciesForm: contractPoliciesForm);
 
             return await RenderPageAsync<ScheduleSchemaPage, ScheduleSchemaViewModel>(
                 EndpointName,

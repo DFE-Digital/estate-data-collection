@@ -13,7 +13,6 @@
     <link rel="stylesheet" href="@AppRoutes.Assets.DfeBrandingCss" />
 </head>
 <body class="govuk-template__body">
-    <script>document.body.className += ' js-enabled' + ('noModule' in HTMLScriptElement.prototype ? ' govuk-frontend-supported' : '');</script>
     <a href="#main-content" class="govuk-skip-link" data-module="govuk-skip-link">Skip to main content</a>
 
     <header class="dfe-header" role="banner">
@@ -93,6 +92,11 @@
             </p>
         </div>
 
+        @if (BeforeMain is not null)
+        {
+            @BeforeMain
+        }
+
         <main class="govuk-main-wrapper" id="main-content" role="main">
             @ChildContent
         </main>
@@ -114,16 +118,12 @@
         </div>
     </footer>
 
-    <script type="module" src="@AppRoutes.Assets.GovUkJs"></script>
-    <script type="module">
-        import { initAll } from '@AppRoutes.Assets.GovUkJs';
-        initAll();
-    </script>
-    <script src="@AppRoutes.Assets.WorkbenchJs"></script>
+    <script src="@AppRoutes.Assets.WorkbenchJs" data-govuk-js="@AppRoutes.Assets.GovUkJs" data-govuk-supported-class="govuk-frontend-supported"></script>
 </body>
 </html>
 
 @code {
     [Parameter, EditorRequired] public AdminPageMeta Model { get; set; } = default!;
+    [Parameter] public RenderFragment? BeforeMain { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

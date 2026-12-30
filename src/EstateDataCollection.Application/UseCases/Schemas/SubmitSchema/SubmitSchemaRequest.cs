@@ -16,4 +16,8 @@ public sealed record SubmitSchemaRequest(
     string? Group = null,
     string? SemanticVersion = null,
     SchemaFilePolicy? FilePolicy = null
-);
+)
+{
+    public string? ReferenceDataYaml { get; init; }
+    public SchemaValidationPolicyPatch? ValidationPolicyPatch { get; init; }
+}

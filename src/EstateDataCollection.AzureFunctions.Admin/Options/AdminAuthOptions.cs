@@ -104,6 +104,26 @@ public sealed class AdminAuthOptions : IOption<AdminAuthOptions>
     public bool EnforceUiSameOriginCsrf { get; init; } = true;
 
     /// <summary>
+    /// Enforces cryptographic double-submit anti-forgery tokens (<c>__RequestVerificationToken</c>)
+    /// on all state-changing <c>/manage/*</c> POST requests even when no CSRF cookie was previously issued.
+    /// When false, anti-forgery tokens are still strictly validated whenever a CSRF cookie or token is present.
+    /// </summary>
+    public bool EnforceAntiForgeryToken { get; init; }
+
+    /// <summary>
+    /// Optional shared secret used to derive the HMAC key for stateless Admin anti-forgery tokens
+    /// across scaled-out Flex Consumption instances. Falls back to a per-process CSPRNG key when unset.
+    /// </summary>
+    public string? AntiForgeryKey { get; init; }
+
+    /// <summary>
+    /// Optional list of trusted reverse-proxy IP addresses or CIDR ranges allowed to assert
+    /// <c>X-Forwarded-Proto</c> / <c>X-Forwarded-For</c>. When configured, spoofed forwarded headers
+    /// from any non-matching remote IP are ignored.
+    /// </summary>
+    public string[] TrustedProxyAddresses { get; init; } = [];
+
+    /// <summary>
     /// Microsoft Entra ID OIDC/JWT validation configuration for `/api/*` Automation endpoints.
     /// Required in non-Development/Testing environments.
     /// </summary>

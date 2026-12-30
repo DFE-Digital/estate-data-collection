@@ -21,8 +21,12 @@
                     Stored valid and invalid JSON test payloads evaluated against the JSON Schema, attached Quality &amp; Business Rules (JsonLogic / CEL), and Identifier extraction config.
                 </p>
             </div>
-            <div class="govuk-grid-column-one-third" style="text-align: right;">
+            <div class="govuk-grid-column-one-third dfe-align-right">
                 <form method="post" action="@Model.RunTestsActionUrl">
+                    @if (Model.Page.HasCsrfToken)
+                    {
+                        <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                    }
                     <button type="submit" class="govuk-button" data-module="govuk-button">
                         Run Schema Tests
                     </button>
@@ -229,7 +233,7 @@
                                     <h4 class="govuk-heading-s govuk-!-margin-bottom-1">Triggered errors (@card.TriggeredErrorCount)</h4>
                                     @if (card.PassedUnexpectedly)
                                     {
-                                        <p class="govuk-body-s govuk-!-margin-bottom-3" style="color: #d4351c;">
+                                        <p class="govuk-body-s govuk-!-margin-bottom-3 dfe-text-danger">
                                             No schema, business rule, or identifier errors were triggered — this payload unexpectedly passed validation.
                                         </p>
                                     }
@@ -265,6 +269,10 @@
                     </p>
 
                     <form method="post" action="@Model.UpdateTestsActionUrl">
+                        @if (Model.Page.HasCsrfToken)
+                        {
+                            <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                        }
                         <div class="@Model.ValidFixtureField.FormGroupCssClass">
                             <label class="govuk-label govuk-label--s" for="validFixtureJson">
                                 Valid test payload JSONs (must pass schema, quality rules, and required identifier)

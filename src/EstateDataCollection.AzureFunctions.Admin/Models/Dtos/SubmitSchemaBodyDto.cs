@@ -13,4 +13,5 @@ public record SubmitSchemaBodyDto(
     SchemaValidationPolicy? ValidationPolicy = null,
     string? Group = null,
     string? SemanticVersion = null,
-    SchemaFilePolicy? FilePolicy = null);
+    SchemaFilePolicy? FilePolicy = null,
+    string? ReferenceDataYaml = null);

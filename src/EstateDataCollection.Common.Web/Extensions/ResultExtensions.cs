@@ -48,11 +48,13 @@ public static class ResultExtensions
             _ => StatusCodes.Status400BadRequest
         };
 
+        var sanitizedDetail = SanitizeDetail(error);
+
         var problemDetails = new ProblemDetails
         {
             Status = statusCode,
             Title = error.Code,
-            Detail = error.Description
+            Detail = sanitizedDetail
         };
 
         if (error.ValidationErrors.Count > 0)
@@ -72,5 +74,36 @@ public static class ResultExtensions
 
         var body = ApiResponse<T>.Failure(problemDetails);
         return new ObjectResult(body) { StatusCode = statusCode };
+    }
+
+    private static string? SanitizeDetail(Error error)
+    {
+        if (string.IsNullOrWhiteSpace(error.Description))
+        {
+            return error.Description;
+        }
+
+        if (error.Type is not (ErrorType.Failure or ErrorType.Unexpected or ErrorType.ServiceUnavailable))
+        {
+            return error.Description;
+        }
+
+        // Prevent internal Azure SDK endpoints, storage account FQDNs, Managed Identity IDs, or stack traces
+        // from leaking into HTTP ProblemDetails responses.
+        var desc = error.Description;
+        if (desc.Contains(".blob.core.windows.net", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("https://", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("http://", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("RequestFailedException", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("AuthenticationFailedException", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("DefaultAzureCredential", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("AccountKey=", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("sig=", StringComparison.OrdinalIgnoreCase) ||
+            desc.Contains("StackTrace", StringComparison.OrdinalIgnoreCase))
+        {
+            return "An internal storage or dependency error occurred while processing the request.";
+        }
+
+        return desc;
     }
 }

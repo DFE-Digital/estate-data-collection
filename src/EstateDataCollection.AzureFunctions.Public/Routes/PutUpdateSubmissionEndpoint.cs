@@ -41,11 +41,13 @@ public sealed class PutUpdateSubmissionEndpoint(
     /// <response code="400">Request body was empty or not valid JSON.</response>
     /// <response code="404">No submission session exists with `{submissionId}`.</response>
     /// <response code="409">Submission has already been finalised and cannot accept further draft updates.</response>
+    /// <response code="422">Payload attempted to spoof a server-managed envelope header or forbidden path.</response>
     [Function(EndpointName)]
     [ProducesResponseType(typeof(ApiResponse<UpdateSubmissionResult>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status422UnprocessableEntity)]
     public Task<IActionResult> HandleAsync(
         [HttpTrigger(AuthorizationLevel.Function, nameof(HttpMethods.Put),
             Route = AppRoutes.PublicApi.Templates.UpdateSubmission)]

@@ -51,6 +51,12 @@ public class BlobSchemaRegistryOptions : Common.Markers.IOption<BlobSchemaRegist
     public string OdcsBlobDirectory { get; init; } = "{schemaName}/v{version}.odcs.yaml";
 
     /// <summary>
+    /// Blob path format for companion contract dialect reference-data YAML ({schemaName}/v{version}.reference-data.yaml).
+    /// </summary>
+    [Required, MinLength(1)]
+    public string ReferenceDataBlobDirectory { get; init; } = "{schemaName}/v{version}.reference-data.yaml";
+
+    /// <summary>
     /// Blob path format for stored valid regression test JSON fixtures ({schemaName}/v{version}.valid.json).
     /// </summary>
     [Required, MinLength(1)]

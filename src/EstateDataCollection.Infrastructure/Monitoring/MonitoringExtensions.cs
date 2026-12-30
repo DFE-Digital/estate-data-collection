@@ -61,6 +61,13 @@ public static class MonitoringExtensions
                 new KeyValuePair<string, object>(AppVersionProvider.Keys.Sha, info.CommitSha),
             ]);
 
+        var clientId = configuration["AZURE_CLIENT_ID"];
+        var sharedCredential = hasAppInsights
+            ? (!string.IsNullOrWhiteSpace(clientId)
+                ? new DefaultAzureCredential(new DefaultAzureCredentialOptions { ManagedIdentityClientId = clientId })
+                : new DefaultAzureCredential())
+            : null;
+
         services.AddOpenTelemetry()
             .WithTracing(tracing =>
             {
@@ -76,7 +83,7 @@ public static class MonitoringExtensions
                     tracing.AddAzureMonitorTraceExporter(o =>
                     {
                         o.ConnectionString = appInsightsConnectionString;
-                        o.Credential = new DefaultAzureCredential();
+                        o.Credential = sharedCredential;
                     });
                 }
 
@@ -98,7 +105,7 @@ public static class MonitoringExtensions
                     metrics.AddAzureMonitorMetricExporter(o =>
                     {
                         o.ConnectionString = appInsightsConnectionString;
-                        o.Credential = new DefaultAzureCredential();
+                        o.Credential = sharedCredential;
                     });
                 }
 
@@ -119,7 +126,7 @@ public static class MonitoringExtensions
                 telemetry.AddAzureMonitorLogExporter(o =>
                 {
                     o.ConnectionString = appInsightsConnectionString;
-                    o.Credential = new DefaultAzureCredential();
+                    o.Credential = sharedCredential;
                 });
             }
 

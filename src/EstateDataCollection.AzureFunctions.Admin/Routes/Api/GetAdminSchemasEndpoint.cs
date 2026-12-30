@@ -13,7 +13,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Admin view of all schemas in the registry, including unscheduled (Validated / Draft), Upcoming, and Retired versions by default.
-/// Route: GET /api/schemas
+/// Route: GET /api/contracts
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class GetAdminSchemasEndpoint(

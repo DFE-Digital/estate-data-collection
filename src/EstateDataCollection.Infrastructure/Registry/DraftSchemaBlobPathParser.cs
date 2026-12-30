@@ -15,7 +15,9 @@ public static partial class DraftSchemaBlobPathParser
         ".error.json",
         ".valid.json",
         ".invalid.json",
-        ".meta.json"
+        ".meta.json",
+        ".reference-data.yaml",
+        ".reference-data.yml"
     ];
 
     private static readonly string[] KnownContractSuffixes =
@@ -246,6 +248,11 @@ public static partial class DraftSchemaBlobPathParser
         return true;
     }
 
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
     public static string SerialiseFixturesArray(IReadOnlyList<string> fixtures)
     {
         var array = new JsonArray();
@@ -268,7 +275,7 @@ public static partial class DraftSchemaBlobPathParser
             array.Add(JsonValue.Create(fixture));
         }
 
-        return array.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return array.ToJsonString(IndentedJsonOptions);
     }
 
     private static bool TryParseIntVersionSegment(string segment, out int version)

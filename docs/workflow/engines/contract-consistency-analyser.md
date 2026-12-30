@@ -24,11 +24,11 @@ It catches contract authoring bugs that JSON Schema compilation and rule syntax 
 ## Pipelines & Current Triggers
 
 Invoked via `SchemaVerificationService.RunConsistencyCheck(...)` on every contract verification flow:
-- **Dry-run verify:** `POST /api/schemas/verify` & `POST /manage/workbench/verify` (`VerifySchemaUseCase`) — returns Always-200 structured diagnostics including all analyser findings.
-- **Schema submission:** `POST /api/schemas/{schemaName}/versions/{version}` & `POST /manage/workbench/submit` (`SubmitSchemaUseCase`).
+- **Dry-run verify:** `POST /api/contracts/verify` & `POST /manage/workbench/verify` (`VerifySchemaUseCase`) — returns Always-200 structured diagnostics including all analyser findings.
+- **Schema submission:** `POST /api/contracts/{schemaName}/versions/{version}` & `POST /manage/workbench/submit` (`SubmitSchemaUseCase`).
 - **Event Grid draft drop:** Blob created in `draft-schemas/{blobPath}` (`IngestDraftSchemaEvent` → `IngestDraftSchemaUseCase`).
-- **Fixture updates:** `PUT /api/schemas/{schemaName}/versions/{version}/tests` & `POST /manage/schemas/{schemaName}/{version}/tests` (`UpdateSchemaTestsUseCase`).
-- **Live regression test runs:** `POST /api/schemas/tests/run`, `POST /manage/tests/run`, and `POST /manage/schemas/{schemaName}/{version}/tests/run` (`RunSchemaTestsUseCase`).
+- **Fixture updates:** `PUT /api/contracts/{schemaName}/versions/{version}/tests` & `POST /manage/contracts/{schemaName}/{version}/tests` (`UpdateSchemaTestsUseCase`).
+- **Live regression test runs:** `POST /api/contracts/tests/run`, `POST /manage/tests/run`, and `POST /manage/contracts/{schemaName}/{version}/tests/run` (`RunSchemaTestsUseCase`).
 
 ---
 

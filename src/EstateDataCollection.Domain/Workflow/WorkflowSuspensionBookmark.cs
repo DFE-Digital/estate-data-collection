@@ -120,12 +120,16 @@ public sealed record WorkflowSuspensionBookmark
         Guid? executionId,
         string? traceId,
         DateTimeOffset nowUtc,
-        string failureSummary) =>
+        string failureSummary,
+        string? resumedPipelineName = null) =>
         this with
         {
             Status = WorkflowBookmarkStatus.Failed,
             ResumedExecutionId = executionId ?? ResumedExecutionId,
             ResumedTraceId = traceId ?? ResumedTraceId,
+            ResumedPipelineName = string.IsNullOrWhiteSpace(resumedPipelineName)
+                ? ResumedPipelineName
+                : resumedPipelineName.Trim(),
             UpdatedAtUtc = nowUtc,
             CompletedAtUtc = nowUtc,
             FailureSummary = failureSummary

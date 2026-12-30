@@ -13,7 +13,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// <summary>
 /// Deletes a schema version's contract/rules/fixture blobs while keeping .meta.json (State = Deleted)
 /// and .error.json as permanent tombstones so the version key cannot be reused (must push version + 1).
-/// Route: DELETE /api/schemas/{schemaName}/versions/{version:int}
+/// Route: DELETE /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class DeleteSchemaVersionEndpoint(

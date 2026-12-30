@@ -203,7 +203,8 @@ public class FileUploadPreflightAndUseCasesTests
         savedBookmark.Should().NotBeNull();
         savedBookmark!.PipelineName.Should().Be(PipelineNames.FileUploadPreflight);
         savedBookmark.WaitingForEvent.Should().Be(FileAwaitExternalScanWorkflowStep.WaitingEventName);
-        savedBookmark.CorrelationKey.Should().Be(result.Value.File.FileId.ToString());
+        savedBookmark.CorrelationKey.Should().Be(
+            FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(session.SubmissionId, result.Value.File.FileId));
         savedBookmark.Status.Should().Be(WorkflowBookmarkStatus.Suspended);
 
         auditEntry.Should().NotBeNull();

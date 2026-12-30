@@ -14,7 +14,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Admin view of a specific schema version's metadata, fields, rules, and raw JSON schema.
-/// Route: GET /api/schemas/{schemaName}/versions/{version:int}
+/// Route: GET /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class GetAdminSchemaVersionDetailEndpoint(

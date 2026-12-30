@@ -1,0 +1,182 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Pages
+
+<DfeAdminLayout Model="Model.Page">
+    <BeforeMain>
+        <a href="@AppRoutes.AdminUi.WorkflowBookmarks" class="govuk-back-link">Back to workflow bookmarks</a>
+    </BeforeMain>
+    <ChildContent>
+        <ErrorSummary Model="Model.ErrorSummary" />
+
+        @if (Model.ShowStorageDisabledNotice)
+        {
+            <div class="govuk-warning-text govuk-!-margin-bottom-6" id="bookmarks-storage-disabled-notice">
+                <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+                <strong class="govuk-warning-text__text">
+                    <span class="govuk-visually-hidden">Warning</span>
+                    Workflow bookmark storage is currently using the Null provider. Configure Azure Blob Storage to inspect persisted bookmarks.
+                </strong>
+            </div>
+        }
+
+        @if (Model.HasDetail)
+        {
+            <div class="govuk-grid-row">
+                <div class="govuk-grid-column-two-thirds">
+                    <span class="govuk-caption-l">@Model.PipelineName</span>
+                    <h1 class="govuk-heading-xl govuk-!-margin-bottom-6">@Model.Heading</h1>
+
+                    <dl class="govuk-summary-list govuk-!-margin-bottom-8" id="workflow-bookmark-summary">
+                        <div class="govuk-summary-list__row">
+                            <dt class="govuk-summary-list__key">Status</dt>
+                            <dd class="govuk-summary-list__value">
+                                <strong class="@Model.StatusTagCssClass">@Model.StatusBadgeText</strong>
+                                @if (Model.HasStatusDetailText)
+                                {
+                                    <span class="dfe-status-detail">@Model.StatusDetailText</span>
+                                }
+                            </dd>
+                        </div>
+                        <div class="govuk-summary-list__row">
+                            <dt class="govuk-summary-list__key">Paused</dt>
+                            <dd class="govuk-summary-list__value">@Model.PausedAtDisplay</dd>
+                        </div>
+                        @if (Model.HasCompletedAt)
+                        {
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Completed</dt>
+                                <dd class="govuk-summary-list__value">@Model.CompletedAtDisplay</dd>
+                            </div>
+                        }
+                        @if (Model.HasWaitingForEvent)
+                        {
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Waiting for</dt>
+                                <dd class="govuk-summary-list__value">@Model.WaitingForEvent</dd>
+                            </div>
+                        }
+                        @if (Model.HasResumedPipeline)
+                        {
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Continuation pipeline</dt>
+                                <dd class="govuk-summary-list__value">
+                                    <code class="dfe-code-badge">@Model.ResumedPipelineName</code>
+                                </dd>
+                            </div>
+                        }
+                        @if (Model.HasOrgKey)
+                        {
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Organisation</dt>
+                                <dd class="govuk-summary-list__value">
+                                    <a href="@Model.OrgSubmissionsUrl" class="govuk-link">@Model.OrgKey</a>
+                                </dd>
+                            </div>
+                        }
+                        @if (Model.HasSubmission)
+                        {
+                            <div class="govuk-summary-list__row">
+                                <dt class="govuk-summary-list__key">Submission</dt>
+                                <dd class="govuk-summary-list__value">
+                                    <a href="@Model.SubmissionFilesUrl" class="govuk-link">
+                                        @Model.ShortSubmissionId<span class="govuk-visually-hidden"> (view submission files)</span>
+                                    </a>
+                                </dd>
+                            </div>
+                        }
+                    </dl>
+
+                    @if (Model.HasWorkflowSteps)
+                    {
+                        <section id="workflow-bookmark-steps" class="govuk-!-margin-bottom-6">
+                            <h2 class="govuk-heading-l">Workflow</h2>
+                            <WorkflowStepList Items="Model.WorkflowSteps" />
+                        </section>
+                    }
+
+                    <details class="govuk-details govuk-!-margin-bottom-0" data-module="govuk-details" id="workflow-bookmark-diagnostics">
+                        <summary class="govuk-details__summary">
+                            <span class="govuk-details__summary-text">Diagnostics</span>
+                        </summary>
+                        <div class="govuk-details__text">
+                            @if (Model.HasFailureSummary)
+                            {
+                                <p class="govuk-body">
+                                    <strong>Failure:</strong> @Model.FailureSummary
+                                </p>
+                            }
+                            @if (Model.HasReason)
+                            {
+                                <p class="govuk-body">@Model.Reason</p>
+                            }
+
+                            <dl class="govuk-summary-list govuk-summary-list--no-border dfe-diagnostics-list govuk-!-margin-bottom-4">
+                                <div class="govuk-summary-list__row">
+                                    <dt class="govuk-summary-list__key">Step ID</dt>
+                                    <dd class="govuk-summary-list__value">
+                                        <code class="dfe-code-badge">@Model.SuspendedAtStepId</code>
+                                    </dd>
+                                </div>
+                                <div class="govuk-summary-list__row">
+                                    <dt class="govuk-summary-list__key">Correlation key</dt>
+                                    <dd class="govuk-summary-list__value">
+                                        <code class="dfe-code-badge">@Model.CorrelationKey</code>
+                                    </dd>
+                                </div>
+                                <div class="govuk-summary-list__row">
+                                    <dt class="govuk-summary-list__key">Origin execution</dt>
+                                    <dd class="govuk-summary-list__value">
+                                        <code class="dfe-code-badge">@Model.OriginExecutionIdDisplay</code>
+                                    </dd>
+                                </div>
+                                @if (Model.HasResumedExecutionId)
+                                {
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Resumed execution</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            <code class="dfe-code-badge">@Model.ResumedExecutionIdDisplay</code>
+                                        </dd>
+                                    </div>
+                                }
+                                @if (Model.HasOriginTraceId)
+                                {
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Origin trace ID</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            <div class="dfe-actions-inline">
+                                                <code class="dfe-code-badge">@Model.OriginTraceId</code>
+                                                <button type="button" class="dfe-copy-button" data-copy-text="@Model.OriginTraceId">
+                                                    Copy
+                                                </button>
+                                            </div>
+                                        </dd>
+                                    </div>
+                                }
+                                @if (Model.HasResumedTraceId)
+                                {
+                                    <div class="govuk-summary-list__row">
+                                        <dt class="govuk-summary-list__key">Resumed trace ID</dt>
+                                        <dd class="govuk-summary-list__value">
+                                            <div class="dfe-actions-inline">
+                                                <code class="dfe-code-badge">@Model.ResumedTraceId</code>
+                                                <button type="button" class="dfe-copy-button" data-copy-text="@Model.ResumedTraceId">
+                                                    Copy
+                                                </button>
+                                            </div>
+                                        </dd>
+                                    </div>
+                                }
+                            </dl>
+
+                            <pre class="dfe-code-pre">@Model.RawBookmarkJson</pre>
+                        </div>
+                    </details>
+                </div>
+            </div>
+        }
+    </ChildContent>
+</DfeAdminLayout>
+
+@code {
+    [Parameter, EditorRequired] public WorkflowBookmarkDetailViewModel Model { get; set; } = default!;
+}

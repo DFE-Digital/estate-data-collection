@@ -56,7 +56,7 @@ public sealed class AdminUiSchemaTestsPageIntegrationTests(AzuriteFixture fixtur
         // Assert
         var detailHtml = detailRes.Should().BeOfType<ContentResult>().Subject;
         detailHtml.Content.Should().Contain("View Stored Tests (2)");
-        detailHtml.Content.Should().Contain($"/manage/schemas/{schemaName}/1/tests/run");
+        detailHtml.Content.Should().Contain($"/manage/contracts/{schemaName}/1/tests/run");
         detailHtml.Content.Should().Contain("Active (1 rule)");
 
         var testsHtml = testsPageRes.Should().BeOfType<ContentResult>().Subject;
@@ -171,7 +171,7 @@ public sealed class AdminUiSchemaTestsPageIntegrationTests(AzuriteFixture fixtur
 
         // Assert
         goodUpdateRes.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{Uri.EscapeDataString(schemaName)}/1/tests?notice=updated");
+            .Which.Url.Should().Be($"/manage/contracts/{Uri.EscapeDataString(schemaName)}/1/tests?notice=updated");
 
         var afterUpdateHtml = afterUpdatePageRes.Should().BeOfType<ContentResult>().Subject;
         afterUpdateHtml.StatusCode.Should().Be(StatusCodes.Status200OK);

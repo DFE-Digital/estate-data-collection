@@ -17,11 +17,11 @@ on:
           - Prod
 
 permissions:
-  id-token: write 
+  id-token: write
   contents: read
 
 jobs:
-  
+
   build-sha-and-app:
     name: Build SHA (${{ inputs.commit_sha }})
     runs-on: ubuntu-latest
@@ -30,17 +30,41 @@ jobs:
       full-version: ${{ steps.build.outputs.full-version }}
     services:
       azurite:
-        image: mcr.microsoft.com/azure-storage/azurite:latest
+        image: mcr.microsoft.com/azure-storage/azurite:3.35.0@sha256:647c63a91102a9d8e8000aab803436e1fc85fbb285e7ce830a82ee5d6661cf37
         ports:
           - 10000:10000
           - 10001:10001
           - 10002:10002
 
     steps:
+      - name: Validate Commit SHA Format
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          TARGET_ENV: ${{ inputs.target_environment }}
+        run: |
+          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::Invalid commit_sha '$COMMIT_SHA': must be 7 to 40 hexadecimal characters."
+            exit 1
+          fi
+
       - name: Checkout Target Commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Verify Commit Ancestry on Main (Prod Gate)
+        if: inputs.target_environment == 'Prod'
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          git fetch origin main --depth=200 || true
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" origin/main; then
+            echo "::error::Refusing Prod deployment: commit $COMMIT_SHA is not an ancestor of origin/main."
+            exit 1
+          fi
 
       - name: Setup, Test & Package
         id: build
@@ -51,7 +75,7 @@ jobs:
           commit-sha: ${{ inputs.commit_sha }}
 
       - name: Upload Deployment Artifacts (Public & Admin)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: edc-sha-bundle
           path: |
@@ -68,10 +92,10 @@ jobs:
       url: ${{ steps.deploy-public.outputs.app-url }}
     steps:
       - name: Checkout Actions
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download Build Artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: edc-sha-bundle
 
@@ -86,7 +110,8 @@ jobs:
           resource-group: ${{ vars.AZURE_RESOURCE_GROUP }}
           function-app-name: ${{ vars.AZURE_PUBLIC_FUNCTION_APP_NAME || vars.AZURE_FUNCTION_APP_NAME }}
           package-path: ./edc-functions-public-linux-x64.zip
-          health-path: /api/about
+          health-path: /api/health
+          slot-name: ${{ inputs.target_environment == 'Prod' && vars.AZURE_PROD_DEPLOYMENT_SLOT || '' }}
 
       - name: Deploy Admin Function App to Azure
         id: deploy-admin
@@ -99,4 +124,5 @@ jobs:
           resource-group: ${{ vars.AZURE_RESOURCE_GROUP }}
           function-app-name: ${{ vars.AZURE_ADMIN_FUNCTION_APP_NAME }}
           package-path: ./edc-functions-admin-linux-x64.zip
-          health-path: /manage
+          health-path: /manage/health
+          slot-name: ${{ inputs.target_environment == 'Prod' && vars.AZURE_PROD_DEPLOYMENT_SLOT || '' }}

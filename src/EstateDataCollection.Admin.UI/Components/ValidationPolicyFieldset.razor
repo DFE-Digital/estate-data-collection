@@ -1,0 +1,78 @@
+@using EstateDataCollection.Admin.UI.Models.ViewModels
+@namespace EstateDataCollection.Admin.UI.Components
+
+<fieldset class="govuk-fieldset" data-validation-policy-fieldset="true">
+    <legend class="govuk-fieldset__legend govuk-visually-hidden">
+        Validation &amp; Severity Policy (optional)
+    </legend>
+
+    <div class="govuk-form-group govuk-!-margin-bottom-0">
+        <div class="govuk-radios govuk-radios--small" data-module="govuk-radios">
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="validationPolicyMode-default" name="validationPolicyMode" type="radio" value="default"
+                       checked="@Model.IsDefault" />
+                <label class="govuk-label govuk-radios__label" for="validationPolicyMode-default">
+                    Use contract or environment default
+                </label>
+                <div class="govuk-hint govuk-radios__hint">
+                    Preserves ODCS <code class="dfe-code-badge">failOnMinimumSeverity</code>, <code class="dfe-code-badge">crossSubmissionDraftPolicy</code>, and <code class="dfe-code-badge">numericToleranceOverride</code>.
+                </div>
+            </div>
+
+            <div class="govuk-radios__item">
+                <input class="govuk-radios__input" id="validationPolicyMode-custom" name="validationPolicyMode" type="radio" value="custom"
+                       data-aria-controls="validation-policy-config-panel"
+                       checked="@Model.IsCustom" />
+                <label class="govuk-label govuk-radios__label" for="validationPolicyMode-custom">
+                    Configure custom validation &amp; severity policy
+                </label>
+            </div>
+
+            <div class="@Model.ConditionalPanelClass" id="validation-policy-config-panel">
+                <div class="govuk-grid-row">
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="validationPolicyFailOnMinimumSeverity">
+                                Fail-on minimum severity
+                            </label>
+                            <select class="govuk-select dfe-select-full" id="validationPolicyFailOnMinimumSeverity" name="validationPolicyFailOnMinimumSeverity">
+                                @foreach (var option in Model.FailOnMinimumSeverityOptions)
+                                {
+                                    <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group">
+                            <label class="govuk-label govuk-label--s" for="validationPolicyCrossSubmissionDraftPolicy">
+                                Cross-submission draft policy
+                            </label>
+                            <select class="govuk-select dfe-select-full" id="validationPolicyCrossSubmissionDraftPolicy" name="validationPolicyCrossSubmissionDraftPolicy">
+                                @foreach (var option in Model.CrossSubmissionDraftPolicyOptions)
+                                {
+                                    <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="govuk-form-group govuk-!-margin-bottom-0">
+                    <label class="govuk-label govuk-label--s" for="validationPolicyNumericToleranceOverride">
+                        Numeric tolerance override (optional)
+                    </label>
+                    <div class="govuk-hint">
+                        Non-negative decimal (e.g. <code class="dfe-code-badge">0.005</code>). Blank inherits environment tolerance.
+                    </div>
+                    <input class="govuk-input govuk-input--width-10" id="validationPolicyNumericToleranceOverride" name="validationPolicyNumericToleranceOverride"
+                           type="text" inputmode="decimal" value="@Model.NumericToleranceOverrideInput" />
+                </div>
+            </div>
+        </div>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public ValidationPolicyFieldsetViewModel Model { get; set; } = default!;
+}

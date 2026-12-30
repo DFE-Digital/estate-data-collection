@@ -35,13 +35,13 @@ public sealed class AppRoutesTests
         submissionDetail.Should().Be($"/manage/submissions/{submissionId}");
         filteredDefault.Should().Be("/manage/submissions");
         filteredFull.Should().Be("/manage/submissions?schemaName=cdc%20survey&version=2&status=Draft&q=oak%20%26%20pine");
-        schemaVersions.Should().Be("/manage/schemas/school%20site");
-        schemaDetail.Should().Be("/manage/schemas/school%20site/3/details");
-        schemaDetailNotice.Should().Be("/manage/schemas/school%20site/3/details?notice=saved%20ok");
-        schemaTests.Should().Be("/manage/schemas/school%20site/3/tests");
-        schemaTestsNotice.Should().Be("/manage/schemas/school%20site/3/tests?notice=updated");
-        schemaTestsRun.Should().Be("/manage/schemas/school%20site/3/tests/run");
-        schemaSchedule.Should().Be("/manage/schemas/school%20site/3/schedule");
+        schemaVersions.Should().Be("/manage/contracts/school%20site");
+        schemaDetail.Should().Be("/manage/contracts/school%20site/3/details");
+        schemaDetailNotice.Should().Be("/manage/contracts/school%20site/3/details?notice=saved%20ok");
+        schemaTests.Should().Be("/manage/contracts/school%20site/3/tests");
+        schemaTestsNotice.Should().Be("/manage/contracts/school%20site/3/tests?notice=updated");
+        schemaTestsRun.Should().Be("/manage/contracts/school%20site/3/tests/run");
+        schemaSchedule.Should().Be("/manage/contracts/school%20site/3/schedule");
     }
 
     [Fact]
@@ -56,10 +56,10 @@ public sealed class AppRoutesTests
         var updateTests = AppRoutes.AdminApi.UpdateSchemaTests("edc payload", 1);
 
         // Assert
-        schemas.Should().Be("/api/schemas");
-        detail.Should().Be("/api/schemas/edc%20payload/versions/1");
-        schedule.Should().Be("/api/schemas/edc%20payload/versions/1/schedule");
-        updateTests.Should().Be("/api/schemas/edc%20payload/versions/1/tests");
+        schemas.Should().Be("/api/contracts");
+        detail.Should().Be("/api/contracts/edc%20payload/versions/1");
+        schedule.Should().Be("/api/contracts/edc%20payload/versions/1/schedule");
+        updateTests.Should().Be("/api/contracts/edc%20payload/versions/1/tests");
     }
 
     [Fact]

@@ -81,8 +81,14 @@ public sealed partial class BlobSchemaRegistry
         rawSchemaJson ??= await TryLoadCompanionAsync(draftContainer, basePrefix, [".schema.json"], consumedBlobs, cancellationToken);
         rawRulesJson ??= await TryLoadCompanionAsync(draftContainer, basePrefix, [".rules.json"], consumedBlobs, cancellationToken);
         rawOdcsYaml ??= await TryLoadCompanionAsync(draftContainer, basePrefix, [".odcs.yaml", ".odcs.yml", ".yaml", ".yml"], consumedBlobs, cancellationToken);
+        var rawReferenceDataYaml = await TryLoadCompanionAsync(
+            draftContainer,
+            basePrefix,
+            [".reference-data.yaml", ".reference-data.yml"],
+            consumedBlobs,
+            cancellationToken);
 
-        var metaLoadResult = await TryLoadDraftIdentifierConfigAsync(
+        var metaLoadResult = await TryLoadDraftMetaSidecarAsync(
             draftContainer,
             $"{basePrefix}.meta.json",
             consumedBlobs,
@@ -99,6 +105,8 @@ public sealed partial class BlobSchemaRegistry
             return metaLoadResult.Error;
         }
 
+        var (identifierConfig, sidecarValidationPolicy, sidecarFilePolicy) = metaLoadResult.Value;
+
         var validFixtures = await TryLoadFixturesAsync(draftContainer, $"{basePrefix}.valid.json", consumedBlobs, cancellationToken);
         var invalidFixtures = await TryLoadFixturesAsync(draftContainer, $"{basePrefix}.invalid.json", consumedBlobs, cancellationToken);
 
@@ -113,9 +121,14 @@ public sealed partial class BlobSchemaRegistry
             SampleInvalidFixtures: invalidFixtures,
             ConsumedDraftBlobPaths: consumedBlobs,
             IsIgnoredCompanionBlob: false,
-            IdentifierConfig: metaLoadResult.Value,
+            IdentifierConfig: identifierConfig,
             Group: pathGroup,
-            PathSemanticVersion: pathSemanticVersion);
+            PathSemanticVersion: pathSemanticVersion)
+        {
+            RawReferenceDataYaml = rawReferenceDataYaml,
+            SidecarValidationPolicy = sidecarValidationPolicy,
+            SidecarFilePolicy = sidecarFilePolicy
+        };
     }
 
     public async Task<Result> CompleteDraftIngestionAsync(
@@ -167,7 +180,7 @@ public sealed partial class BlobSchemaRegistry
                 errors
             };
 
-            var errorJson = JsonSerializer.Serialize(diagnosticPayload, new JsonSerializerOptions { WriteIndented = true });
+            var errorJson = JsonSerializer.Serialize(diagnosticPayload, IndentedJsonOptions);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(errorJson));
             errorBlobUpload = await errorBlob.UploadAsync(stream, new BlobUploadOptions
             {
@@ -222,7 +235,7 @@ public sealed partial class BlobSchemaRegistry
         return null;
     }
 
-    private static async Task<Result<SchemaIdentifierConfig?>> TryLoadDraftIdentifierConfigAsync(
+    private static async Task<Result<(SchemaIdentifierConfig? IdentifierConfig, SchemaValidationPolicy? ValidationPolicy, SchemaFilePolicy? FilePolicy)>> TryLoadDraftMetaSidecarAsync(
         BlobContainerClient draftContainer,
         string metaBlobPath,
         List<string> consumedBlobs,
@@ -231,7 +244,7 @@ public sealed partial class BlobSchemaRegistry
         var blob = draftContainer.GetBlobClient(metaBlobPath);
         if (!await blob.ExistsAsync(cancellationToken))
         {
-            return (SchemaIdentifierConfig?)null;
+            return ((SchemaIdentifierConfig?)null, (SchemaValidationPolicy?)null, (SchemaFilePolicy?)null);
         }
 
         var raw = (await blob.DownloadContentAsync(cancellationToken)).Value.Content.ToString();
@@ -239,7 +252,7 @@ public sealed partial class BlobSchemaRegistry
 
         if (string.IsNullOrWhiteSpace(raw))
         {
-            return (SchemaIdentifierConfig?)null;
+            return ((SchemaIdentifierConfig?)null, (SchemaValidationPolicy?)null, (SchemaFilePolicy?)null);
         }
 
         try
@@ -253,30 +266,46 @@ public sealed partial class BlobSchemaRegistry
             }
 
             JsonNode? configNode = null;
+            JsonNode? validationPolicyNode = null;
+            JsonNode? filePolicyNode = null;
+
             foreach (var kvp in obj)
             {
                 if (string.Equals(kvp.Key, "identifierConfig", StringComparison.OrdinalIgnoreCase))
                 {
                     configNode = kvp.Value;
-                    break;
+                }
+                else if (string.Equals(kvp.Key, "validationPolicy", StringComparison.OrdinalIgnoreCase))
+                {
+                    validationPolicyNode = kvp.Value;
+                }
+                else if (string.Equals(kvp.Key, "filePolicy", StringComparison.OrdinalIgnoreCase))
+                {
+                    filePolicyNode = kvp.Value;
                 }
             }
 
+            SchemaIdentifierConfig? identifierConfig = null;
             if (configNode is not null)
             {
-                return configNode.Deserialize<SchemaIdentifierConfig>(JsonOptions);
+                identifierConfig = configNode.Deserialize<SchemaIdentifierConfig>(JsonOptions);
             }
-
-            var hasDirectFields = obj.Any(kvp =>
-                string.Equals(kvp.Key, "type", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(kvp.Key, "jsonPointer", StringComparison.OrdinalIgnoreCase));
-
-            if (hasDirectFields)
+            else
             {
-                return obj.Deserialize<SchemaIdentifierConfig>(JsonOptions);
+                var hasDirectFields = obj.Any(kvp =>
+                    string.Equals(kvp.Key, "type", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(kvp.Key, "jsonPointer", StringComparison.OrdinalIgnoreCase));
+
+                if (hasDirectFields)
+                {
+                    identifierConfig = obj.Deserialize<SchemaIdentifierConfig>(JsonOptions);
+                }
             }
 
-            return (SchemaIdentifierConfig?)null;
+            var validationPolicy = validationPolicyNode?.Deserialize<SchemaValidationPolicy>(JsonOptions);
+            var filePolicy = filePolicyNode?.Deserialize<SchemaFilePolicy>(JsonOptions);
+
+            return (identifierConfig, validationPolicy, filePolicy);
         }
         catch (Exception ex)
         {

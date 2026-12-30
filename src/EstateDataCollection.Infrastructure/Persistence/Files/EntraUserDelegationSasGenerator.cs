@@ -145,7 +145,11 @@ public sealed class EntraUserDelegationSasGenerator(
 
             var key = response.Value;
             var cacheMinutes = Math.Clamp(fileOptions.Value.UserDelegationKeyCacheMinutes, 5, 110);
-            memoryCache.Set(cacheKey, key, TimeSpan.FromMinutes(cacheMinutes));
+            memoryCache.Set(cacheKey, key, new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(cacheMinutes),
+                Size = 1
+            });
             instrumentation.UserDelegationKeyRefreshed(blobServiceClient.AccountName, key.SignedExpiresOn, cacheMinutes);
             return key;
         }

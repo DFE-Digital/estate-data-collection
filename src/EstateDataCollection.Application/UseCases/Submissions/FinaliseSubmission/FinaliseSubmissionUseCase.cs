@@ -1,7 +1,17 @@
+using System.Text.Json;
+using EstateDataCollection.Application.Abstraction;
+using EstateDataCollection.Application.Abstraction.Dialects;
+using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Files;
+using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
+using EstateDataCollection.Application.Abstraction.Workflow;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Options;
+using EstateDataCollection.Application.Models.Submissions;
+using EstateDataCollection.Application.UseCases.Workflow.ProcessWorkflowOutbox;
+using EstateDataCollection.Application.Validation.Dialects;
+using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Engine.Resolvers;
 using EstateDataCollection.Application.Workflow.Events;
@@ -10,7 +20,9 @@ using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
+using EstateDataCollection.Domain.Workflow;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
@@ -23,9 +35,17 @@ public class FinaliseSubmissionUseCase(
     FinaliseSubmissionUseCaseInstrumentation instrumentation,
     IPipelineDispatcher pipelineDispatcher,
     ISubmissionFileReadinessEvaluator? fileReadinessEvaluator = null,
-    ISubmissionFileStore? submissionFileStore = null
+    ISubmissionFileStore? submissionFileStore = null,
+    IActorContext? actorContext = null,
+    IContractDialectRegistry? dialectRegistry = null,
+    ISubmissionDraftAssembler? draftAssembler = null,
+    IWorkflowOutboxStore? outboxStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<FinaliseSubmissionResult, FinaliseSubmissionRequest>
 {
+    private readonly ISubmissionDraftAssembler _draftAssembler =
+        draftAssembler ?? new SubmissionDraftAssembler(evaluationService, dialectRegistry ?? ContractDialectRegistry.Default);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     public async Task<Result<FinaliseSubmissionResult>> ExecuteAsync(FinaliseSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -50,12 +70,18 @@ public class FinaliseSubmissionUseCase(
         }
 
         var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-        var draftPayload = await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken);
 
-        if (draftPayload.IsFailure)
+        // When no timestamped draft chunks exist, verify the legacy/single draft.json exists before schema resolution
+        // (preserving missing-draft behaviour when a session has no draft yet).
+        Result<string>? preloadedSingleDraft = null;
+        if (inventory.Count == 0)
         {
-            instrumentation.DraftPayloadMissing(request.SubmissionId);
-            return draftPayload.Error;
+            preloadedSingleDraft = await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken);
+            if (preloadedSingleDraft.IsFailure)
+            {
+                instrumentation.DraftPayloadMissing(request.SubmissionId);
+                return preloadedSingleDraft.Error;
+            }
         }
 
         var resolvedSchema = await evaluationService.ResolveSchemaForSessionAsync(
@@ -109,8 +135,38 @@ public class FinaliseSubmissionUseCase(
             }
         }
 
+        var assembled = await _draftAssembler.AssembleStoredDraftAsync(
+            request.SubmissionId,
+            inventory,
+            preloadedSingleDraft,
+            resolvedSchema.Value,
+            session.Value,
+            actorContext,
+            isFinalise: true,
+            tolerateNormalisationFailure: false,
+            cancellationToken: cancellationToken);
+
+        if (assembled.IsFailure)
+        {
+            if (assembled.Error.ValidationErrors is { Count: > 0 })
+            {
+                ExecutionScope.Current?.SetAuditContext(
+                    validationErrors: assembled.Error.ValidationErrors,
+                    message: assembled.Error.Description);
+            }
+            else
+            {
+                instrumentation.DraftPayloadMissing(request.SubmissionId);
+            }
+
+            return assembled.Error;
+        }
+
+        var effectiveDraftPayload = assembled.Value.EffectivePayloadJson;
+        var canonicalPayloadOverride = assembled.Value.CanonicalPayloadOverride;
+
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
-            draftPayload.Value,
+            effectiveDraftPayload,
             resolvedSchema.Value,
             session.Value,
             WorkflowOperationKind.SubmissionFinalise,
@@ -165,39 +221,24 @@ public class FinaliseSubmissionUseCase(
                 validationPolicy,
                 validationOptions.Value,
                 groupProfile) &&
-            IsOperationPermittedForStep(
+            SubmissionDraftPolicyHelper.IsOperationPermittedForStep(
                 validationPolicy,
                 CrossSubmissionEnrichmentWorkflowStep.Address,
                 WorkflowOperationKind.SubmissionFinalise);
 
         var promotion = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => !string.IsNullOrWhiteSpace(effectiveSemVer)
-                ? infrastructure.PromoteToProcessedAsync(
-                    session.Value.SubmissionId,
-                    extractedIdentifier?.Type,
-                    extractedIdentifier?.Value,
-                    session.Value.SchemaName,
-                    effectiveVersion,
-                    isCrossSubmissionEnabled,
-                    effectiveSemVer,
-                    cancellationToken)
-                : isCrossSubmissionEnabled
-                    ? infrastructure.PromoteToProcessedAsync(
-                        session.Value.SubmissionId,
-                        extractedIdentifier?.Type,
-                        extractedIdentifier?.Value,
-                        session.Value.SchemaName,
-                        effectiveVersion,
-                        updateIdentifierIndex: true,
-                        cancellationToken)
-                    : infrastructure.PromoteToProcessedAsync(
-                        session.Value.SubmissionId,
-                        extractedIdentifier?.Type,
-                        extractedIdentifier?.Value,
-                        session.Value.SchemaName,
-                        effectiveVersion,
-                        cancellationToken),
+            () => infrastructure.PromoteAsync(
+                new PromoteSubmissionCommand(
+                    SubmissionId: session.Value.SubmissionId,
+                    IdentifierType: extractedIdentifier?.Type,
+                    IdentifierValue: extractedIdentifier?.Value,
+                    SchemaName: session.Value.SchemaName,
+                    SchemaVersion: effectiveVersion,
+                    UpdateIdentifierIndex: isCrossSubmissionEnabled,
+                    ResolvedSemanticVersion: effectiveSemVer,
+                    OverridePayloadJson: canonicalPayloadOverride),
+                cancellationToken),
             _ => new ProcessStepDetails(Summary: SubmissionMessages.PromotedMergedDraftSummary));
 
         if (promotion.IsFailure)
@@ -231,13 +272,19 @@ public class FinaliseSubmissionUseCase(
             effectiveVersion,
             promotion.Value);
 
-        await pipelineDispatcher.DispatchEventAsync(
-            new SubmissionFinalisedEvent(
-                SubmissionId: session.Value.SubmissionId,
-                SchemaName: session.Value.SchemaName,
-                SchemaVersion: effectiveVersion,
-                SchemaGroup: session.Value.SchemaGroup,
-                ProcessedBlobUri: promotion.Value),
+        var finalisedNow = _timeProvider.GetUtcNow();
+        var finalisedEvent = new SubmissionFinalisedEvent(
+            SubmissionId: session.Value.SubmissionId,
+            SchemaName: session.Value.SchemaName,
+            SchemaVersion: effectiveVersion,
+            SchemaGroup: session.Value.SchemaGroup,
+            ProcessedBlobUri: promotion.Value);
+
+        await DispatchOrEnqueueOutboxAsync(
+            WorkflowOutboxEventTypes.SubmissionFinalised,
+            finalisedEvent,
+            session.Value.SubmissionId,
+            finalisedNow,
             cancellationToken);
 
         if (submissionFileStore is not null)
@@ -250,13 +297,18 @@ public class FinaliseSubmissionUseCase(
                     var env = rec.Envelope;
                     if (env.Status == SubmissionFileStatus.Promoted && !string.IsNullOrWhiteSpace(env.ProcessedBlobName))
                     {
-                        await pipelineDispatcher.DispatchEventAsync(
-                            new FilePromotedEvent(
-                                SubmissionId: session.Value.SubmissionId,
-                                FileId: env.FileId,
-                                ProcessedBlobName: env.ProcessedBlobName,
-                                Sha256: env.OriginalSha256 ?? string.Empty,
-                                ActualSizeBytes: env.EffectiveSizeBytes),
+                        var filePromotedEvent = new FilePromotedEvent(
+                            SubmissionId: session.Value.SubmissionId,
+                            FileId: env.FileId,
+                            ProcessedBlobName: env.ProcessedBlobName,
+                            Sha256: env.OriginalSha256 ?? string.Empty,
+                            ActualSizeBytes: env.EffectiveSizeBytes);
+
+                        await DispatchOrEnqueueOutboxAsync(
+                            WorkflowOutboxEventTypes.FilePromoted,
+                            filePromotedEvent,
+                            session.Value.SubmissionId,
+                            finalisedNow,
                             cancellationToken);
                     }
                 }
@@ -269,25 +321,45 @@ public class FinaliseSubmissionUseCase(
             effectiveVersion,
             SubmissionLifecycleState.Finalised,
             promotion.Value,
-            DateTimeOffset.UtcNow,
+            finalisedNow,
             Identifier: extractedIdentifier?.Value,
             IdentifierType: extractedIdentifier?.Type,
             Issues: evaluation.Value.EffectiveIssues
         );
     }
 
-    private static bool IsOperationPermittedForStep(
-        Domain.Schema.SchemaValidationPolicy policy,
-        string stepAddress,
-        WorkflowOperationKind operationKind)
+    private async Task DispatchOrEnqueueOutboxAsync<TEvent>(
+        string eventType,
+        TEvent evt,
+        Guid submissionId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken) where TEvent : EstateDataCollection.Application.Abstraction.IEvent
     {
-        if (!policy.TryGetStepPolicy(stepAddress, out var stepPolicy) ||
-            stepPolicy?.Operations is not { Count: > 0 } allowedOperations)
+        try
         {
-            return true;
+            var dispatchResult = await pipelineDispatcher.DispatchEventAsync(evt, cancellationToken);
+            if (dispatchResult is { IsFailure: true } && outboxStore is not null)
+            {
+                await outboxStore.EnqueueAsync(
+                    WorkflowOutboxEntry.CreatePending(
+                        eventType,
+                        JsonSerializer.Serialize(evt),
+                        utcNow,
+                        submissionId,
+                        dispatchResult.Error.Description ?? dispatchResult.Error.Code),
+                    cancellationToken);
+            }
         }
-
-        var operationName = operationKind.ToString();
-        return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
+        catch (Exception ex) when (ex is not OperationCanceledException && outboxStore is not null)
+        {
+            await outboxStore.EnqueueAsync(
+                WorkflowOutboxEntry.CreatePending(
+                    eventType,
+                    JsonSerializer.Serialize(evt),
+                    utcNow,
+                    submissionId,
+                    ex.Message),
+                cancellationToken);
+        }
     }
 }

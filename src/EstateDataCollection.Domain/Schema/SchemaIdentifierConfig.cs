@@ -34,6 +34,12 @@ public sealed record SchemaIdentifierConfig
     public string? JsonPointer { get; init; }
 
     /// <summary>
+    /// Optional indirect array lookup configuration for schemas where the identifier lives on an array
+    /// element matched by key (e.g. matching <c>/entities[].entityId == /rootEntityId</c> and reading <c>businessKey</c>).
+    /// </summary>
+    public IndirectIdentifierLookup? IndirectLookup { get; init; }
+
+    /// <summary>
     /// Automatically derived from the JSON Schema's 'required' declaration along <see cref="JsonPointer"/>
     /// (falling back to ValidationOptions.RequireIdentifierOnFinalise when schema metadata is unavailable).
     /// </summary>
@@ -59,7 +65,7 @@ public sealed record SchemaIdentifierConfig
 
         if (IsDisabled)
         {
-            if (!string.IsNullOrWhiteSpace(JsonPointer))
+            if (!string.IsNullOrWhiteSpace(JsonPointer) || IndirectLookup is not null)
             {
                 return Error.Validation(
                     ErrorCodes.SchemaInvalidIdentifierConfig,
@@ -87,6 +93,15 @@ public sealed record SchemaIdentifierConfig
                 [new ValidationError("identifierConfig.jsonPointer", DomainMessages.IdentifierPointerInvalidWithExamples(JsonPointer))]);
         }
 
+        if (IndirectLookup is not null)
+        {
+            var lookupRes = IndirectLookup.ValidateDefinition();
+            if (lookupRes.IsFailure)
+            {
+                return lookupRes;
+            }
+        }
+
         return Result.Success();
     }
 
@@ -100,6 +115,7 @@ public sealed record SchemaIdentifierConfig
             {
                 Type = NoneType,
                 JsonPointer = null,
+                IndirectLookup = null,
                 Required = false
             };
         }
@@ -122,7 +138,8 @@ public sealed record SchemaIdentifierConfig
         return this with
         {
             Type = trimmedType,
-            JsonPointer = pointer
+            JsonPointer = pointer,
+            IndirectLookup = IndirectLookup?.Normalise()
         };
     }
 

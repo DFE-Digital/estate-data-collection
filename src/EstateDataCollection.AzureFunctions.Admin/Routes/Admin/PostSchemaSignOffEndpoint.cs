@@ -1,6 +1,7 @@
 using EstateDataCollection.Admin.UI.Models.ViewModels;
 using EstateDataCollection.Admin.UI.Pages;
 using EstateDataCollection.Admin.UI.Rendering;
+using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Models.Schemas;
 using EstateDataCollection.Application.UseCases;
 using EstateDataCollection.Application.UseCases.Schemas.GetSchemaDetail;
@@ -11,6 +12,7 @@ using EstateDataCollection.Common.Web.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EstateDataCollection.AzureFunctions.Admin.Routes.Admin;
 
@@ -35,7 +37,13 @@ public sealed class PostSchemaSignOffEndpoint(
         InstrumentInvoked(EndpointName, $"{schemaName} v{version}");
 
         var form = await ReadFormSafeAsync(http, cancellationToken);
-        var signedOffBy = form["signedOffBy"].ToString().Trim();
+        // Security (M-02): Derive sign-off identity from authenticated Entra principal rather than trusting
+        // caller-supplied form fields (falls back to form input only in unauthenticated local development).
+        var userContext = http.HttpContext?.RequestServices?.GetService<IUserContext>();
+        var authenticatedIdentity = userContext is { IsAuthenticated: true }
+            ? FirstNonEmpty(userContext.Email, userContext.DisplayName, userContext.UserId)
+            : null;
+        var signedOffBy = authenticatedIdentity ?? form["signedOffBy"].ToString().Trim();
         if (string.IsNullOrWhiteSpace(signedOffBy))
         {
             signedOffBy = "admin-ui";
@@ -76,5 +84,18 @@ public sealed class PostSchemaSignOffEndpoint(
         return new RedirectResult(
             AppRoutes.AdminUi.SchemaDetail(schemaName, version, notice: "signedoff"),
             permanent: false);
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+    {
+        foreach (var v in values)
+        {
+            if (!string.IsNullOrWhiteSpace(v))
+            {
+                return v.Trim();
+            }
+        }
+
+        return null;
     }
 }

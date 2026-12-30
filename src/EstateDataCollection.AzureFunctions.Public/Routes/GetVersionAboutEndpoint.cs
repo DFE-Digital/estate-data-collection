@@ -38,14 +38,7 @@ public sealed class GetVersionAboutEndpoint(
     /// <param name="Sha">Git commit SHA associated with this deployment.</param>
     /// <param name="Environment">Active Azure Functions hosting environment name.</param>
     /// <param name="ServerUtc">Current server UTC timestamp.</param>
-    /// <param name="ActorId">Stable non-secret caller identifier when authenticated; omitted for anonymous callers.</param>
-    /// <param name="ActorName">Friendly caller or consumer organisation name when authenticated and known.</param>
-    /// <param name="AuthenticationType">Authentication scheme resolved for the request when authenticated.</param>
-    /// <param name="AuthMechanic">Primary authentication mechanic (OAuth2 or SubscriptionKey) when authenticated.</param>
-    /// <param name="SubscriptionId">FaUAPI / APIM subscription identifier when present.</param>
-    /// <param name="SubscriptionName">FaUAPI / APIM subscription display name when present.</param>
-    /// <param name="Roles">Application roles granted to the authenticated OAuth 2.0 principal when present.</param>
-    /// <param name="Scopes">Delegated OAuth 2.0 scopes granted to the authenticated principal when present.</param>
+    /// <param name="Actor">Non-secret details about the authenticated caller when credentials are supplied; omitted for anonymous callers.</param>
     public sealed record VersionAboutPayload(
         string Service,
         string Version,

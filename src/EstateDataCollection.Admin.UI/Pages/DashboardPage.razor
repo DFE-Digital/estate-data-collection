@@ -14,9 +14,13 @@
                 Inspect registered JSON Schema and ODCS v3 data contracts, verify quality rules (JsonLogic &amp; CEL), and manage activation windows.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
-            <div class="dfe-actions-inline" style="justify-content: flex-end;">
-                <form method="post" action="@AppRoutes.AdminUi.RunAllTests" style="display: inline-block; margin: 0;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
+            <div class="dfe-actions-inline dfe-actions-inline--end">
+                <form method="post" action="@AppRoutes.AdminUi.RunAllTests" class="dfe-form-inline">
+                    @if (Model.Page.HasCsrfToken)
+                    {
+                        <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                    }
                     <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                         Run All Schema Tests
                     </button>

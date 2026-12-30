@@ -11,7 +11,7 @@
                 Inspect individual draft and finalised survey submissions, uploaded chunks, merged payloads, and full audit trails.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
             <a href="@AppRoutes.AdminUi.Statistics" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                 View Statistics
             </a>
@@ -23,7 +23,7 @@
             <div class="govuk-grid-column-one-quarter">
                 <div class="govuk-form-group">
                     <label class="govuk-label" for="schemaName">Schema family</label>
-                    <select class="govuk-select" id="schemaName" name="schemaName" style="width: 100%;">
+                    <select class="govuk-select dfe-select-full" id="schemaName" name="schemaName">
                         <option value="">All schemas</option>
                         @foreach (var opt in Model.SchemaOptions)
                         {
@@ -35,7 +35,7 @@
             <div class="govuk-grid-column-one-quarter">
                 <div class="govuk-form-group">
                     <label class="govuk-label" for="status">State</label>
-                    <select class="govuk-select" id="status" name="status" style="width: 100%;">
+                    <select class="govuk-select dfe-select-full" id="status" name="status">
                         @foreach (var opt in Model.StatusOptions)
                         {
                             <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>
@@ -46,7 +46,7 @@
             <div class="govuk-grid-column-one-quarter">
                 <div class="govuk-form-group">
                     <label class="govuk-label" for="orgKey">Organisation</label>
-                    <select class="govuk-select" id="orgKey" name="orgKey" style="width: 100%;">
+                    <select class="govuk-select dfe-select-full" id="orgKey" name="orgKey">
                         <option value="">All organisations</option>
                         @foreach (var opt in Model.OrgOptions)
                         {
@@ -62,7 +62,7 @@
                 </div>
             </div>
         </div>
-        @if (!string.IsNullOrWhiteSpace(Model.SelectedVersionDisplay))
+        @if (Model.HasSelectedVersion)
         {
             <input type="hidden" name="version" value="@Model.SelectedVersionDisplay" />
         }

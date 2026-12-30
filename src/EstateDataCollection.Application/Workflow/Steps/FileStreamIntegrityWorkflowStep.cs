@@ -158,7 +158,7 @@ public sealed class FileStreamIntegrityWorkflowStep(
         {
             var spoolDir = Path.Combine(Path.GetTempPath(), "edc-file-triage");
             Directory.CreateDirectory(spoolDir);
-            tempPath = Path.Combine(spoolDir, $"{envelope.FileId:N}.bin");
+            tempPath = Path.Combine(spoolDir, $"{envelope.FileId:N}_{Guid.NewGuid():N}.bin");
             targetStream = new FileStream(
                 tempPath,
                 FileMode.Create,

@@ -103,7 +103,7 @@ public sealed class AdminUiSchemaLifecycleTombstoneTests(AzuriteFixture fixture)
 
         // Assert
         deleteRes.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{schemaName}/1/details?notice=deleted");
+            .Which.Url.Should().Be($"/manage/contracts/{schemaName}/1/details?notice=deleted");
 
         var deletedHtml = WebUtility.HtmlDecode(detailRes.Should().BeOfType<ContentResult>().Subject.Content!);
         deletedHtml.Should().Contain("id=\"schema-deleted-tombstone\"");
@@ -147,7 +147,7 @@ public sealed class AdminUiSchemaLifecycleTombstoneTests(AzuriteFixture fixture)
         unvalidatedHtml.Should().NotContain("Manage Schedule & Lifecycle");
 
         signOffRes.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be($"/manage/schemas/{schemaName}/2/details?notice=signedoff");
+            .Which.Url.Should().Be($"/manage/contracts/{schemaName}/2/details?notice=signedoff");
 
         var signedOffHtml = WebUtility.HtmlDecode(signedOffDetailRes.Should().BeOfType<ContentResult>().Subject.Content!);
         signedOffHtml.Should().Contain("qa.reviewer@education.gov.uk");

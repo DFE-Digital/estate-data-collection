@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Submissions;
@@ -19,13 +20,47 @@ public class CreateSubmissionUseCase(
     ISubmissionInfrastructure infrastructure,
     IOptions<ContractGroupOptions> contractGroupOptions,
     CreateSubmissionUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    IActorContext? actorContext = null,
+    IIdempotencyStore? idempotencyStore = null,
+    TimeProvider? timeProvider = null
 ) : IUseCase<CreateSubmissionResult, CreateSubmissionRequest>
 {
+    private const string IdempotencyScope = "create-submission";
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
     public async Task<Result<CreateSubmissionResult>> ExecuteAsync(CreateSubmissionRequest request,
         CancellationToken cancellationToken = default)
     {
         instrumentation.CreatingSubmissionSession(request.SchemaName, request.Version);
+
+        var ownerScopeKey = actorContext is { IsAuthenticated: true }
+            ? actorContext.GetOwnerOrganisationKey()
+            : "anonymous";
+        var requestFingerprint = $"{request.SchemaName.Trim().ToLowerInvariant()}:{request.Version?.ToString() ?? "active"}";
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var existingIdem = await idempotencyStore.TryGetAsync(
+                IdempotencyScope,
+                ownerScopeKey,
+                request.IdempotencyKey,
+                cancellationToken);
+            if (existingIdem is { IsSuccess: true, Value: { } cachedRecord })
+            {
+                if (!string.Equals(cachedRecord.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
+                {
+                    return Error.Conflict(ErrorCodes.IdempotencyKeyConflict);
+                }
+
+                var replayed = JsonSerializer.Deserialize<CreateSubmissionResult>(cachedRecord.ResponseJson);
+                if (replayed is not null)
+                {
+                    return replayed;
+                }
+            }
+        }
+
+        var now = _timeProvider.GetUtcNow();
 
         var schemaResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SchemaResolution,
@@ -36,7 +71,7 @@ public class CreateSubmissionUseCase(
                 {
                     return await registry.ResolveActiveSchemaAsync(
                         request.SchemaName,
-                        DateTimeOffset.UtcNow,
+                        now,
                         targetGroup,
                         cancellationToken);
                 }
@@ -61,7 +96,7 @@ public class CreateSubmissionUseCase(
                     return Result<ResolvedSchema>.Failure(Error.Validation(ErrorCodes.SchemaRetired));
                 }
 
-                if (!meta.CanAcceptTrafficAt(DateTimeOffset.UtcNow))
+                if (!meta.CanAcceptTrafficAt(now))
                 {
                     return Result<ResolvedSchema>.Failure(Error.Validation(
                         ErrorCodes.SchemaNotActive,
@@ -133,11 +168,25 @@ public class CreateSubmissionUseCase(
             submission.SchemaName,
             submission.SchemaVersion);
 
-        return new CreateSubmissionResult(
+        var resultPayload = new CreateSubmissionResult(
             submission.SubmissionId,
             submission.SchemaName,
             submission.SchemaVersion,
             submission.CreatedAtUtc);
+
+        if (idempotencyStore is not null && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            await idempotencyStore.SaveAsync(
+                IdempotencyScope,
+                ownerScopeKey,
+                request.IdempotencyKey,
+                requestFingerprint,
+                JsonSerializer.Serialize(resultPayload),
+                TimeSpan.FromHours(24),
+                cancellationToken);
+        }
+
+        return resultPayload;
     }
 
     private static string? ComputePinPattern(string? semanticVersion, InFlightPinningStrategy strategy)

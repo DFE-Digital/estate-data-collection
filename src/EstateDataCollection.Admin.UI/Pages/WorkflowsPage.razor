@@ -11,8 +11,8 @@
                 Inspect registered validation pipelines, ordered step bindings, default activation states, and active quality rule engines in this host.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
-            <div class="dfe-actions-inline" style="justify-content: flex-end;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
+            <div class="dfe-actions-inline dfe-actions-inline--end">
                 <a href="@AppRoutes.AdminUi.WorkflowBookmarks" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                     Workflow Bookmarks
                 </a>
@@ -26,11 +26,11 @@
     @if (Model.HasCatalog)
     {
         <form method="get" action="@AppRoutes.AdminUi.Workflows" class="dfe-pane govuk-!-margin-bottom-6">
-            <div class="govuk-grid-row" style="align-items: end;">
+            <div class="govuk-grid-row dfe-row-align-end">
                 <div class="govuk-grid-column-two-thirds">
                     <div class="govuk-form-group govuk-!-margin-bottom-0">
                         <label class="govuk-label" for="pipelineName">Filter pipelines by name</label>
-                        <select class="govuk-select" id="pipelineName" name="pipelineName" style="width: 100%;">
+                        <select class="govuk-select dfe-select-full" id="pipelineName" name="pipelineName">
                             <option value="">All pipelines</option>
                             @foreach (var opt in Model.PipelineOptions)
                             {
@@ -356,6 +356,61 @@
         {
             <div class="govuk-inset-text govuk-!-margin-bottom-7">
                 No validation or analysis engines are registered in this host.
+            </div>
+        }
+
+        <h2 class="govuk-heading-l">Registered Contract Dialects (@Model.TotalDialectCount)</h2>
+        @if (Model.HasDialectRows)
+        {
+            <table class="govuk-table govuk-!-margin-bottom-7" id="workflow-dialects-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Dialect</th>
+                        <th scope="col" class="govuk-table__header">Version</th>
+                        <th scope="col" class="govuk-table__header">Priority</th>
+                        <th scope="col" class="govuk-table__header">Capabilities</th>
+                        <th scope="col" class="govuk-table__header">Description</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var dialect in Model.DialectRows)
+                    {
+                        <tr class="govuk-table__row">
+                            <td class="govuk-table__cell">
+                                <strong>@dialect.DisplayName</strong>
+                                <div class="govuk-!-margin-top-1">
+                                    <code class="dfe-code-badge">@dialect.DialectId</code>
+                                </div>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <code class="dfe-code-badge">@dialect.Version</code>
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@dialect.Priority</td>
+                            <td class="govuk-table__cell">
+                                @if (dialect.HasCapabilities)
+                                {
+                                    <div class="dfe-actions-inline">
+                                        @foreach (var cap in dialect.Capabilities)
+                                        {
+                                            <strong class="govuk-tag govuk-tag--blue">@cap</strong>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="govuk-body-s">None</span>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@dialect.Description</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text govuk-!-margin-bottom-7">
+                No contract dialect plugins are registered in this host (running in pure domain-agnostic core mode).
             </div>
         }
 

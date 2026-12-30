@@ -4,6 +4,7 @@ using EstateDataCollection.Application.Models.Validation;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Markers;
 using EstateDataCollection.Common.Results;
+using EstateDataCollection.Domain.Schema;
 using EstateDataCollection.Domain.Submission;
 
 namespace EstateDataCollection.Application.Abstraction.Submissions;
@@ -19,14 +20,40 @@ public interface ISubmissionEvaluationService : IApplication
         SubmissionDraftInventory inventory,
         CancellationToken cancellationToken = default);
 
+    Task<Result<string>> AssembleStoredDraftAsync(
+        Guid submissionId,
+        SubmissionDraftInventory inventory,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
+        CancellationToken cancellationToken = default)
+    {
+        return AssembleStoredDraftAsync(submissionId, inventory, cancellationToken);
+    }
+
     Task<string?> TryAssembleDraftForDetailAsync(
         SubmissionSession session,
         SubmissionDraftInventory inventory,
         CancellationToken cancellationToken = default);
 
+    Task<string?> TryAssembleDraftForDetailAsync(
+        SubmissionSession session,
+        SubmissionDraftInventory inventory,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
+        CancellationToken cancellationToken = default)
+    {
+        return TryAssembleDraftForDetailAsync(session, inventory, cancellationToken);
+    }
+
     Result<SubmissionCandidateDraft> AssembleCandidateDraft(
         SubmissionDraftInventory existingDrafts,
         string incomingPayload);
+
+    Result<SubmissionCandidateDraft> AssembleCandidateDraft(
+        SubmissionDraftInventory existingDrafts,
+        string incomingPayload,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules)
+    {
+        return AssembleCandidateDraft(existingDrafts, incomingPayload);
+    }
 
     Task<Result<ResolvedSchema>> ResolveSchemaAsync(
         string schemaName,

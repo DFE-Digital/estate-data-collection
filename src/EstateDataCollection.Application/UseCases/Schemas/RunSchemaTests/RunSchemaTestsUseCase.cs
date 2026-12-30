@@ -97,15 +97,41 @@ public sealed class RunSchemaTestsUseCase(
             }
 
             var groupProfile = contractGroupOptions.Value.ResolveProfile(meta.Group);
-            var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-                meta.RawJsonSchema,
-                rulesJson,
-                validFixtures,
-                invalidFixtures,
-                meta.IdentifierConfig,
-                cancellationToken,
-                meta.ValidationPolicy,
-                groupProfile: groupProfile);
+            var hasExtras = resolved.DialectAttachments is { Count: > 0 };
+            var verification = hasExtras
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    meta.RawJsonSchema,
+                    rulesJson,
+                    validFixtures,
+                    invalidFixtures,
+                    meta.IdentifierConfig,
+                    cancellationToken,
+                    meta.ValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile,
+                    filePolicy: meta.FilePolicy,
+                    extras: new SchemaVerificationExtras(DialectAttachments: resolved.DialectAttachments))
+                : meta.FilePolicy is not null
+                    ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                        meta.RawJsonSchema,
+                        rulesJson,
+                        validFixtures,
+                        invalidFixtures,
+                        meta.IdentifierConfig,
+                        cancellationToken,
+                        meta.ValidationPolicy,
+                        ambientFixtures: null,
+                        groupProfile: groupProfile,
+                        filePolicy: meta.FilePolicy)
+                    : await schemaVerifier.VerifyCandidateSchemaAsync(
+                        meta.RawJsonSchema,
+                        rulesJson,
+                        validFixtures,
+                        invalidFixtures,
+                        meta.IdentifierConfig,
+                        cancellationToken,
+                        meta.ValidationPolicy,
+                        groupProfile: groupProfile);
 
             bool passed;
             IReadOnlyList<string> errors;

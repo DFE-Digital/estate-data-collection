@@ -25,6 +25,17 @@ public static class OpenApiServiceCollectionExtensions
             .GetSection(OpenApiDocsOptions.SectionName)
             .Get<OpenApiDocsOptions>() ?? new OpenApiDocsOptions();
 
+        var envName = configuration["AZURE_FUNCTIONS_ENVIRONMENT"]
+                      ?? configuration["ASPNETCORE_ENVIRONMENT"]
+                      ?? configuration["DOTNET_ENVIRONMENT"];
+        var isProduction = string.Equals(envName, "Production", StringComparison.OrdinalIgnoreCase);
+        var scalarEnabled = docsOptions.EnableScalarUi ?? !isProduction;
+
+        if (!docsOptions.EnableSpecEndpoints && !scalarEnabled)
+        {
+            return services;
+        }
+
         var authOptions = configuration
             .GetSection(PublicAuthOptions.SectionName)
             .Get<PublicAuthOptions>() ?? new PublicAuthOptions();

@@ -1,7 +1,7 @@
 @using EstateDataCollection.Admin.UI.Models.ViewModels
 @namespace EstateDataCollection.Admin.UI.Components
 
-<fieldset class="govuk-fieldset govuk-!-margin-top-6 govuk-!-margin-bottom-6" data-identifier-fieldset="true">
+<fieldset class="govuk-fieldset" data-identifier-fieldset="true">
     <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
         Establishment Identifier Config (verified against schema)
     </legend>
@@ -20,7 +20,7 @@
                     Use identifier property
                 </label>
             </div>
-            <div class="govuk-radios__conditional @(Model.IsNone ? "govuk-radios__conditional--hidden" : string.Empty)"
+            <div class="@Model.ConditionalPanelCssClass"
                  id="identifier-config-panel">
                 <div class="govuk-form-group" id="identifier-property-group">
                     <label class="govuk-label govuk-label--s" for="identifierProperty">

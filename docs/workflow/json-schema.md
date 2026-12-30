@@ -32,7 +32,7 @@ Runs as Step 1 on **every** `WorkflowRunner` invocation (never skipped):
 - **Admin submission inspection:** `GET /manage/submissions/{submissionId}` → `GetSubmissionDetailUseCase` (`SubmissionFinalise`).
 
 ### Contract Verification Pipeline (`SchemaVerificationService`)
-During schema verification, submission, Event Grid draft drop (`draft-schemas/{blobPath}`), test fixture updates, and live regression test runs (`POST /api/schemas/tests/run`):
+During schema verification, submission, Event Grid draft drop (`draft-schemas/{blobPath}`), test fixture updates, and live regression test runs (`POST /api/contracts/tests/run`):
 - Compiles the candidate schema using `JsonSchemaCompiler.Compile(...)`.
 - Checks the `$schema` URI against `ValidationOptions.AllowedMetaSchemas` (Draft 2020-12 and Draft-07).
 - Evaluates `.valid.json` and `.invalid.json` regression fixtures via `IWorkflowRunnerFactory` (`WorkflowOperationKind.SchemaVerify` → `DefaultVerificationSteps`).

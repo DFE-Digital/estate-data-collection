@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -25,6 +27,12 @@ public sealed class BlobOrganisationEnvelopeStore(
 ) : IOrganisationEnvelopeStore
 {
     private static readonly TimeSpan SnapshotCacheDuration = TimeSpan.FromSeconds(60);
+    private readonly SemaphoreSlim _cacheLoadLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, bool> _ensuredContainers = new(StringComparer.Ordinal);
+
+    private sealed record CachedOrganisationSnapshot(
+        IReadOnlyList<OrganisationEnvelopeRecord> Records,
+        FrozenDictionary<string, OrganisationEnvelopeRecord> CandidateIndex);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -90,24 +98,30 @@ public sealed class BlobOrganisationEnvelopeStore(
             return (OrganisationEnvelopeRecord?)null;
         }
 
-        var snapshotResult = await LoadAllRecordsCachedAsync(cancellationToken);
+        var snapshotResult = await LoadSnapshotCachedAsync(cancellationToken);
         if (snapshotResult.IsFailure)
         {
             return snapshotResult.Error;
         }
 
-        var records = snapshotResult.Value;
-        if (records.Count == 0)
+        var snapshot = snapshotResult.Value;
+        if (snapshot.Records.Count == 0)
         {
             return (OrganisationEnvelopeRecord?)null;
         }
 
         foreach (var candidate in candidates)
         {
-            var match = records.FirstOrDefault(r => r.Envelope.MatchesCandidate(candidate));
-            if (match is not null)
+            if (snapshot.CandidateIndex.TryGetValue(candidate, out var directMatch))
             {
-                return match;
+                return directMatch;
+            }
+
+            var normalisedOrgKey = OrganisationEnvelope.NormaliseOrgKey(candidate);
+            if (!string.Equals(normalisedOrgKey, candidate, StringComparison.OrdinalIgnoreCase) &&
+                snapshot.CandidateIndex.TryGetValue(normalisedOrgKey, out var normalisedMatch))
+            {
+                return normalisedMatch;
             }
         }
 
@@ -132,8 +146,13 @@ public sealed class BlobOrganisationEnvelopeStore(
 
         try
         {
-            var container = blobServiceClient.GetBlobContainerClient(options.Value.OrganisationsContainerName);
-            await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+            var containerName = options.Value.OrganisationsContainerName;
+            var container = blobServiceClient.GetBlobContainerClient(containerName);
+            if (!_ensuredContainers.ContainsKey(containerName))
+            {
+                await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: cancellationToken);
+                _ensuredContainers.TryAdd(containerName, true);
+            }
 
             var blob = container.GetBlobClient(blobName);
             var payloadBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalised, JsonOptions));
@@ -208,24 +227,82 @@ public sealed class BlobOrganisationEnvelopeStore(
         }
     }
 
-    private async Task<Result<IReadOnlyList<OrganisationEnvelopeRecord>>> LoadAllRecordsCachedAsync(
+    private async Task<Result<CachedOrganisationSnapshot>> LoadSnapshotCachedAsync(
         CancellationToken cancellationToken)
     {
         var cacheKey = BuildCacheKey();
         if (memoryCache is not null &&
-            memoryCache.TryGetValue(cacheKey, out IReadOnlyList<OrganisationEnvelopeRecord>? cached) &&
+            memoryCache.TryGetValue(cacheKey, out CachedOrganisationSnapshot? cached) &&
             cached is not null)
         {
-            return Result<IReadOnlyList<OrganisationEnvelopeRecord>>.Success(cached);
+            return Result<CachedOrganisationSnapshot>.Success(cached);
         }
 
-        var loaded = await LoadAllRecordsUncachedAsync(statusFilter: null, cancellationToken);
-        if (loaded.IsSuccess && memoryCache is not null)
+        await _cacheLoadLock.WaitAsync(cancellationToken);
+        try
         {
-            memoryCache.Set(cacheKey, loaded.Value, SnapshotCacheDuration);
+            if (memoryCache is not null &&
+                memoryCache.TryGetValue(cacheKey, out cached) &&
+                cached is not null)
+            {
+                return Result<CachedOrganisationSnapshot>.Success(cached);
+            }
+
+            var loaded = await LoadAllRecordsUncachedAsync(statusFilter: null, cancellationToken);
+            if (loaded.IsFailure)
+            {
+                return loaded.Error;
+            }
+
+            var snapshot = BuildSnapshotIndex(loaded.Value);
+            if (memoryCache is not null)
+            {
+                memoryCache.Set(cacheKey, snapshot, new MemoryCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = SnapshotCacheDuration,
+                    Size = 1
+                });
+            }
+
+            return Result<CachedOrganisationSnapshot>.Success(snapshot);
+        }
+        finally
+        {
+            _cacheLoadLock.Release();
+        }
+    }
+
+    private static CachedOrganisationSnapshot BuildSnapshotIndex(IReadOnlyList<OrganisationEnvelopeRecord> records)
+    {
+        var index = new Dictionary<string, OrganisationEnvelopeRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var record in records)
+        {
+            var env = record.Envelope;
+            if (!string.IsNullOrWhiteSpace(env.OrgKey))
+            {
+                index.TryAdd(env.OrgKey, record);
+                var normalised = OrganisationEnvelope.NormaliseOrgKey(env.OrgKey);
+                if (!string.IsNullOrWhiteSpace(normalised))
+                {
+                    index.TryAdd(normalised, record);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(env.ExternalOrganisationId))
+            {
+                index.TryAdd(env.ExternalOrganisationId, record);
+            }
+
+            foreach (var actorId in env.BoundActorIds)
+            {
+                if (!string.IsNullOrWhiteSpace(actorId))
+                {
+                    index.TryAdd(actorId, record);
+                }
+            }
         }
 
-        return loaded;
+        return new CachedOrganisationSnapshot(records, index.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
     }
 
     private async Task<Result<IReadOnlyList<OrganisationEnvelopeRecord>>> LoadAllRecordsUncachedAsync(
@@ -241,7 +318,7 @@ public sealed class BlobOrganisationEnvelopeStore(
             }
 
             var prefix = SubmissionBlobPathResolver.ResolveOrganisationEnvelopesPrefix();
-            var results = new List<OrganisationEnvelopeRecord>();
+            var candidateBlobNames = new List<string>();
 
             await foreach (var item in container.GetBlobsAsync(
                 traits: BlobTraits.Metadata,
@@ -263,35 +340,58 @@ public sealed class BlobOrganisationEnvelopeStore(
                     continue;
                 }
 
-                var blob = container.GetBlobClient(item.Name);
-                try
-                {
-                    var download = await blob.DownloadContentAsync(cancellationToken);
-                    if (download?.Value is null)
-                    {
-                        continue;
-                    }
-
-                    var envelope = JsonSerializer.Deserialize<OrganisationEnvelope>(
-                        download.Value.Content.ToString(),
-                        JsonOptions);
-                    if (envelope is null)
-                    {
-                        continue;
-                    }
-
-                    if (statusFilter.HasValue && envelope.Status != statusFilter.Value)
-                    {
-                        continue;
-                    }
-
-                    results.Add(new OrganisationEnvelopeRecord(envelope, download.Value.Details.ETag.ToString()));
-                }
-                catch (RequestFailedException ex) when (ex.Status == 404)
-                {
-                    // Blob deleted concurrently while enumerating
-                }
+                candidateBlobNames.Add(item.Name);
             }
+
+            if (candidateBlobNames.Count == 0)
+            {
+                return Result<IReadOnlyList<OrganisationEnvelopeRecord>>.Success(Array.Empty<OrganisationEnvelopeRecord>());
+            }
+
+            var downloaded = new ConcurrentBag<(string BlobName, OrganisationEnvelopeRecord Record)>();
+            await Parallel.ForEachAsync(
+                candidateBlobNames,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 16,
+                    CancellationToken = cancellationToken
+                },
+                async (blobName, ct) =>
+                {
+                    var blob = container.GetBlobClient(blobName);
+                    try
+                    {
+                        var download = await blob.DownloadContentAsync(ct);
+                        if (download?.Value is null)
+                        {
+                            return;
+                        }
+
+                        var envelope = JsonSerializer.Deserialize<OrganisationEnvelope>(
+                            download.Value.Content.ToString(),
+                            JsonOptions);
+                        if (envelope is null)
+                        {
+                            return;
+                        }
+
+                        if (statusFilter.HasValue && envelope.Status != statusFilter.Value)
+                        {
+                            return;
+                        }
+
+                        downloaded.Add((blobName, new OrganisationEnvelopeRecord(envelope, download.Value.Details.ETag.ToString())));
+                    }
+                    catch (RequestFailedException ex) when (ex.Status == 404)
+                    {
+                        // Blob deleted concurrently while enumerating
+                    }
+                });
+
+            var results = downloaded
+                .OrderBy(x => x.BlobName, StringComparer.Ordinal)
+                .Select(x => x.Record)
+                .ToList();
 
             return Result<IReadOnlyList<OrganisationEnvelopeRecord>>.Success(results);
         }

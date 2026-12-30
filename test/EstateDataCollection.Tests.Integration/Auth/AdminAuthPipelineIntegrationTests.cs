@@ -189,7 +189,7 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Response.Body = new MemoryStream();
 
         var (executed, user) = await RunPipelineAsync(provider, context, GetAdminSchemasEndpoint.EndpointName);
@@ -217,7 +217,7 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -244,7 +244,7 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
-        context.Request.Path = "/api/schemas/verify";
+        context.Request.Path = "/api/contracts/verify";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -272,7 +272,7 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Post;
-        context.Request.Path = "/api/schemas/tests/run";
+        context.Request.Path = "/api/contracts/tests/run";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -310,7 +310,7 @@ public sealed class AdminAuthPipelineIntegrationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -452,7 +452,7 @@ public sealed class AdminAuthPipelineIntegrationTests
         // Protected Admin API route fails closed with 503 Auth.ConfigurationError problem+json
         var apiContext = new DefaultHttpContext();
         apiContext.Request.Method = HttpMethods.Get;
-        apiContext.Request.Path = "/api/schemas";
+        apiContext.Request.Path = "/api/contracts";
         apiContext.Response.Body = new MemoryStream();
         var (apiExecuted, _) = await RunPipelineAsync(provider, apiContext, GetAdminSchemasEndpoint.EndpointName);
 

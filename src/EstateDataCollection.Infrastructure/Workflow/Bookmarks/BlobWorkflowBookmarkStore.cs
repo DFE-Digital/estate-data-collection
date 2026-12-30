@@ -10,6 +10,7 @@ using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Workflow;
 using EstateDataCollection.Infrastructure.Persistence;
+using EstateDataCollection.Infrastructure.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Infrastructure.Workflow.Bookmarks;
@@ -26,14 +27,6 @@ public sealed class BlobWorkflowBookmarkStore(
     BlobWorkflowBookmarkStoreInstrumentation instrumentation
 ) : IWorkflowBookmarkStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = true
-    };
-
     public async Task<Result<WorkflowBookmarkRecord>> SaveAsync(
         WorkflowSuspensionBookmark bookmark,
         string? expectedETag = null,
@@ -51,7 +44,8 @@ public sealed class BlobWorkflowBookmarkStore(
                 bookmark.CorrelationKey);
             var blobClient = container.GetBlobClient(blobName);
 
-            var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(bookmark, JsonOptions));
+            var jsonBytes = Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(bookmark, CamelCasePersistenceJsonSerializerContext.Default.WorkflowSuspensionBookmark));
             using var stream = new MemoryStream(jsonBytes);
 
             var metadata = BuildMetadata(bookmark);
@@ -115,9 +109,9 @@ public sealed class BlobWorkflowBookmarkStore(
                 return (WorkflowBookmarkRecord?)null;
             }
 
-            var bookmark = JsonSerializer.Deserialize<WorkflowSuspensionBookmark>(
+            var bookmark = JsonSerializer.Deserialize(
                 download.Value.Content.ToString(),
-                JsonOptions);
+                CamelCasePersistenceJsonSerializerContext.Default.WorkflowSuspensionBookmark);
 
             if (bookmark is null)
             {
@@ -181,9 +175,9 @@ public sealed class BlobWorkflowBookmarkStore(
                     continue;
                 }
 
-                var bookmark = JsonSerializer.Deserialize<WorkflowSuspensionBookmark>(
+                var bookmark = JsonSerializer.Deserialize(
                     download.Value.Content.ToString(),
-                    JsonOptions);
+                    CamelCasePersistenceJsonSerializerContext.Default.WorkflowSuspensionBookmark);
                 if (bookmark is null)
                 {
                     continue;

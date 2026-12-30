@@ -1,8 +1,10 @@
+using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Files;
 using EstateDataCollection.Application.Abstraction.Schemas;
 using EstateDataCollection.Application.Abstraction.Validation;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Models.Validation;
+using EstateDataCollection.Application.Validation.Dialects;
 using EstateDataCollection.Application.Workflow.Catalog;
 using EstateDataCollection.Application.Workflow.Dispatch;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
@@ -28,9 +30,11 @@ public sealed class GetWorkflowCatalogUseCase(
     IOptions<ValidationOptions> options,
     IOptions<ContractGroupOptions> contractGroupOptions,
     IFileValidatorCoordinator? fileValidatorCoordinator = null,
-    IFileInspectorCoordinator? fileInspectorCoordinator = null
+    IFileInspectorCoordinator? fileInspectorCoordinator = null,
+    IContractDialectRegistry? dialectRegistry = null
 ) : IUseCase<GetWorkflowCatalogResult, GetWorkflowCatalogRequest>
 {
+    private readonly IContractDialectRegistry _dialectRegistry = dialectRegistry ?? ContractDialectRegistry.Default;
     public async Task<Result<GetWorkflowCatalogResult>> ExecuteAsync(
         GetWorkflowCatalogRequest request,
         CancellationToken cancellationToken = default)
@@ -324,7 +328,8 @@ public sealed class GetWorkflowCatalogUseCase(
             EnabledRuleEngines: validationOptions.EnabledEngines?.ToArray() ?? [],
             InstanceStepDefaults: new Dictionary<string, bool>(validationOptions.WorkflowStepDefaults, StringComparer.OrdinalIgnoreCase),
             FilteredPipelineName: filterName,
-            AvailablePipelineNames: availablePipelineNames);
+            AvailablePipelineNames: availablePipelineNames,
+            Dialects: _dialectRegistry.GetDescriptors());
     }
 
     private async Task<IReadOnlyList<SchemaWorkflowOverrideSummary>> LoadSchemaOverridesAsync(
