@@ -135,6 +135,7 @@ public class SubmitSchemaUseCase(
         }
 
         var (effectiveSchemaJson, effectiveRulesJson, rawOdcsYaml, _, embeddedVersion, parsedValidationPolicy, parsedFilePolicy) = resolvedInputs.Value;
+        var dialectAttachments = resolvedInputs.Value.DialectAttachments;
         var effectiveSemanticVersion = validatedRequestSemVer;
         if (effectiveSemanticVersion is null &&
             SemanticVersionValue.TryParse(embeddedVersion, out var parsedEmbeddedSemVer))
@@ -177,8 +178,9 @@ public class SubmitSchemaUseCase(
         var effectiveValidationPolicy = request.ValidationPolicy ?? parsedValidationPolicy;
         var effectiveFilePolicy = request.FilePolicy ?? parsedFilePolicy;
         var rulesParam = string.IsNullOrWhiteSpace(effectiveRulesJson) ? null : effectiveRulesJson;
+        var hasExtras = dialectAttachments is { Count: > 0 } || !string.IsNullOrWhiteSpace(request.ReferenceDataYaml);
 
-        var verification = effectiveFilePolicy is not null
+        var verification = hasExtras
             ? await schemaVerifier.VerifyCandidateSchemaAsync(
                 effectiveSchemaJson,
                 rulesParam,
@@ -189,17 +191,33 @@ public class SubmitSchemaUseCase(
                 effectiveValidationPolicy,
                 ambientFixtures: null,
                 groupProfile: groupProfile,
-                filePolicy: effectiveFilePolicy)
-            : await schemaVerifier.VerifyCandidateSchemaAsync(
-                effectiveSchemaJson,
-                rulesParam,
-                validFixtures,
-                invalidFixtures,
-                request.IdentifierConfig,
-                cancellationToken,
-                effectiveValidationPolicy,
-                ambientFixtures: null,
-                groupProfile: groupProfile);
+                filePolicy: effectiveFilePolicy,
+                extras: new SchemaVerificationExtras(
+                    DialectAttachments: dialectAttachments,
+                    RawReferenceDataYaml: request.ReferenceDataYaml,
+                    ExternalSchemaJson: !string.IsNullOrWhiteSpace(request.OdcsYaml) ? request.SchemaJson : null))
+            : effectiveFilePolicy is not null
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    effectiveSchemaJson,
+                    rulesParam,
+                    validFixtures,
+                    invalidFixtures,
+                    request.IdentifierConfig,
+                    cancellationToken,
+                    effectiveValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile,
+                    filePolicy: effectiveFilePolicy)
+                : await schemaVerifier.VerifyCandidateSchemaAsync(
+                    effectiveSchemaJson,
+                    rulesParam,
+                    validFixtures,
+                    invalidFixtures,
+                    request.IdentifierConfig,
+                    cancellationToken,
+                    effectiveValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {
@@ -232,7 +250,8 @@ public class SubmitSchemaUseCase(
                 cancellationToken,
                 group: normalisedGroup,
                 semanticVersion: effectiveSemanticVersion,
-                filePolicy: effectiveFilePolicy);
+                filePolicy: effectiveFilePolicy,
+                rawReferenceDataYaml: request.ReferenceDataYaml);
 
             if (invalidPersist.IsFailure)
             {
@@ -273,7 +292,8 @@ public class SubmitSchemaUseCase(
             rawOdcsYaml,
             validFixtures,
             invalidFixtures,
-            cancellationToken);
+            cancellationToken,
+            rawReferenceDataYaml: request.ReferenceDataYaml);
 
         if (result.IsFailure)
         {

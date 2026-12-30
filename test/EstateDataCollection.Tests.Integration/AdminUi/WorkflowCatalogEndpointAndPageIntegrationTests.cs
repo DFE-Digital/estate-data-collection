@@ -220,7 +220,7 @@ public sealed class WorkflowCatalogEndpointAndPageIntegrationTests(AzuriteFixtur
         html.Should().Contain("cel");
         html.Should().Contain("contract-consistency-analyser");
         html.Should().Contain($"{schemaName} v1");
-        html.Should().Contain($"/manage/schemas/{Uri.EscapeDataString(schemaName)}/1/details");
+        html.Should().Contain($"/manage/contracts/{Uri.EscapeDataString(schemaName)}/1/details");
         html.Should().Contain("cross-submission-enrichment: on");
     }
 

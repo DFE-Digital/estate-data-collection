@@ -21,7 +21,8 @@ public sealed record WorkbenchViewModel(
     IReadOnlyList<SchemaIdentifierPropertyOption>? AvailableIdentifierProperties = null,
     WorkbenchVerifyViewModel? Verification = null,
     Error? PageError = null,
-    FilePolicyFormValues? FilePolicyForm = null)
+    FilePolicyFormValues? FilePolicyForm = null,
+    string ReferenceDataYaml = "")
 {
     public ErrorSummaryViewModel? ErrorSummary => ErrorSummaryViewModel.From(PageError);
 

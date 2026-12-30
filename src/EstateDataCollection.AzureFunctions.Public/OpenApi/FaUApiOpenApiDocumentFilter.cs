@@ -10,7 +10,7 @@ namespace EstateDataCollection.AzureFunctions.Public.OpenApi;
 /// <summary>
 /// Enriches the generated OpenAPI document for DfE Find and Use an API (FaUAPI) ingestion:
 /// - Configures server URLs (`/api` for direct Function host + optional FaUAPI gateway URL)
-/// - Orders tags and operations in end-to-end integration workflow order (`Schema Discovery` -&gt; `Submissions` -&gt; `Diagnostics`)
+/// - Orders tags and operations in end-to-end integration workflow order (`Contract Discovery` -&gt; `Submissions` -&gt; `Diagnostics`)
 /// - Configures `FaUApiSubscriptionKey` and/or `FaUApiOAuth2` (`client_credentials`) security schemes aligned with <see cref="PublicAuthOptions.Mode"/>
 /// - Leaves `[AllowAnonymous]` operations unauthenticated while marking protected endpoints
 /// - Populates root and tag `externalDocs` links when `OpenApi:Docs:WikiBaseUrl` is configured
@@ -57,10 +57,10 @@ public sealed class FaUApiOpenApiDocumentFilter(
         swaggerDoc.Tags = new HashSet<OpenApiTag>
         {
             CreateTag(
-                "Schema Discovery",
-                "Step 1: Discover active, upcoming, and retired schema contracts before submitting data.",
-                "Schema-Discovery",
-                "Schema discovery and contract inspection guide"),
+                "Contract Discovery",
+                "Step 1: Discover active, upcoming, and retired data contracts before submitting data.",
+                "Contract-Discovery",
+                "Contract discovery and inspection guide"),
             CreateTag(
                 "Submissions",
                 "Step 2: Create a submission session, upload drafts, check validation readiness, and finalise.",

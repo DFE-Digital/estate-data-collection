@@ -35,10 +35,11 @@ public sealed class PostInitSubmissionFileEndpoint(
     /// </summary>
     /// <remarks>
     /// Validates the file name, MIME type, size, schema file policy, and submission quotas, creates a permanent
-    /// file envelope with a new UUIDv7 `fileId`, and returns a short-lived `PUT` SAS URL targeting Landing Storage.
+    /// file envelope with a new (or caller-supplied RFC 9562 UUIDv7 `clientFileId`) `fileId`, and returns a
+    /// short-lived `PUT` SAS URL targeting Landing Storage.
     /// Poll the returned `Location` URL until `status` transitions to `Ready`.
     /// </remarks>
-    /// <param name="http">Incoming HTTP request containing file metadata (`fileName`, `contentType`, `sizeBytes`, optional `category` and `clientMetadata`).</param>
+    /// <param name="http">Incoming HTTP request containing file metadata (`fileName`, `contentType`, `sizeBytes`, and optional `category`, `clientMetadata`, `correlationId`, and `clientFileId`).</param>
     /// <param name="submissionId">Submission session GUID returned by Create Submission.</param>
     /// <param name="cancellationToken">Request cancellation token.</param>
     /// <response code="202">Upload initialised; upload binary directly to `uploadUrl` using `requiredHeaders` and poll `Location`.</response>
@@ -57,7 +58,7 @@ public sealed class PostInitSubmissionFileEndpoint(
     public Task<IActionResult> HandleAsync(
         [HttpTrigger(AuthorizationLevel.Function, nameof(HttpMethods.Post),
             Route = AppRoutes.PublicApi.Templates.SubmissionFiles)]
-        [RequestBodyType(typeof(InitFileUploadBodyDto), "Declared file name, MIME content type, byte length, and optional category/metadata.")]
+        [RequestBodyType(typeof(InitFileUploadBodyDto), "Declared file name, MIME content type, byte length, and optional category, metadata, correlationId, or UUIDv7 clientFileId.")]
         HttpRequest http,
         Guid submissionId,
         CancellationToken cancellationToken)

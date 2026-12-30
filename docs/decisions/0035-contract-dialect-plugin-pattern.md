@@ -19,7 +19,7 @@ While isolating DfE survey logic into a standalone plugin project (`src/EstateDa
 2. **Untyped String-Keyed Attachments & Redundant Matching:** Passing raw `IReadOnlyDictionary<string, object>?` forced every dialect to manage raw string keys and re-implement matching logic across six different entry points, with no O(1) owning-dialect fast path.
 3. **Non-Deterministic Resolution & Missing Null Object:** Dialects had no `Priority` ordering (relying on arbitrary DI registration order), no shared `ContractDialectBase`, and no `NullContractDialect.Instance` fallback (unlike `ActorPolicyBase` / `NullActorPolicy` in ADR 0034 and `WorkflowStepBase` in ADR 0028).
 4. **Raw Delegate Callbacks & Manual Plugin Registration:** Context objects exposed positional `Action<...>` / `Func<...>` delegates instead of self-documenting methods, and dialect plugins manually registered every `IContractDialect`, `IBuiltInRuleFunction`, and `IRuleFunctionContextInitializer` while duplicating unit-test registry builders.
-5. **No Dialect Introspection:** `GET /api/schemas/engines` and `GET /api/workflows` exposed registered engines, steps, and pipelines, but did not surface which contract dialect plugins or capabilities were active in the host.
+5. **No Dialect Introspection:** `GET /api/contracts/engines` and `GET /api/workflows` exposed registered engines, steps, and pipelines, but did not surface which contract dialect plugins or capabilities were active in the host.
 
 How should contract dialects be formalised into a repeatable, first-class plugin pattern consistent with EDC's existing architecture?
 
@@ -71,7 +71,7 @@ Chosen option: **"Option 1: Contract Dialect Plugin Pattern"** — formalised ac
    - [`ContractDialectAssemblyLoader`](../../src/EstateDataCollection.Application/Validation/Dialects/ContractDialectRegistration.cs) provides `CreateDialectRegistry(params Assembly[])` and `CreateFunctionRegistry(params Assembly[])` so unit tests never hand-wire dialect function lists.
 
 6. **Introspection API Exposure:**
-   - [`ContractDialectDescriptor`](../../src/EstateDataCollection.Application/Abstraction/Dialects/ContractDialectDescriptor.cs) (`DialectId`, `DisplayName`, `Version`, `Description`, `Priority`, `Capabilities`, `DefaultCheckSeverities`) is surfaced on [`GetValidationEnginesResult`](../../src/EstateDataCollection.Application/UseCases/Workflow/GetValidationEngines/GetValidationEnginesResult.cs) (`GET /api/schemas/engines`) and [`GetWorkflowCatalogResult`](../../src/EstateDataCollection.Application/UseCases/Workflow/GetWorkflowCatalog/GetWorkflowCatalogResult.cs) (`GET /api/workflows`).
+   - [`ContractDialectDescriptor`](../../src/EstateDataCollection.Application/Abstraction/Dialects/ContractDialectDescriptor.cs) (`DialectId`, `DisplayName`, `Version`, `Description`, `Priority`, `Capabilities`, `DefaultCheckSeverities`) is surfaced on [`GetValidationEnginesResult`](../../src/EstateDataCollection.Application/UseCases/Workflow/GetValidationEngines/GetValidationEnginesResult.cs) (`GET /api/contracts/engines`) and [`GetWorkflowCatalogResult`](../../src/EstateDataCollection.Application/UseCases/Workflow/GetWorkflowCatalog/GetWorkflowCatalogResult.cs) (`GET /api/workflows`), as well as on the Admin UI Workflows page (`/manage/workflows`).
 
 ### Authoring a New Dialect Plugin (Playbook)
 
@@ -108,7 +108,7 @@ To add a new contract dialect (e.g., `MyOrgSurveyV2`):
 * Good, because lightweight dialects implement only the `IDialect*` capabilities they need instead of a 25-method monolithic interface.
 * Good, because strongly-typed `DialectAttachmentKey<T>` / `DialectAttachmentBag` prevents string-key collisions and accelerates dialect matching via `PrimaryDialectId`.
 * Good, because assembly-anchored `AddContractDialectFromAssembly` eliminates manual function/initialiser registration boilerplate and is idempotent across duplicate calls.
-* Good, because `GET /api/schemas/engines` and `GET /api/workflows` surface active dialect plugins and their capabilities for operators and tooling.
+* Good, because `GET /api/contracts/engines` and `GET /api/workflows` surface active dialect plugins and their capabilities for operators and tooling.
 * Neutral, because dialect plugins remain compile-time host project references rather than dynamically loaded external DLLs — keeping Azure Functions Flex Consumption startup fast, AOT/trim-friendly, and deterministically verifiable by `ValidateOnBuild = true` DI tests.
 
 ### Confirmation

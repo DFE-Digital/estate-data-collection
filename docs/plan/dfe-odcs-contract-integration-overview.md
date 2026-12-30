@@ -2,7 +2,7 @@
 
 **Audience:** Product, Policy, Delivery, Data Governance, and Programme Stakeholders  
 **Scope:** Non-CCD Survey v2.0, Non-CCD Pre-Survey, and future Core Condition Data (CCD) collections  
-**Status:** Planning & Alignment
+**Status:** Implemented (Core Tier-1 Agnostic Capabilities + `EstateDataCollection.Dialects.EdcSurveyV1` Plugin — see [ADR 0035](../decisions/0035-contract-dialect-plugin-pattern.md))
 
 ---
 
@@ -160,18 +160,10 @@ Alongside this plan, we have compiled a constructive feedback note for the DfE c
 
 ---
 
-## Three Decisions Needed to Finalise the Plan
+## Delivery Status & Decisions Adopted
 
-Before implementation begins, we would appreciate agreement on three practical operational choices:
+All 6 stages have been implemented using a domain-agnostic core platform plus the standalone `EstateDataCollection.Dialects.EdcSurveyV1` contract dialect plugin:
 
-1. **Contract Quality Gate strictness for known "work-in-progress" items**
-   - *Option A (Recommended for pilot):* Flag unresolved placeholder lists and minor rule conflicts as **Warnings** — blocking automatic rollout until an operator explicitly reviews and signs off.
-   - *Option B (Strict):* Treat them as **Hard Errors**, blocking ingestion completely until the proforma team fixes and re-exports the contract.
-
-2. **How survey apps will save drafts**
-   - *Option A:* Apps send the **complete survey snapshot** on each draft save (simplest; matches current platform behaviour).
-   - *Option B:* Apps can save **one section at a time**, and EDC merges updated buildings/answers cleanly into the existing draft without overwriting other sections.
-
-3. **How photos and documents connect to EDC's virus-scanned file store**
-   - *Option A (Recommended for production security):* Every photo/document referenced in a submission is cross-checked against files uploaded through EDC's virus-scanning pipeline (verifying file ID, checksum, and "clean" status).
-   - *Option B (Faster pilot option):* Accept external file references in the survey manifest initially, and tighten to full virus-scan cross-checking once survey apps adopt EDC's upload flow.
+1. **Contract Quality Gate strictness (Option A adopted):** Unresolved placeholder lists (`empty_catalogue_conflict`) and minor rule conflicts (`mandatory_rule_conflict`) default to **Warnings**, configurable per contract group via `AnalyserProfile.CheckSeverities`.
+2. **Draft saving (Option B adopted):** Survey apps can submit either full snapshots or incremental section/entity chunks; `DraftMergeStrategy.KeyedArray` merges entities, answer sets, answers, and evidence declaratively by key.
+3. **Evidence & virus-scan cross-checking (Option A + toggle adopted):** When `FilePolicy.Enabled = true`, `FileManifestBinding` cross-verifies every referenced evidence UUIDv7 (`clientFileId`) and SHA-256 checksum against virus-scanned `Ready` files in EDC's file store; when disabled, manifest-only validation runs cleanly.

@@ -15,7 +15,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// <summary>
 /// Executes stored schema regression tests (JSON Schema, business logic rules, identifier alignment,
 /// and stored valid/invalid payload fixtures) across a single version or all active/non-retired schemas.
-/// Route: POST /api/schemas/tests/run
+/// Route: POST /api/contracts/tests/run
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PostRunSchemaTestsEndpoint(

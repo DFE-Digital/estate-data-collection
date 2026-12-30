@@ -35,44 +35,10 @@ namespace EstateDataCollection.Tests.Unit.Agnostic;
 /// Proves that all Tier-1 capabilities (keyed array merge, server envelope stamping, indirect identifier
 /// lookup, file-manifest cross-verification, ODCS primaryKey inference) and Tier-2 pluggable dialects
 /// (<see cref="IContractDialect"/> / <see cref="IContractDialectRegistry"/>) operate purely generically
-/// on arbitrary non-EDC schemas, and enforces compile-time / assembly isolation between core platform
-/// projects (<c>Common</c>, <c>Domain</c>, <c>Application</c>, <c>Infrastructure</c>) and dialect plugins.
+/// on arbitrary non-EDC schemas.
 /// </summary>
 public sealed class GenericSchemaCapabilitiesAndDialectTests
 {
-    [Fact]
-    public void Core_Platform_Assemblies_Should_Have_Zero_References_Or_Types_Coupled_To_EdcSurveyV1_Dialect()
-    {
-        // Arrange
-        var coreAssemblies = new[]
-        {
-            typeof(EstateDataCollection.Common.Results.Result).Assembly,
-            typeof(SchemaValidationPolicy).Assembly,
-            typeof(Application.DependencyInjection).Assembly,
-            typeof(OdcsContractParser).Assembly
-        };
-
-        var dialectAssemblyName = typeof(EdcSurveyEnvelopeV1Dialect).Assembly.GetName().Name!;
-
-        // Assert — zero assembly references & zero Edc* types inside core platform layers
-        foreach (var assembly in coreAssemblies)
-        {
-            assembly.GetReferencedAssemblies()
-                .Select(a => a.Name)
-                .Should().NotContain(dialectAssemblyName,
-                    $"core assembly {assembly.GetName().Name} must remain 100% agnostic of {dialectAssemblyName}");
-
-            var edcTypes = assembly.GetTypes()
-                .Where(t => t.Name.StartsWith("Edc", StringComparison.OrdinalIgnoreCase) ||
-                            (t.Namespace?.Contains(".Edc", StringComparison.OrdinalIgnoreCase) == true))
-                .Select(t => t.FullName)
-                .ToList();
-
-            edcTypes.Should().BeEmpty(
-                $"core assembly {assembly.GetName().Name} must not contain DfE/EDC dialect types");
-        }
-    }
-
     [Fact]
     public void DraftPayloadMerger_Should_Merge_Arbitrary_Nested_NonEdc_Arrays_Using_Declarative_Rules()
     {

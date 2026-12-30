@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "c1f79f22-9650-48e2-9ef4-7cb45d625d19",
     "name": "Estate Data Collection (EDC) API",
-    "description": "Comprehensive Postman test kit for the Estate Data Collection (EDC) Azure Functions platform (Public & Admin Function Apps).\n\nCovers:\n0. Health & Version Observability (GET /api/about)\n1. Admin Schema & Multi-Engine Verification (POST /api/schemas/verify \u2014 always 200 OK report with issues by severity, analyserFindings, engineTraces, validationPolicy, ambientFixtures including CDE views; GET /api/schemas/engines; GET /api/workflows & pipelineName filtering; CCD Elemental Dataset v3 ODCS v3.2.0)\n2. Admin Schema Ingestion, Lifecycle Tombstone, Sign-Off & Governance Guardrails (Invalid .error.json, DELETE tombstone + 409 Conflict guard -> v+1, Unvalidated + PATCH .../signoff -> Validated, 409 ActivationRequiresConfirmation two-step flow, SemVer SameOrLower & GroupConflict rejections, Schedule & Catalogue)\n3. Public Schema Discovery & Catalogue (GET /api/schemas, GET /api/schemas/{schemaName}, GET /api/schemas/{schemaName}/versions/{version})\n4. CDC Survey Submission Lifecycle (Drafts with severity-grouped issues -> Ready -> Finalised /{submissionId}/payload.json bundle)\n5. ODCS v3.2.0 Survey Sites Workflow (edc-survey-sites)\n6. CDC Survey Multi-Step Validation Pipeline (cdc_survey with 10 Quality Rules)\n7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3 with reference data, cross-submission site/block integrity, CEL/JsonLogic/unique rules, and processed bundle layout)\n8. Authentication Mechanics & Verification (Entra OAuth 2.0 client_credentials, FaUAPI Subscription Keys, Dual-Mode OAuth-First Priority, Spoofed Header Rejection, Admin /api/* Bearer JWT, Admin /manage/* Easy Auth + CSRF & Security Headers)\n9. Local Schema Upload & Activation (Verify, submit via ODCS YAML file or JSON envelope, inspect, sign off, and activate any local schema)",
+    "description": "Comprehensive Postman test kit for the Estate Data Collection (EDC) Azure Functions platform (Public & Admin Function Apps).\n\nCovers:\n0. Health & Version Observability (GET /api/about)\n1. Admin Schema & Multi-Engine Verification (POST /api/contracts/verify \u2014 always 200 OK report with issues by severity, analyserFindings, engineTraces, validationPolicy, ambientFixtures including CDE views; GET /api/contracts/engines; GET /api/workflows & pipelineName filtering; CCD Elemental Dataset v3 ODCS v3.2.0)\n2. Admin Schema Ingestion, Lifecycle Tombstone, Sign-Off & Governance Guardrails (Invalid .error.json, DELETE tombstone + 409 Conflict guard -> v+1, Unvalidated + PATCH .../signoff -> Validated, 409 ActivationRequiresConfirmation two-step flow, SemVer SameOrLower & GroupConflict rejections, Schedule & Catalogue)\n3. Public Schema Discovery & Catalogue (GET /api/contracts, GET /api/contracts/{schemaName}, GET /api/contracts/{schemaName}/versions/{version})\n4. CDC Survey Submission Lifecycle (Drafts with severity-grouped issues -> Ready -> Finalised /{submissionId}/payload.json bundle)\n5. ODCS v3.2.0 Survey Sites Workflow (edc-survey-sites)\n6. CDC Survey Multi-Step Validation Pipeline (cdc_survey with 10 Quality Rules)\n7. CCD Elemental Dataset v3 Workflow (ccd-elemental-v3 with reference data, cross-submission site/block integrity, CEL/JsonLogic/unique rules, and processed bundle layout)\n8. Authentication Mechanics & Verification (Entra OAuth 2.0 client_credentials, FaUAPI Subscription Keys, Dual-Mode OAuth-First Priority, Spoofed Header Rejection, Admin /api/* Bearer JWT, Admin /manage/* Easy Auth + CSRF & Security Headers)\n9. Local Schema Upload & Activation (Verify, submit via ODCS YAML file or JSON envelope, inspect, sign off, and activate any local schema)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -309,12 +309,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\":\\\"https://json-schema.org/draft/2020-12/schema\\\",\\\"title\\\":\\\"edc_payload\\\",\\\"schemaVersion\\\":1,\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"urn\\\":{\\\"type\\\":\\\"integer\\\"},\\\"school_name\\\":{\\\"type\\\":\\\"string\\\"},\\\"school_address\\\":{\\\"type\\\":\\\"string\\\"},\\\"school_capacity\\\":{\\\"type\\\":[\\\"integer\\\",\\\"null\\\"]}},\\\"required\\\":[\\\"urn\\\",\\\"school_name\\\",\\\"school_address\\\"],\\\"additionalProperties\\\":false}\",\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\":104521,\\\"school_name\\\":\\\"St Mary's High School\\\",\\\"school_address\\\":\\\"High Street, Leeds\\\",\\\"school_capacity\\\":450}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"school_name\\\":\\\"Missing URN and Address\\\"}\"\n  ]\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -371,12 +371,12 @@
               "raw": "[\n  {\n    \"id\": \"CDC-DQ1-JSONLogic\",\n    \"type\": \"custom\",\n    \"engine\": \"jsonlogic\",\n    \"description\": \"Survey updated timestamp must be greater than or equal to survey creation timestamp.\",\n    \"severity\": \"ERROR\",\n    \"path\": \"survey\",\n    \"message\": \"Survey updated timestamp must be greater than or equal to survey creation timestamp.\",\n    \"implementation\": {\n      \">=\": [\n        { \"var\": \"survey.updated_at\" },\n        { \"var\": \"survey.created_at\" }\n      ]\n    }\n  },\n  {\n    \"id\": \"CDC-DQ2-CEL\",\n    \"type\": \"custom\",\n    \"engine\": \"cel\",\n    \"description\": \"School URN must be a 6-character string.\",\n    \"severity\": \"ERROR\",\n    \"path\": \"school\",\n    \"message\": \"School URN must be 6 characters long.\",\n    \"implementation\": \"size(school.urn) == 6\"\n  }\n]"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -433,12 +433,12 @@
               "raw": "{\n  \"rulesJson\": \"[{\\\"id\\\": \\\"CDC-DQ1-JSONLogic\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"jsonlogic\\\", \\\"description\\\": \\\"Survey updated timestamp must be >= created timestamp.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"survey\\\", \\\"message\\\": \\\"Survey updated timestamp must be greater than or equal to survey creation timestamp.\\\", \\\"implementation\\\": {\\\">=\\\": [{\\\"var\\\": \\\"survey.updated_at\\\"}, {\\\"var\\\": \\\"survey.created_at\\\"}]}}, {\\\"id\\\": \\\"CDC-DQ2-CEL-CAPACITY\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"cel\\\", \\\"description\\\": \\\"School capacity when present must be positive.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"school\\\", \\\"message\\\": \\\"School capacity must be greater than zero.\\\", \\\"implementation\\\": \\\"school.capacity > 0\\\"}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-001\\\", \\\"created_at\\\": \\\"2026-10-15T10:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T14:30:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"capacity\\\": 450}}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-001\\\", \\\"created_at\\\": \\\"2026-10-15T16:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T10:00:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"capacity\\\": 450}}\",\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-001\\\", \\\"created_at\\\": \\\"2026-10-15T10:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T14:30:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"capacity\\\": 0}}\"\n  ]\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -495,12 +495,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"http://json-schema.org/draft-07/schema#\\\", \\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"survey\\\": {\\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^SURV-[A-Za-z0-9-]+$\\\"}, \\\"survey_name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"participant_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"surveyor_email\\\": {\\\"type\\\": [\\\"string\\\", \\\"null\\\"], \\\"format\\\": \\\"email\\\"}, \\\"is_complete\\\": {\\\"type\\\": \\\"boolean\\\"}, \\\"created_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}, \\\"updated_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}}, \\\"required\\\": [\\\"id\\\", \\\"survey_name\\\", \\\"participant_id\\\", \\\"is_complete\\\", \\\"created_at\\\", \\\"updated_at\\\"]}, \\\"school\\\": {\\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^[0-9]{6}$\\\"}, \\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"local_authority\\\": {\\\"type\\\": [\\\"string\\\", \\\"null\\\"]}}, \\\"required\\\": [\\\"urn\\\", \\\"name\\\"]}, \\\"sites\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"blocks\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"type\\\": {\\\"type\\\": \\\"string\\\"}, \\\"floors\\\": {\\\"type\\\": [\\\"array\\\", \\\"null\\\"], \\\"items\\\": {\\\"type\\\": [\\\"object\\\", \\\"null\\\"], \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}}, \\\"required\\\": [\\\"name\\\"]}}}, \\\"required\\\": [\\\"name\\\", \\\"type\\\"]}}}, \\\"required\\\": [\\\"name\\\", \\\"blocks\\\"]}}}, \\\"required\\\": [\\\"survey\\\", \\\"school\\\", \\\"sites\\\"]}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"CDC-DQ1-JSONLogic\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"jsonlogic\\\", \\\"description\\\": \\\"Survey updated timestamp must be greater than or equal to survey creation timestamp.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"survey\\\", \\\"message\\\": \\\"Survey updated timestamp must be greater than or equal to survey creation timestamp.\\\", \\\"implementation\\\": {\\\">=\\\": [{\\\"var\\\": \\\"survey.updated_at\\\"}, {\\\"var\\\": \\\"survey.created_at\\\"}]}}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-1234-5678\\\", \\\"survey_name\\\": \\\"CCD\\\", \\\"participant_id\\\": \\\"abc-def-ghi\\\", \\\"surveyor_email\\\": \\\"surveyor@supplier.com\\\", \\\"is_complete\\\": true, \\\"created_at\\\": \\\"2026-10-15T10:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T14:30:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"name\\\": \\\"Example School\\\"}, \\\"sites\\\": [{\\\"name\\\": \\\"EFA1\\\", \\\"blocks\\\": [{\\\"name\\\": \\\"EFAA\\\", \\\"type\\\": \\\"block\\\", \\\"floors\\\": [{\\\"name\\\": \\\"EFAA-GF\\\"}]}]}]}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-1234-5678\\\", \\\"survey_name\\\": \\\"CCD\\\", \\\"participant_id\\\": \\\"abc-def-ghi\\\", \\\"surveyor_email\\\": \\\"surveyor@supplier.com\\\", \\\"is_complete\\\": true, \\\"created_at\\\": \\\"2026-10-15T16:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T10:00:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"name\\\": \\\"Example School\\\"}, \\\"sites\\\": [{\\\"name\\\": \\\"EFA1\\\", \\\"blocks\\\": [{\\\"name\\\": \\\"EFAA\\\", \\\"type\\\": \\\"block\\\", \\\"floors\\\": [{\\\"name\\\": \\\"EFAA-GF\\\"}]}]}]}\"\n  ]\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -561,12 +561,12 @@
               "raw": "version: \"1.0.0\"\nkind: DataContract\napiVersion: v3.2.0\nid: edc-survey-sites\nname: CCDSurveySubmission-Sites\nstatus: draft\nschema:\n  - name: submission\n    logicalType: object\n    description: Top-level CCDSurveySubmission-Sites payload container\n    properties:\n      - name: survey\n        logicalType: object\n        required: true\n        quality:\n          - id: CDC-DQ1-JSONLogic\n            type: custom\n            engine: jsonlogic\n            description: Survey updated timestamp must be greater than or equal to survey creation timestamp.\n            implementation:\n              \">=\":\n                - var: survey.updated_at\n                - var: survey.created_at\n        properties:\n          - name: id\n            logicalType: string\n            required: true\n            logicalTypeOptions:\n              pattern: \"^SURV-[A-Za-z0-9-]+$\"\n          - name: survey_name\n            logicalType: string\n            required: true\n          - name: participant_id\n            logicalType: string\n            required: true\n          - name: surveyor_email\n            logicalType: string\n            required: false\n            logicalTypeOptions:\n              format: email\n          - name: is_complete\n            logicalType: boolean\n            required: true\n          - name: created_at\n            logicalType: timestamp\n            required: true\n          - name: updated_at\n            logicalType: timestamp\n            required: true\n      - name: school\n        logicalType: object\n        required: true\n        properties:\n          - name: urn\n            logicalType: string\n            required: true\n            logicalTypeOptions:\n              pattern: \"^[0-9]{6}$\"\n          - name: name\n            logicalType: string\n            required: true\n      - name: sites\n        logicalType: array\n        required: true\n        items:\n          logicalType: object\n          required: true\n          properties:\n            - name: name\n              logicalType: string\n              required: true\n            - name: blocks\n              logicalType: array\n              required: true\n              items:\n                logicalType: object\n                required: true\n                properties:\n                  - name: name\n                    logicalType: string\n                    required: true\n                  - name: type\n                    logicalType: string\n                    required: true"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -623,12 +623,12 @@
               "raw": "{\n  \"fileName\": \"edc-school-site-jsonlogic.odcs.yaml\",\n  \"odcsYaml\": \"version: \\\"1.0.0\\\"\\nkind: DataContract\\napiVersion: v3.2.0\\nid: edc-survey-sites\\nname: CCDSurveySubmission-Sites\\nschema:\\n  - name: submission\\n    logicalType: object\\n    properties:\\n      - name: survey\\n        logicalType: object\\n        required: true\\n        quality:\\n          - id: CDC-DQ1-JSONLogic\\n            type: custom\\n            engine: jsonlogic\\n            description: Survey updated timestamp must be greater than or equal to survey creation timestamp.\\n            implementation:\\n              \\\">=\\\":\\n                - var: survey.updated_at\\n                - var: survey.created_at\\n        properties:\\n          - name: id\\n            logicalType: string\\n            required: true\\n          - name: created_at\\n            logicalType: timestamp\\n            required: true\\n          - name: updated_at\\n            logicalType: timestamp\\n            required: true\\n      - name: school\\n        logicalType: object\\n        required: true\\n        properties:\\n          - name: urn\\n            logicalType: string\\n            required: true\\n            logicalTypeOptions:\\n              pattern: \\\"^[0-9]{6}$\\\"\\n          - name: name\\n            logicalType: string\\n            required: true\\n\",\n  \"sampleValidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-100\\\", \\\"created_at\\\": \\\"2026-10-15T10:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T12:00:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"name\\\": \\\"Example School\\\"}}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"survey\\\": {\\\"id\\\": \\\"SURV-100\\\", \\\"created_at\\\": \\\"2026-10-15T15:00:00Z\\\", \\\"updated_at\\\": \\\"2026-10-15T12:00:00Z\\\"}, \\\"school\\\": {\\\"urn\\\": \\\"123456\\\", \\\"name\\\": \\\"Example School\\\"}}\"\n  ]\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -652,12 +652,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/engines",
+              "raw": "{{adminBaseUrl}}/contracts/engines",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "engines"
               ]
             },
@@ -703,16 +703,16 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
-            "description": "Demonstrates that POST /api/schemas/verify always returns 200 OK with structured diagnostics (isSuccessful=false, issues grouped by severity, analyserFindings, syntaxErrors, engineTraces) and identifier-agnostic identifier configuration.",
+            "description": "Demonstrates that POST /api/contracts/verify always returns 200 OK with structured diagnostics (isSuccessful=false, issues grouped by severity, analyserFindings, syntaxErrors, engineTraces) and identifier-agnostic identifier configuration.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"identifier\\\", \\\"quantity\\\"], \\\"properties\\\": {\\\"identifier\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"quantity\\\": {\\\"type\\\": \\\"number\\\", \\\"maximum\\\": 50}}}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"R-BAD-CASING\\\", \\\"description\\\": \\\"Wrong casing field triggers analyzer error\\\", \\\"engine\\\": \\\"cel\\\", \\\"path\\\": \\\"/\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"implementation\\\": \\\"this.Quantity >= 0\\\"}, {\\\"id\\\": \\\"R-WARN-BOUND\\\", \\\"description\\\": \\\"Bound exceeds schema maximum triggers analyzer warning\\\", \\\"engine\\\": \\\"cel\\\", \\\"path\\\": \\\"/\\\", \\\"severity\\\": \\\"WARNING\\\", \\\"implementation\\\": \\\"this.quantity >= 100\\\"}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"identifier\\\": \\\"EST-104521\\\", \\\"quantity\\\": 10}\"\n  ],\n  \"identifierConfig\": {\n    \"type\": \"EstablishmentId\",\n    \"jsonPointer\": \"/identifier\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"crossSubmissionDraftPolicy\": \"WarnOnDraftReferences\"\n  }\n}"
@@ -760,12 +760,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -973,12 +973,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"siteCode\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"siteCode\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"CDE-SITE-CHECK\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"cel\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"/\\\", \\\"description\\\": \\\"siteCode must exist in the CDE estate_sites view.\\\", \\\"message\\\": \\\"siteCode was not found in CDE estate_sites.\\\", \\\"implementation\\\": \\\"this.siteCode in ambient.cde.estate_sites.map(r, r.site_code)\\\"}]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": \\\"104521\\\", \\\"siteCode\\\": \\\"SITE-MAIN\\\"}\"\n  ],\n  \"sampleInvalidFixtures\": [\n    \"{\\\"payload\\\": {\\\"urn\\\": \\\"104521\\\", \\\"siteCode\\\": \\\"SITE-UNKNOWN\\\"}, \\\"expectedErrors\\\": [{\\\"ruleId\\\": \\\"CDE-SITE-CHECK\\\"}]}\"\n  ],\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"cde-view-enrichment\": {\n        \"enabled\": true,\n        \"settings\": {\n          \"views\": [\n            {\n              \"alias\": \"estate_sites\",\n              \"viewAddress\": \"cde.gold.estate_sites\",\n              \"filters\": {\n                \"urn\": \"$identifier.value\"\n              },\n              \"onUnavailable\": \"Fail\"\n            }\n          ]\n        }\n      }\n    }\n  },\n  \"ambientFixtures\": {\n    \"cde\": {\n      \"estate_sites\": [\n        {\n          \"urn\": \"104521\",\n          \"site_code\": \"SITE-MAIN\"\n        },\n        {\n          \"urn\": \"104521\",\n          \"site_code\": \"SITE-ANNEX\"\n        }\n      ]\n    }\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -1048,12 +1048,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"survey_with_files\\\", \\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"integer\\\"}, \\\"requires_report\\\": {\\\"type\\\": \\\"boolean\\\"}}, \\\"required\\\": [\\\"urn\\\", \\\"requires_report\\\"]}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"FILES-DQ1-CEL-READY-PDF\\\", \\\"type\\\": \\\"custom\\\", \\\"engine\\\": \\\"cel\\\", \\\"description\\\": \\\"When requires_report is true, at least one Ready supporting-evidence PDF with >= 1 page must be attached.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"requires_report\\\", \\\"message\\\": \\\"Attach at least one clean supporting-evidence PDF with at least 1 page when requires_report is true.\\\", \\\"implementation\\\": \\\"!requires_report || (ambient.files.readyCount >= 1 && ambient.files.items.exists(f, f.category == 'supporting-evidence' && f.extractedMetadata.pageCount >= 1))\\\"}]\",\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 10,\n    \"categories\": [\n      {\n        \"name\": \"supporting-evidence\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      }\n    ]\n  },\n  \"ambientFixtures\": {\n    \"files\": {\n      \"filesEnabled\": true,\n      \"readyCount\": 1,\n      \"pendingCount\": 0,\n      \"unsafeCount\": 0,\n      \"invalidCount\": 0,\n      \"totalReadyBytes\": 12040,\n      \"items\": [\n        {\n          \"fileId\": \"0195a000-0000-7000-8000-000000000001\",\n          \"fileName\": \"survey-report.pdf\",\n          \"extension\": \".pdf\",\n          \"category\": \"supporting-evidence\",\n          \"status\": \"Ready\",\n          \"sizeBytes\": 12040,\n          \"extractedMetadata\": {\n            \"pageCount\": 2,\n            \"isEncrypted\": false\n          }\n        }\n      ],\n      \"byCategory\": {\n        \"supporting-evidence\": [\n          {\n            \"fileId\": \"0195a000-0000-7000-8000-000000000001\",\n            \"fileName\": \"survey-report.pdf\",\n            \"extension\": \".pdf\",\n            \"status\": \"Ready\"\n          }\n        ]\n      }\n    }\n  },\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": 104521, \\\"requires_report\\\": true}\"\n  ],\n  \"sampleInvalidFixtures\": []\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -1106,15 +1106,15 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\":\\\"https://json-schema.org/draft/2020-12/schema\\\",\\\"$id\\\":\\\"https://dfe_cde_edc_integtration/schemas/edc_payload.schema.json\\\",\\\"title\\\":\\\"edc_payload\\\",\\\"description\\\":\\\"JSON Schema for eed_catalogue_30_bronze.cde_edc_integration.edc_payload\\\",\\\"schemaVersion\\\":1,\\\"createdTimestamp\\\":\\\"2026-10-13T09:41:58Z\\\",\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"urn\\\":{\\\"type\\\":\\\"integer\\\",\\\"minimum\\\":100000,\\\"maximum\\\":999999},\\\"school_name\\\":{\\\"type\\\":\\\"string\\\",\\\"minLength\\\":1},\\\"school_address\\\":{\\\"type\\\":\\\"string\\\"},\\\"local_authority\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"telephone\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"diocese\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"school_capacity\\\":{\\\"type\\\":[\\\"integer\\\",\\\"null\\\"],\\\"minimum\\\":0}},\\\"required\\\":[\\\"urn\\\",\\\"school_name\\\",\\\"school_address\\\"],\\\"additionalProperties\\\":false}\",\n  \"rulesJson\": \"[{\\\"id\\\":\\\"RULE-CAPACITY-POSITIVE\\\",\\\"type\\\":\\\"custom\\\",\\\"engine\\\":\\\"jsonlogic\\\",\\\"description\\\":\\\"School capacity must be positive when specified.\\\",\\\"severity\\\":\\\"ERROR\\\",\\\"path\\\":\\\"school_capacity\\\",\\\"message\\\":\\\"School capacity must be greater than zero when specified.\\\",\\\"implementation\\\":{\\\"or\\\":[{\\\"==\\\":[{\\\"var\\\":\\\"school_capacity\\\"},null]},{\\\">\\\":[{\\\"var\\\":\\\"school_capacity\\\"},0]}]}}]\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\":\\\"https://json-schema.org/draft/2020-12/schema\\\",\\\"$id\\\":\\\"https://dfe_cde_edc_integtration/contracts/edc_payload.schema.json\\\",\\\"title\\\":\\\"edc_payload\\\",\\\"description\\\":\\\"JSON Schema for eed_catalogue_30_bronze.cde_edc_integration.edc_payload\\\",\\\"schemaVersion\\\":1,\\\"createdTimestamp\\\":\\\"2026-10-13T09:41:58Z\\\",\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"urn\\\":{\\\"type\\\":\\\"integer\\\",\\\"minimum\\\":100000,\\\"maximum\\\":999999},\\\"school_name\\\":{\\\"type\\\":\\\"string\\\",\\\"minLength\\\":1},\\\"school_address\\\":{\\\"type\\\":\\\"string\\\"},\\\"local_authority\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"telephone\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"diocese\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"school_capacity\\\":{\\\"type\\\":[\\\"integer\\\",\\\"null\\\"],\\\"minimum\\\":0}},\\\"required\\\":[\\\"urn\\\",\\\"school_name\\\",\\\"school_address\\\"],\\\"additionalProperties\\\":false}\",\n  \"rulesJson\": \"[{\\\"id\\\":\\\"RULE-CAPACITY-POSITIVE\\\",\\\"type\\\":\\\"custom\\\",\\\"engine\\\":\\\"jsonlogic\\\",\\\"description\\\":\\\"School capacity must be positive when specified.\\\",\\\"severity\\\":\\\"ERROR\\\",\\\"path\\\":\\\"school_capacity\\\",\\\"message\\\":\\\"School capacity must be greater than zero when specified.\\\",\\\"implementation\\\":{\\\"or\\\":[{\\\"==\\\":[{\\\"var\\\":\\\"school_capacity\\\"},null]},{\\\">\\\":[{\\\"var\\\":\\\"school_capacity\\\"},0]}]}}]\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1"
@@ -1163,15 +1163,15 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\":\\\"https://json-schema.org/draft/2020-12/schema\\\",\\\"$id\\\":\\\"https://dfe_cde_edc_integtration/schemas/edc_payload.schema.json\\\",\\\"title\\\":\\\"edc_payload\\\",\\\"description\\\":\\\"JSON Schema for eed_catalogue_30_bronze.cde_edc_integration.edc_payload\\\",\\\"schemaVersion\\\":2,\\\"createdTimestamp\\\":\\\"2026-10-13T09:43:52Z\\\",\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"urn\\\":{\\\"type\\\":\\\"integer\\\"},\\\"school_name\\\":{\\\"type\\\":\\\"string\\\"},\\\"school_address\\\":{\\\"type\\\":\\\"string\\\"},\\\"local_authority\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"telephone\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"diocese\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]}},\\\"required\\\":[\\\"urn\\\",\\\"school_name\\\",\\\"school_address\\\"],\\\"additionalProperties\\\":false}\"\n}"
+              "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\":\\\"https://json-schema.org/draft/2020-12/schema\\\",\\\"$id\\\":\\\"https://dfe_cde_edc_integtration/contracts/edc_payload.schema.json\\\",\\\"title\\\":\\\"edc_payload\\\",\\\"description\\\":\\\"JSON Schema for eed_catalogue_30_bronze.cde_edc_integration.edc_payload\\\",\\\"schemaVersion\\\":2,\\\"createdTimestamp\\\":\\\"2026-10-13T09:43:52Z\\\",\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"urn\\\":{\\\"type\\\":\\\"integer\\\"},\\\"school_name\\\":{\\\"type\\\":\\\"string\\\"},\\\"school_address\\\":{\\\"type\\\":\\\"string\\\"},\\\"local_authority\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"telephone\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]},\\\"diocese\\\":{\\\"type\\\":[\\\"string\\\",\\\"null\\\"]}},\\\"required\\\":[\\\"urn\\\",\\\"school_name\\\",\\\"school_address\\\"],\\\"additionalProperties\\\":false}\"\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/2",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/2",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "2"
@@ -1227,12 +1227,12 @@
               "raw": "version: \"1.0.0\"\nkind: DataContract\napiVersion: v3.2.0\nid: edc-survey-sites\nname: CCDSurveySubmission-Sites\nstatus: draft\nschema:\n  - name: submission\n    logicalType: object\n    description: Top-level CCDSurveySubmission-Sites payload container\n    properties:\n      - name: survey\n        logicalType: object\n        required: true\n        quality:\n          - id: CDC-DQ1-JSONLogic\n            type: custom\n            engine: jsonlogic\n            description: Survey updated timestamp must be greater than or equal to survey creation timestamp.\n            implementation:\n              \">=\":\n                - var: survey.updated_at\n                - var: survey.created_at\n        properties:\n          - name: id\n            logicalType: string\n            required: true\n            logicalTypeOptions:\n              pattern: \"^SURV-[A-Za-z0-9-]+$\"\n          - name: survey_name\n            logicalType: string\n            required: true\n          - name: participant_id\n            logicalType: string\n            required: true\n          - name: surveyor_email\n            logicalType: string\n            required: false\n            logicalTypeOptions:\n              format: email\n          - name: is_complete\n            logicalType: boolean\n            required: true\n          - name: created_at\n            logicalType: timestamp\n            required: true\n          - name: updated_at\n            logicalType: timestamp\n            required: true\n      - name: school\n        logicalType: object\n        required: true\n        properties:\n          - name: urn\n            logicalType: string\n            required: true\n            logicalTypeOptions:\n              pattern: \"^[0-9]{6}$\"\n          - name: name\n            logicalType: string\n            required: true\n          - name: local_authority\n            logicalType: string\n            required: false\n      - name: sites\n        logicalType: array\n        required: true\n        items:\n          logicalType: object\n          required: true\n          properties:\n            - name: name\n              logicalType: string\n              required: true\n            - name: blocks\n              logicalType: array\n              required: true\n              items:\n                logicalType: object\n                required: true\n                properties:\n                  - name: name\n                    logicalType: string\n                    required: true\n                  - name: type\n                    logicalType: string\n                    required: true\n                  - name: floors\n                    logicalType: array\n                    required: false\n                    items:\n                      logicalType: object\n                      properties:\n                        - name: name\n                          logicalType: string\n                          required: true"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{odcsSiteSchemaName}}",
                 "versions",
                 "1"
@@ -1277,12 +1277,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas?includeUnscheduled=true&includeFields=true",
+              "raw": "{{adminBaseUrl}}/contracts?includeUnscheduled=true&includeFields=true",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ],
               "query": [
                 {
@@ -1344,12 +1344,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1?includeUnscheduled=true&includeRawJsonSchema=true",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1?includeUnscheduled=true&includeRawJsonSchema=true",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1"
@@ -1410,12 +1410,12 @@
               "raw": "{\n  \"effectiveFromUtc\": \"2026-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2027-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -1466,12 +1466,12 @@
               "raw": "{\n  \"effectiveFromUtc\": \"2026-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2027-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/school/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{odcsSiteSchemaName}}",
                 "versions",
                 "1",
@@ -1522,12 +1522,12 @@
               "raw": "{\n  \"effectiveFromUtc\": \"2028-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2029-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\"\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/2/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "2",
@@ -1577,12 +1577,12 @@
               "raw": "{\n  \"lifecycleAction\": \"Deprecate\"\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/2/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/2/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "2",
@@ -1609,12 +1609,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "1"
@@ -1667,12 +1667,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/1?includeUnscheduled=true",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/1?includeUnscheduled=true",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "1"
@@ -1725,12 +1725,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "1"
@@ -1776,12 +1776,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "1"
@@ -1824,12 +1824,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/2",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "2"
@@ -1882,12 +1882,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/signoff",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/2/signoff",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "2",
@@ -1948,12 +1948,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/2/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/2/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "2",
@@ -2002,12 +2002,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/3",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "3"
@@ -2055,12 +2055,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/3/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "3",
@@ -2124,12 +2124,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/3/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/3/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "3",
@@ -2180,12 +2180,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"edc-lifecycle-demo\\\", \\\"version\\\": \\\"1.0.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"title\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"title\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"semanticVersion\": \"1.0.0\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/4",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "4"
@@ -2234,12 +2234,12 @@
               "raw": "{\n  \"group\": \"other-group\",\n  \"semanticVersion\": \"1.2.0\",\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"edc-lifecycle-demo\\\", \\\"version\\\": \\\"1.2.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\", \\\"title\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}, \\\"title\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": false}\",\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{lifecycleSchemaName}}/versions/4",
+              "raw": "{{adminBaseUrl}}/contracts/{{lifecycleSchemaName}}/versions/4",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{lifecycleSchemaName}}",
                 "versions",
                 "4"
@@ -2288,12 +2288,12 @@
               "raw": "{\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"crossSubmissionDraftPolicy\": \"WarnOnDraftReferences\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -2348,12 +2348,12 @@
               "raw": "{\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -2424,12 +2424,12 @@
               "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\",\n      \".docx\",\n      \".csv\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"invalidFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"At least 1 verified PDF report is required before finalisation\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      },\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Optional exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -2483,12 +2483,12 @@
               "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-policy-validation\": {\n        \"enabled\": false\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".exe\",\n      \".xlsm\"\n    ],\n    \"maxFileSizeMb\": 999,\n    \"maxSubmissionTotalSizeMb\": 50000,\n    \"maxFilesPerSubmission\": 5000,\n    \"extractGpsCoordinates\": true\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -2536,12 +2536,12 @@
               "raw": "{\n  \"filePolicy\": {\n    \"enabled\": false\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",
@@ -2596,12 +2596,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas?includeFields=true",
+              "raw": "{{baseUrl}}/contracts?includeFields=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ],
               "query": [
                 {
@@ -2655,12 +2655,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas/{{schemaName}}?includeFields=true",
+              "raw": "{{baseUrl}}/contracts/{{schemaName}}?includeFields=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}"
               ],
               "query": [
@@ -2718,12 +2718,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas/{{schemaName}}/versions/1?includeRawJsonSchema=true",
+              "raw": "{{baseUrl}}/contracts/{{schemaName}}/versions/1?includeRawJsonSchema=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1"
@@ -2781,12 +2781,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1?includeRawJsonSchema=true",
+              "raw": "{{baseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1?includeRawJsonSchema=true",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{odcsSiteSchemaName}}",
                 "versions",
                 "1"
@@ -3708,12 +3708,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"CCDSurveySubmission\\\", \\\"type\\\": \\\"object\\\", \\\"additionalProperties\\\": false, \\\"required\\\": [\\\"survey\\\", \\\"school\\\", \\\"sites\\\", \\\"elements\\\", \\\"answers\\\", \\\"evidence\\\"], \\\"properties\\\": {\\\"survey\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\", \\\"survey_name\\\", \\\"participant_id\\\", \\\"is_complete\\\", \\\"created_at\\\", \\\"updated_at\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^SURV-[A-Za-z0-9-]+$\\\"}, \\\"survey_name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"participant_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"surveyor_email\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"email\\\"}, \\\"is_complete\\\": {\\\"type\\\": \\\"boolean\\\"}, \\\"created_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}, \\\"updated_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}}, \\\"additionalProperties\\\": false}, \\\"school\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\"}, \\\"name\\\": {\\\"type\\\": \\\"string\\\"}}, \\\"additionalProperties\\\": false}, \\\"sites\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/site\\\"}}, \\\"elements\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/element\\\"}}, \\\"answers\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/answer\\\"}}, \\\"evidence\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/evidence\\\"}}}, \\\"$defs\\\": {\\\"site\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"name\\\", \\\"blocks\\\"], \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"blocks\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/block\\\"}}}, \\\"additionalProperties\\\": false}, \\\"block\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"name\\\", \\\"type\\\"], \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"type\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"block\\\"]}, \\\"floors\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/floor\\\"}}}, \\\"additionalProperties\\\": false}, \\\"floor\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"name\\\"], \\\"properties\\\": {\\\"name\\\": {\\\"type\\\": \\\"string\\\"}}, \\\"additionalProperties\\\": false}, \\\"element\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\", \\\"NRM3_code\\\", \\\"description\\\", \\\"asset_id\\\", \\\"asset_type\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^ELM-[0-9]+$\\\"}, \\\"NRM3_code\\\": {\\\"type\\\": \\\"string\\\"}, \\\"description\\\": {\\\"type\\\": \\\"string\\\"}, \\\"asset_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"asset_type\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"site\\\", \\\"block\\\", \\\"floor\\\", \\\"space\\\"]}, \\\"occurrences\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/occurrence\\\"}}}, \\\"additionalProperties\\\": false}, \\\"occurrence\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\", \\\"name\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^OCC-[0-9]+$\\\"}, \\\"name\\\": {\\\"type\\\": \\\"string\\\"}, \\\"basis_of_assessment\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"Seen\\\", \\\"Not Seen\\\", \\\"Assumed\\\"]}, \\\"condition_grade\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"A\\\", \\\"B\\\", \\\"C\\\", \\\"D\\\"]}, \\\"condition_description\\\": {\\\"type\\\": \\\"string\\\"}, \\\"replacement\\\": {\\\"$ref\\\": \\\"#/$defs/replacement\\\"}, \\\"repairs\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"$ref\\\": \\\"#/$defs/repair\\\"}}}, \\\"additionalProperties\\\": false}, \\\"replacement\\\": {\\\"type\\\": \\\"object\\\", \\\"properties\\\": {\\\"rem_life\\\": {\\\"type\\\": \\\"integer\\\", \\\"minimum\\\": 0}, \\\"uom\\\": {\\\"type\\\": \\\"string\\\"}, \\\"replacement_quantity\\\": {\\\"type\\\": \\\"number\\\", \\\"minimum\\\": 0}, \\\"replacement_rate\\\": {\\\"type\\\": \\\"number\\\", \\\"minimum\\\": 0}}, \\\"additionalProperties\\\": false}, \\\"repair\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^REP-[0-9]+$\\\"}, \\\"repair_description\\\": {\\\"type\\\": \\\"string\\\"}, \\\"repair_item\\\": {\\\"type\\\": \\\"string\\\"}, \\\"repair_classification\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"X\\\", \\\"Y\\\", \\\"Z\\\"]}, \\\"uom\\\": {\\\"type\\\": \\\"string\\\"}, \\\"repair_quantity\\\": {\\\"type\\\": \\\"number\\\", \\\"minimum\\\": 0}, \\\"repair_rate\\\": {\\\"type\\\": \\\"number\\\", \\\"minimum\\\": 0}, \\\"estimated_cost\\\": {\\\"type\\\": \\\"number\\\", \\\"minimum\\\": 0}}, \\\"additionalProperties\\\": false}, \\\"answer\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\", \\\"question_id\\\", \\\"asset_id\\\", \\\"asset_type\\\", \\\"value\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^ANS-[0-9]+$\\\"}, \\\"question_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"asset_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"asset_type\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"site\\\", \\\"block\\\", \\\"floor\\\", \\\"space\\\", \\\"element\\\"]}, \\\"value\\\": {}, \\\"value_type\\\": {\\\"type\\\": \\\"string\\\", \\\"enum\\\": [\\\"text\\\", \\\"number\\\", \\\"boolean\\\", \\\"lookup_list\\\", \\\"date\\\"]}, \\\"created_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}, \\\"updated_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}, \\\"evidence\\\": {\\\"type\\\": \\\"array\\\", \\\"items\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\"], \\\"properties\\\": {}}}}}, \\\"evidence\\\": {\\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"id\\\"], \\\"properties\\\": {\\\"id\\\": {\\\"type\\\": \\\"string\\\", \\\"pattern\\\": \\\"^EVD-[0-9]+$\\\"}, \\\"asset_id\\\": {\\\"type\\\": \\\"string\\\"}, \\\"asset_type\\\": {\\\"type\\\": \\\"string\\\"}, \\\"description\\\": {\\\"type\\\": \\\"string\\\"}, \\\"mime_type\\\": {\\\"type\\\": \\\"string\\\"}, \\\"blob_key\\\": {\\\"type\\\": \\\"string\\\"}, \\\"file_origin\\\": {\\\"type\\\": \\\"string\\\"}, \\\"created_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}, \\\"updated_at\\\": {\\\"type\\\": \\\"string\\\", \\\"format\\\": \\\"date-time\\\"}}, \\\"additionalProperties\\\": false}}}\",\n  \"rulesJson\": \"[{\\\"id\\\": \\\"RULE-CONDITION-GRADE-D\\\", \\\"description\\\": \\\"Condition Grade D elements must have at least one repair identified.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"elements[].occurrences[].repairs\\\", \\\"message\\\": \\\"At least one repair must be provided when condition grade is D.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"!=\\\": [{\\\"var\\\": \\\"condition_grade\\\"}, \\\"D\\\"]}, {\\\">\\\": [{\\\"var\\\": \\\"repairs.length\\\"}, 0]}]}}, {\\\"id\\\": \\\"RULE-REPLACEMENT-LIFE\\\", \\\"description\\\": \\\"Grade D elements should have a replacement life specified.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"elements[].occurrences[].replacement.rem_life\\\", \\\"message\\\": \\\"Replacement remaining life is required when condition grade is D.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"!=\\\": [{\\\"var\\\": \\\"condition_grade\\\"}, \\\"D\\\"]}, {\\\"!=\\\": [{\\\"var\\\": \\\"replacement.rem_life\\\"}, null]}]}}, {\\\"id\\\": \\\"RULE-REPAIR-COST-CALCULATION\\\", \\\"description\\\": \\\"Repair cost must equal quantity multiplied by rate.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"elements[].occurrences[].repairs[].estimated_cost\\\", \\\"message\\\": \\\"Estimated cost must equal repair quantity \\\\u00d7 repair rate.\\\", \\\"assert\\\": {\\\"==\\\": [{\\\"var\\\": \\\"estimated_cost\\\"}, {\\\"*\\\": [{\\\"var\\\": \\\"repair_quantity\\\"}, {\\\"var\\\": \\\"repair_rate\\\"}]}]}}, {\\\"id\\\": \\\"RULE-REPLACEMENT-COST-REQUIRED\\\", \\\"description\\\": \\\"Assets nearing end of life must have a replacement quantity and rate.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"elements[].occurrences[].replacement\\\", \\\"message\\\": \\\"Replacement quantity and rate are required when remaining life is less than or equal to 5 years.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\">\\\": [{\\\"var\\\": \\\"replacement.rem_life\\\"}, 5]}, {\\\"and\\\": [{\\\">\\\": [{\\\"var\\\": \\\"replacement.replacement_quantity\\\"}, 0]}, {\\\">\\\": [{\\\"var\\\": \\\"replacement.replacement_rate\\\"}, 0]}]}]}}, {\\\"id\\\": \\\"RULE-EVIDENCE-REQUIRED\\\", \\\"description\\\": \\\"Poor or critical conditions must have supporting evidence.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].evidence\\\", \\\"message\\\": \\\"Evidence is required for condition grades C and D.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"!in\\\": [{\\\"var\\\": \\\"condition_grade\\\"}, [\\\"C\\\", \\\"D\\\"]]}, {\\\">\\\": [{\\\"var\\\": \\\"evidence.length\\\"}, 0]}]}}, {\\\"id\\\": \\\"RULE-SITE-ANSWER-VALIDATION\\\", \\\"description\\\": \\\"Site level answers must reference a valid site asset.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].asset_id\\\", \\\"message\\\": \\\"Site answers must reference an existing site.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"!=\\\": [{\\\"var\\\": \\\"asset_type\\\"}, \\\"site\\\"]}, {\\\"in\\\": [{\\\"var\\\": \\\"asset_id\\\"}, {\\\"var\\\": \\\"valid_site_ids\\\"}]}]}}, {\\\"id\\\": \\\"RULE-BLOCK-ANSWER-VALIDATION\\\", \\\"description\\\": \\\"Block level answers must reference a valid block.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].asset_id\\\", \\\"message\\\": \\\"Block answers must reference an existing block.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"!=\\\": [{\\\"var\\\": \\\"asset_type\\\"}, \\\"block\\\"]}, {\\\"in\\\": [{\\\"var\\\": \\\"asset_id\\\"}, {\\\"var\\\": \\\"valid_block_ids\\\"}]}]}}, {\\\"id\\\": \\\"RULE-EVIDENCE-REFERENCE\\\", \\\"description\\\": \\\"Evidence references must exist in the submission evidence collection.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].evidence[].id\\\", \\\"message\\\": \\\"Evidence reference does not exist.\\\", \\\"assert\\\": {\\\"in\\\": [{\\\"var\\\": \\\"id\\\"}, {\\\"var\\\": \\\"valid_evidence_ids\\\"}]}}, {\\\"id\\\": \\\"RULE-ANSWER-VALUE-TYPE\\\", \\\"description\\\": \\\"Answer value must match declared value type.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].value\\\", \\\"message\\\": \\\"Answer value does not match configured value type.\\\", \\\"assert\\\": {\\\"or\\\": [{\\\"and\\\": [{\\\"==\\\": [{\\\"var\\\": \\\"value_type\\\"}, \\\"number\\\"]}, {\\\"==\\\": [{\\\"var\\\": \\\"value_is_numeric\\\"}, true]}]}, {\\\"and\\\": [{\\\"==\\\": [{\\\"var\\\": \\\"value_type\\\"}, \\\"boolean\\\"]}, {\\\"==\\\": [{\\\"var\\\": \\\"value_is_boolean\\\"}, true]}]}, {\\\"==\\\": [{\\\"var\\\": \\\"value_type\\\"}, \\\"text\\\"]}, {\\\"==\\\": [{\\\"var\\\": \\\"value_type\\\"}, \\\"lookup_list\\\"]}]}}, {\\\"id\\\": \\\"RULE-QUESTION-ASSET-TYPE\\\", \\\"description\\\": \\\"Question must be answered against the correct hierarchy level.\\\", \\\"severity\\\": \\\"ERROR\\\", \\\"path\\\": \\\"answers[].asset_type\\\", \\\"message\\\": \\\"Question cannot be answered at this asset level.\\\", \\\"assert\\\": {\\\"==\\\": [{\\\"var\\\": \\\"asset_type\\\"}, {\\\"var\\\": \\\"question.expected_asset_type\\\"}]}}]\",\n  \"validationPolicy\": {\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{cdcSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{cdcSchemaName}}",
                 "versions",
                 "1"
@@ -3756,12 +3756,12 @@
               "raw": "{\n  \"effectiveFromUtc\": \"2026-01-01T00:00:00Z\",\n  \"effectiveToUtc\": \"2027-12-31T23:59:59Z\",\n  \"lifecycleAction\": \"Schedule\"\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{cdcSchemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{cdcSchemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{cdcSchemaName}}",
                 "versions",
                 "1",
@@ -4071,12 +4071,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{ccdBaselineSchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{ccdBaselineSchemaName}}",
                 "versions",
                 "1"
@@ -4119,12 +4119,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{ccdBaselineSchemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{ccdBaselineSchemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{ccdBaselineSchemaName}}",
                 "versions",
                 "1",
@@ -4317,12 +4317,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1",
+              "raw": "{{adminBaseUrl}}/contracts/{{ccdV3SchemaName}}/versions/1",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{ccdV3SchemaName}}",
                 "versions",
                 "1"
@@ -4365,12 +4365,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{ccdV3SchemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{ccdV3SchemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{ccdV3SchemaName}}",
                 "versions",
                 "1",
@@ -4795,12 +4795,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Sends a request to a protected Public endpoint without a Bearer JWT or FaUAPI Subscription Key. When `Security:PublicAuth:Mode` is enabled, expects HTTP 401 (`application/problem+json`)."
@@ -4852,12 +4852,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Authenticates against the Public API using a FaUAPI Subscription Key (`Ocp-Apim-Subscription-Key`). When calling locally without APIM in front, `X-FaUAPI-Subscription-Id` and `X-FaUAPI-Subscription-Name` simulate the headers APIM injects via `apim-inbound-policy.example.xml`. Works in `GatewaySubscriptionKey` and `SubscriptionKeyOrOAuth2` modes (`authMechanic = SubscriptionKey`)."
@@ -4901,12 +4901,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Authenticates against the Public API using the Entra ID Bearer JWT acquired in Step 8.1. Validated in-worker by `JwtAuthMiddleware` (OIDC JWKS asymmetric signature, `iss`, `aud`, `exp`, optional scopes/roles) and resolves `authMechanic = OAuth2`. Works in `SubscriptionKeyOrOAuth2` and `OAuth2` modes."
@@ -4962,12 +4962,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Sends both a valid OAuth 2.0 Bearer JWT and FaUAPI Subscription Key headers. Required in `OAuth2AndSubscriptionKey` mode and supported during `SubscriptionKeyOrOAuth2` migration: OAuth claims take priority for `ActorId`/`ActorName`, `AuthenticationType` is `FaUApiOAuth2+SubscriptionKey`, and `authMechanic` is explicitly flagged as `OAuth2` in telemetry and audit logs."
@@ -5022,12 +5022,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Proves fail-closed behaviour in `SubscriptionKeyOrOAuth2` mode: if an `Authorization: Bearer` header is present but invalid/expired/forged, `JwtAuthMiddleware` rejects with HTTP 401 (`WWW-Authenticate: Bearer error=\"invalid_token\"`) and NEVER silently falls back to the subscription key."
@@ -5071,12 +5071,12 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/schemas",
+              "raw": "{{baseUrl}}/contracts",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
             "description": "Proves `X-FaUAPI-Client-Id` is never trusted as an authentication credential or identity header (Security Audit #1 fix). Expects HTTP 401 when auth is enabled."
@@ -5120,15 +5120,15 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas",
+              "raw": "{{adminBaseUrl}}/contracts",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
-            "description": "Calls Admin `/api/schemas` without an Entra ID Bearer JWT. When `Security:AdminAuth:Mode` is `EasyAuth`, `AdminJwtAuthPolicy` enforces Bearer JWT validation on `/api/*` and returns HTTP 401 (`WWW-Authenticate: Bearer`) even if `x-functions-key` is valid."
+            "description": "Calls Admin `/api/contracts` without an Entra ID Bearer JWT. When `Security:AdminAuth:Mode` is `EasyAuth`, `AdminJwtAuthPolicy` enforces Bearer JWT validation on `/api/*` and returns HTTP 401 (`WWW-Authenticate: Bearer`) even if `x-functions-key` is valid."
           },
           "response": []
         },
@@ -5174,15 +5174,15 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas",
+              "raw": "{{adminBaseUrl}}/contracts",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas"
+                "contracts"
               ]
             },
-            "description": "Calls Admin `/api/schemas` with `x-functions-key` + the Entra ID Bearer JWT acquired in Step 8.2. Verifies JWT signature/issuer/audience/tenant (`AllowedTenantIds`) and `[RequireRoles(AdminRoleKeys.Automation)]` via `RoleMappings` (supporting both App Roles and Entra Security Group GUIDs)."
+            "description": "Calls Admin `/api/contracts` with `x-functions-key` + the Entra ID Bearer JWT acquired in Step 8.2. Verifies JWT signature/issuer/audience/tenant (`AllowedTenantIds`) and `[RequireRoles(AdminRoleKeys.Automation)]` via `RoleMappings` (supporting both App Roles and Entra Security Group GUIDs)."
           },
           "response": []
         },
@@ -5568,12 +5568,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/verify",
+              "raw": "{{adminBaseUrl}}/contracts/verify",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "verify"
               ]
             },
@@ -5623,12 +5623,12 @@
               }
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}"
@@ -5681,12 +5681,12 @@
               "raw": "{\n  \"schemaJson\": \"{\\\"$schema\\\": \\\"https://json-schema.org/draft/2020-12/schema\\\", \\\"title\\\": \\\"my-local-schema\\\", \\\"version\\\": \\\"1.0.0\\\", \\\"type\\\": \\\"object\\\", \\\"required\\\": [\\\"urn\\\"], \\\"properties\\\": {\\\"urn\\\": {\\\"type\\\": \\\"string\\\", \\\"minLength\\\": 1}}, \\\"additionalProperties\\\": true}\",\n  \"rulesJson\": \"[]\",\n  \"sampleValidFixtures\": [\n    \"{\\\"urn\\\": \\\"104521\\\"}\"\n  ],\n  \"sampleInvalidFixtures\": [],\n  \"identifierConfig\": {\n    \"type\": \"URN\",\n    \"jsonPointer\": \"/urn\",\n    \"required\": true\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}"
@@ -5735,12 +5735,12 @@
               }
             ],
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}?includeUnscheduled=true&includeRawJsonSchema=true",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}?includeUnscheduled=true&includeRawJsonSchema=true",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}"
@@ -5801,12 +5801,12 @@
               "raw": "{\n  \"signedOffBy\": \"local.developer@education.gov.uk\"\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/signoff",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}/signoff",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}",
@@ -5856,12 +5856,12 @@
               "raw": "{\n  \"lifecycleAction\": \"Activate\",\n  \"conflictResolution\": \"{{localSchemaConflictResolution}}\",\n  \"confirmMissingEffectiveDate\": true\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}",
@@ -5912,12 +5912,12 @@
               "raw": "{\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"invalidFileFinalisationPolicy\": \"AllowAutoDeleted\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 0,\n        \"required\": false\n      }\n    ]\n  },\n  \"validationPolicy\": {\n    \"failOnMinimumSeverity\": \"Error\",\n    \"steps\": {\n      \"payload-entity-enrichment\": {\n        \"enabled\": false\n      },\n      \"cross-submission-enrichment\": {\n        \"enabled\": false\n      },\n      \"reference-data-enrichment\": {\n        \"enabled\": false\n      },\n      \"cde-view-enrichment\": {\n        \"enabled\": false\n      },\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{localSchemaName}}/versions/{{localSchemaVersion}}/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{localSchemaName}}",
                 "versions",
                 "{{localSchemaVersion}}",
@@ -5991,12 +5991,12 @@
               "raw": "{\n  \"validationPolicy\": {\n    \"steps\": {\n      \"file-metadata-inspection\": {\n        \"enabled\": true\n      },\n      \"submission-files-enrichment\": {\n        \"enabled\": true\n      }\n    }\n  },\n  \"filePolicy\": {\n    \"enabled\": true,\n    \"allowedExtensions\": [\n      \".pdf\",\n      \".jpg\",\n      \".jpeg\",\n      \".png\",\n      \".docx\",\n      \".csv\"\n    ],\n    \"maxFileSizeMb\": 25,\n    \"maxSubmissionTotalSizeMb\": 200,\n    \"maxFilesPerSubmission\": 20,\n    \"unsafeFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"invalidFileFinalisationPolicy\": \"BlockUntilDismissed\",\n    \"extractGpsCoordinates\": false,\n    \"categories\": [\n      {\n        \"name\": \"site-photo\",\n        \"description\": \"Exterior site photographs\",\n        \"allowedExtensions\": [\n          \".jpg\",\n          \".jpeg\",\n          \".png\"\n        ],\n        \"maxFileSizeMb\": 10,\n        \"maxFiles\": 10,\n        \"minFiles\": 0,\n        \"required\": false\n      },\n      {\n        \"name\": \"supporting-evidence\",\n        \"description\": \"Supporting PDF survey reports (at least 1 required)\",\n        \"allowedExtensions\": [\n          \".pdf\"\n        ],\n        \"maxFileSizeMb\": 25,\n        \"maxFiles\": 5,\n        \"minFiles\": 1,\n        \"required\": true\n      }\n    ]\n  }\n}"
             },
             "url": {
-              "raw": "{{adminBaseUrl}}/schemas/{{schemaName}}/versions/1/schedule",
+              "raw": "{{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule",
               "host": [
                 "{{adminBaseUrl}}"
               ],
               "path": [
-                "schemas",
+                "contracts",
                 "{{schemaName}}",
                 "versions",
                 "1",

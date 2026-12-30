@@ -94,7 +94,7 @@ public sealed class SchemaTestsPageRenderingTests
         WebUtility.HtmlDecode(html).Should().Contain("2026.11.1+sha");
         WebUtility.HtmlDecode(html).Should().Contain("\"capacity\": 50");
         WebUtility.HtmlDecode(html).Should().Contain("\"capacity\": -5");
-        html.Should().Contain("action=\"/manage/schemas/academy-return/2/tests\"");
+        html.Should().Contain("action=\"/manage/contracts/academy-return/2/tests\"");
         html.Should().Contain("name=\"validFixtureJson\"");
         html.Should().Contain("name=\"invalidFixtureJson\"");
         html.Should().Contain("Save &amp; Verify Tests");

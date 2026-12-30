@@ -40,7 +40,7 @@ namespace EstateDataCollection.Tests.Unit.Dialects;
 public sealed class ContractDialectPatternTests
 {
     [Fact]
-    public void Core_Assemblies_Should_Have_Zero_References_To_Any_Dialect_Plugin_Assembly()
+    public void Core_Assemblies_Should_Have_Zero_References_Or_Types_Coupled_To_Any_Dialect_Plugin()
     {
         var coreAssemblies = new[]
         {
@@ -60,6 +60,15 @@ public sealed class ContractDialectPatternTests
 
             dialectRefs.Should().BeEmpty(
                 $"core assembly {coreAssembly.GetName().Name} must never reference any dialect plugin assembly");
+
+            var edcTypes = coreAssembly.GetTypes()
+                .Where(t => t.Name.StartsWith("Edc", StringComparison.OrdinalIgnoreCase) ||
+                            (t.Namespace?.Contains(".Edc", StringComparison.OrdinalIgnoreCase) == true))
+                .Select(t => t.FullName)
+                .ToList();
+
+            edcTypes.Should().BeEmpty(
+                $"core assembly {coreAssembly.GetName().Name} must not contain DfE/EDC dialect types");
         }
     }
 

@@ -75,7 +75,7 @@ public sealed class SchemaDetailAndSchedulePageRenderingTests
         html.Should().Contain("1 top-level field");
         html.Should().Contain("Default");
         html.Should().Contain("View Stored Tests (2)");
-        html.Should().Contain("/manage/schemas/academy-return/3/tests/run");
+        html.Should().Contain("/manage/contracts/academy-return/3/tests/run");
         html.Should().Contain("id=\"validation-engine-diagnostics\"");
         html.Should().Contain("id=\"registered-validation-engines\"");
         html.Should().Contain("Active (1 rule)");
@@ -127,7 +127,7 @@ public sealed class SchemaDetailAndSchedulePageRenderingTests
         scheduleHtml.Should().Contain("There is a problem");
         scheduleHtml.Should().Contain("effectiveToUtc");
         scheduleHtml.Should().Contain("Must be after Effective From.");
-        scheduleHtml.Should().Contain("action=\"/manage/schemas/school-site/1/schedule\"");
+        scheduleHtml.Should().Contain("action=\"/manage/contracts/school-site/1/schedule\"");
         scheduleHtml.Should().Contain("Yes (required by JSON Schema)");
         scheduleHtml.Should().Contain("id=\"identifier-pointer-group\" hidden");
         scheduleHtml.Should().Contain("LAEstab");

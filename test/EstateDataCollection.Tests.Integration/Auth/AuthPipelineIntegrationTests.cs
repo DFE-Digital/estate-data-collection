@@ -155,7 +155,7 @@ public sealed class AuthPipelineIntegrationTests
             ]);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Path = "/api/contracts";
         httpContext.Request.Headers.Authorization = $"Bearer {token}";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-legacy-99";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Legacy Subscription Org";
@@ -181,7 +181,7 @@ public sealed class AuthPipelineIntegrationTests
         using var provider = BuildPublicPipelineProvider(idp, PublicAuthMode.SubscriptionKeyOrOAuth2);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Path = "/api/contracts";
         httpContext.Request.Headers["Ocp-Apim-Subscription-Key"] = "sub-key-secret-value";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-surveyor-77";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Acme Estate Surveyors";
@@ -209,7 +209,7 @@ public sealed class AuthPipelineIntegrationTests
         var badToken = idp.IssueToken(audience: "api://wrong-audience");
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Path = "/api/contracts";
         httpContext.Request.Headers.Authorization = $"Bearer {badToken}";
         httpContext.Request.Headers["Ocp-Apim-Subscription-Key"] = "sub-key-secret-value";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-surveyor-77";
@@ -237,7 +237,7 @@ public sealed class AuthPipelineIntegrationTests
             ]);
 
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Path = "/api/schemas";
+        httpContext.Request.Path = "/api/contracts";
         httpContext.Request.Headers.Authorization = $"Bearer {token}";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "spoofed-sub";
         httpContext.Request.Headers["X-FaUAPI-Subscription-Name"] = "Spoofed Org";
@@ -269,7 +269,7 @@ public sealed class AuthPipelineIntegrationTests
 
         // Only OAuth2 without subscription credentials -> rejected 401 by ActorContextMiddleware
         var singleFactorContext = new DefaultHttpContext();
-        singleFactorContext.Request.Path = "/api/schemas";
+        singleFactorContext.Request.Path = "/api/contracts";
         singleFactorContext.Request.Headers.Authorization = $"Bearer {token}";
         singleFactorContext.Response.Body = new MemoryStream();
 
@@ -279,7 +279,7 @@ public sealed class AuthPipelineIntegrationTests
 
         // Both OAuth2 + Subscription Key -> succeeds with OAuth2 flagged as primary mechanic
         var dualFactorContext = new DefaultHttpContext();
-        dualFactorContext.Request.Path = "/api/schemas";
+        dualFactorContext.Request.Path = "/api/contracts";
         dualFactorContext.Request.Headers.Authorization = $"Bearer {token}";
         dualFactorContext.Request.Headers["X-FaUAPI-Subscription-Id"] = "sub-dual-01";
         dualFactorContext.Response.Body = new MemoryStream();
@@ -414,7 +414,7 @@ public sealed class AuthPipelineIntegrationTests
         // Protected route fails closed with 503 Auth.ConfigurationError
         var schemasContext = new DefaultHttpContext();
         schemasContext.Request.Method = HttpMethods.Get;
-        schemasContext.Request.Path = "/api/schemas";
+        schemasContext.Request.Path = "/api/contracts";
         schemasContext.Response.Body = new MemoryStream();
 
         var (schemasExecuted, _) = await RunPipelineAsync(provider, schemasContext, GetSchemasEndpoint.EndpointName);

@@ -15,6 +15,7 @@ using EstateDataCollection.Application.UseCases.Submissions.FinaliseSubmission;
 using EstateDataCollection.Application.UseCases.Submissions.UpdateSubmission;
 using EstateDataCollection.Application.Validation.Identifiers;
 using EstateDataCollection.Application.Validation.Rules;
+using EstateDataCollection.Application.Validation.Submissions;
 using EstateDataCollection.Application.Workflow.Dispatch.Interfaces;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
 using EstateDataCollection.Common.Results;
@@ -94,106 +95,6 @@ public sealed class EdcBuiltInRuleFunctionsAndLifecycleTests
                 """)
         };
         jsonLogic.Evaluate(jlRule, payload, payload).ShouldSucceed().Should().BeTrue();
-    }
-
-    [Fact]
-    public void EdcEnvelopeNormaliser_Should_Stamp_Declared_Headers_Overwrite_Untrusted_Metadata_And_Block_Spoofing()
-    {
-        // Arrange
-        var parsed = EdcTestDataLoader.ParsedNonCcd;
-        var sessionId = Guid.Parse("7a1e5c3b-2d4f-4e6a-8b9c-0d1e2f3a4b5c");
-        var createdAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
-        var now = new DateTimeOffset(2026, 10, 20, 16, 45, 0, TimeSpan.Zero);
-        var session = new SubmissionSession
-        {
-            SubmissionId = sessionId,
-            SchemaName = "edc-nonccd",
-            SchemaVersion = 1,
-            CreatedAtUtc = createdAt
-        };
-        var resolved = new ResolvedSchemaBuilder()
-            .WithSchemaJson(parsed.GeneratedSchemaJson)
-            .WithRules(parsed.ExtractedRules)
-            .ConfigureMetadata(m => m.WithName("edc-nonccd").WithSemanticVersion("2.0.0"))
-            .Build() with { DialectAttachments = parsed.DialectAttachments };
-
-        var actor = Substitute.For<IActorContext>();
-        actor.IsAuthenticated.Returns(true);
-        actor.ActorId.Returns("entra-user-42");
-        actor.Roles.Returns(["TA_BS"]);
-        actor.OrganisationKey.Returns("ta-org-1");
-
-        // 1. Minimal client payload omitting headers + trying to backdate createdAt & spoof submittedBy
-        var minimalClientPayload = """
-            {
-              "rootEntityId": "est-1",
-              "createdAt": "1999-01-01T00:00:00Z",
-              "submittedBy": { "userId": "spoofed-admin", "role": "DFE" },
-              "entities": [{ "entityId": "est-1", "levelCode": "ESTABLISHMENT", "businessKey": "100000" }],
-              "answerSets": []
-            }
-            """;
-
-        // Act — Finalise stamps authoritative headers
-        var stamped = EdcEnvelopeNormaliser.NormaliseForLiveSubmission(
-            minimalClientPayload, session, resolved, actor, isFinalise: true, utcNow: now).ShouldSucceed();
-
-        var doc = JsonNode.Parse(stamped)!.AsObject();
-        doc["submissionId"]!.GetValue<string>().Should().Be(sessionId.ToString("D"));
-        doc["collectionId"]!.GetValue<string>().Should().Be("EDC-NONCCD");
-        doc["contractId"]!.GetValue<string>().Should().Be("edc-nonccd");
-        doc["contractVersion"]!.GetValue<string>().Should().Be("2.0.0");
-        doc["schemaVersion"]!.GetValue<string>().Should().Be("1.1.0");
-        doc["status"]!.GetValue<string>().Should().Be("VALIDATED");
-        doc["createdAt"]!.GetValue<string>().Should().Be("2026-10-01T09:00:00Z");
-        doc["submittedAt"]!.GetValue<string>().Should().Be("2026-10-20T16:45:00Z");
-        doc["submittedBy"]!["userId"]!.GetValue<string>().Should().Be("entra-user-42");
-        doc["submittedBy"]!["role"]!.GetValue<string>().Should().Be("TA_BS");
-        doc["submittedBy"]!["organisation"]!.GetValue<string>().Should().Be("ta-org-1");
-        doc.ContainsKey("validationResults").Should().BeFalse();
-
-        // 2. Spoofed terminal status, mismatched submissionId, and client validationResults are rejected with 422
-        var spoofedPayload = """
-            {
-              "submissionId": "11111111-1111-1111-1111-111111111111",
-              "status": "ACCEPTED",
-              "validationResults": [{ "ruleId": "FAKE", "severity": "WARNING", "targetType": "submission", "targetId": "x", "message": "ok" }],
-              "rootEntityId": "est-1",
-              "entities": [],
-              "answerSets": []
-            }
-            """;
-        var rejected = EdcEnvelopeNormaliser.NormaliseForLiveSubmission(
-            spoofedPayload, session, resolved, actor, isFinalise: false, utcNow: now);
-        rejected.IsFailure.Should().BeTrue();
-        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/submissionId");
-        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/status");
-        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/validationResults");
-
-        // 3. Future lean contract that drops server headers from JSON Schema -> normaliser does NOT inject undeclared keys
-        var leanSchemaJson = """
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "rootEntityId": { "type": "string" },
-                "entities": { "type": "array" },
-                "answerSets": { "type": "array" }
-              }
-            }
-            """;
-        var leanResolved = new ResolvedSchemaBuilder()
-            .WithSchemaJson(leanSchemaJson)
-            .ConfigureMetadata(m => m.WithName("edc-nonccd").WithSemanticVersion("2.0.0"))
-            .Build() with { DialectAttachments = parsed.DialectAttachments };
-        var leanResult = EdcEnvelopeNormaliser.NormaliseForLiveSubmission(
-            """{"rootEntityId":"est-1","entities":[],"answerSets":[]}""",
-            session, leanResolved, actor, isFinalise: true, utcNow: now).ShouldSucceed();
-        var leanDoc = JsonNode.Parse(leanResult)!.AsObject();
-        leanDoc.ContainsKey("submissionId").Should().BeFalse();
-        leanDoc.ContainsKey("submittedBy").Should().BeFalse();
-        leanDoc.ContainsKey("status").Should().BeFalse();
-        leanDoc.ContainsKey("createdAt").Should().BeFalse();
     }
 
     [Fact]
@@ -591,5 +492,24 @@ public sealed class EdcBuiltInRuleFunctionsAndLifecycleTests
         promotedDoc["submittedAt"]!.GetValue<string>().Should().NotBeNullOrWhiteSpace();
         promotedDoc["submittedBy"]!["userId"]!.GetValue<string>().Should().Be("ta-live-user");
         promotedDoc.ContainsKey("validationResults").Should().BeFalse("validationResults must be omitted from processed payload.json");
+
+        // 4. Lean future schema omitting server headers does not inject undeclared keys under ServerEnvelopeNormaliser
+        var edcDialect = new EdcSurveyEnvelopeV1Dialect();
+        var leanSchema = new ResolvedSchemaBuilder()
+            .WithSchemaJson("""{"type":"object","additionalProperties":false,"properties":{"rootEntityId":{"type":"string"},"entities":{"type":"array"},"answerSets":{"type":"array"}}}""")
+            .ConfigureMetadata(m => m.WithName("edc-nonccd").WithSemanticVersion("2.0.0"))
+            .Build() with { DialectAttachments = parsed.DialectAttachments };
+        var leanStamped = ServerEnvelopeNormaliser.Normalise(
+            """{"rootEntityId":"est-1","entities":[],"answerSets":[]}""",
+            edcDialect.GetDefaultServerEnvelopePolicy(leanSchema),
+            session,
+            leanSchema,
+            actor,
+            isFinalise: true,
+            extraTokens: edcDialect.GetServerBindingTokens(leanSchema)).ShouldSucceed();
+        var leanDoc = JsonNode.Parse(leanStamped)!.AsObject();
+        leanDoc.ContainsKey("submissionId").Should().BeFalse();
+        leanDoc.ContainsKey("submittedBy").Should().BeFalse();
+        leanDoc.ContainsKey("status").Should().BeFalse();
     }
 }

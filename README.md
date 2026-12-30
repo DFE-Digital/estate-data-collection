@@ -37,8 +37,8 @@ The solution uses Clean Architecture across two isolated **.NET 10 Azure Functio
 | `src/EstateDataCollection.Infrastructure` | `JsonSchema.Net`, `OdcsContractParser`, `QualityRuleCoordinator` (`jsonlogic`/`cel`/`unique`), and Azure Blob Storage repositories | — |
 | `src/EstateDataCollection.Common` & `Common.Web` | `Result<T>`, `RuleSeverity`, centralised messages, CalVer versioning, `FunctionEndpointBase`, and shared JWT/worker middleware | — |
 | `src/EstateDataCollection.Admin.UI` | Server-Side Rendered GOV.UK / DfE Razor pages, Zero-Logic Presentation ViewModels, and embedded static assets | — |
-| `src/EstateDataCollection.AzureFunctions.Public` | Public M2M ingestion (`/api/submissions*`), active schema discovery (`/api/schemas*`), `/api/about`, and OpenAPI/Scalar docs | `http://localhost:7071` |
-| `src/EstateDataCollection.AzureFunctions.Admin` | Admin API (`/api/schemas*`), SSR Admin Portal (`/manage/*`, `/assets/*`), and Event Grid draft ingestion | `http://localhost:7072` |
+| `src/EstateDataCollection.AzureFunctions.Public` | Public M2M ingestion (`/api/submissions*`), active schema discovery (`/api/contracts*`), `/api/about`, and OpenAPI/Scalar docs | `http://localhost:7071` |
+| `src/EstateDataCollection.AzureFunctions.Admin` | Admin API (`/api/contracts*`), SSR Admin Portal (`/manage/*`, `/assets/*`), and Event Grid draft ingestion | `http://localhost:7072` |
 
 ---
 
@@ -96,7 +96,7 @@ Browse to **`http://localhost:7072/manage`** when running `EstateDataCollection.
 
 - **Schema Catalogue (`/manage`):** Version lifecycle tags (`Invalid`, `Unvalidated`, `Validated`, `Scheduled`, `Active`, `Deprecated`, `Retired`, `Deleted`), last regression test status, and one-click **Run All Schema Tests**.
 - **Contract Workbench (`/manage/workbench`):** Always-200 dry-run verification and ingestion for ODCS v3.2.0 YAML or JSON Schema + rules, identifier auto-discovery, consistency findings, and fixture testing.
-- **Schema Detail & Scheduling (`/manage/schemas/{name}/{version}/details` & `.../schedule`):** Field trees, rules, `.error.json` diagnostics, sign-off (`Unvalidated` → `Validated`), tombstoning/deletion, and Effective From/To windows.
+- **Schema Detail & Scheduling (`/manage/contracts/{name}/{version}/details` & `.../schedule`):** Field trees, rules, `.error.json` diagnostics, sign-off (`Unvalidated` → `Validated`), tombstoning/deletion, and Effective From/To windows.
 - **Regression Test Editor (`.../tests`):** Edit and run stored `.valid.json` / `.invalid.json` suites with strict `"expectedErrors"` assertions and non-blocking soft warnings without mutating the immutable schema.
 - **Submission Inspector (`/manage/submissions`):** Inspect sessions, severity-grouped issues, per-step workflow engine traces, processed bundle prefixes, and caller `actor` metadata.
 

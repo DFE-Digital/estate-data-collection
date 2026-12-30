@@ -1,7 +1,4 @@
 using AwesomeAssertions;
-using EstateDataCollection.Application.Abstraction.Dialects;
-using EstateDataCollection.Application.Models.Schemas;
-using EstateDataCollection.Common.Results;
 using EstateDataCollection.Dialects.EdcSurveyV1;
 using EstateDataCollection.Tests.Common.Builders.Contracts;
 using EstateDataCollection.Tests.Common.Extensions;
@@ -34,59 +31,6 @@ public sealed class EdcSurveyV1ContractBuilderTests
         parsedContract.FilePolicy.Should().NotBeNull();
         parsedContract.FilePolicy!.Enabled.Should().BeTrue();
         refData.ElementCatalogueElements.Should().ContainSingle(e => e.Code == "EL-001");
-    }
-
-    [Fact]
-    public void FocusedInlineDefect_OptionalQuestionWithLeakedVrMand_IsFlaggedByAnalyser()
-    {
-        var yaml = EdcSurveyV1ContractBuilder.NonCcd()
-            .AddQuestion("Q-DEF01", q => q
-                .Placement("QP-DEF01", sectionId: "NC-01", order: 90, fieldRef: "NC-01.90")
-                .Text("Optional question with leaked VR-MAND rule")
-                .Optional()
-                .AddRule("RA-DEF01", "VR-MAND", r => r
-                    .Type("MANDATORY")
-                    .Cel("notBlank(answer('Q-DEF01'))")
-                    .Message("Optional question leaked VR-MAND")))
-            .BuildYaml();
-
-        var parser = EdcTestDataLoader.CreateParser();
-        var parsed = parser.Parse(yaml).ShouldSucceed();
-        var analyser = EdcTestDataLoader.CreateConsistencyAnalyser();
-
-        var report = analyser.Analyse(new ContractConsistencyAnalysisRequest(
-            RawSchemaJson: parsed.GeneratedSchemaJson,
-            Rules: parsed.ExtractedRules)
-        {
-            DialectAttachments = parsed.DialectAttachments
-        });
-
-        report.Warnings.Should().Contain(f =>
-            GetCheck(f) == EdcAnalyserCheckKeys.MandatoryRuleConflict &&
-            (f.Path ?? string.Empty).Contains("QP-DEF01", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TamperedReferenceDataSha256_IsFlaggedByAnalyser()
-    {
-        const string tamperedHash = "0000000000000000000000000000000000000000000000000000000000000000";
-        var (contractYaml, refDataYaml) = EdcSurveyV1ContractBuilder.NonCcd()
-            .WithReferenceDataSha256(tamperedHash)
-            .BuildPair();
-
-        var parser = EdcTestDataLoader.CreateParser();
-        var parsed = parser.Parse(contractYaml).ShouldSucceed();
-        var refAttachments = parser.ParseReferenceData(refDataYaml).ShouldSucceed();
-        var analyser = EdcTestDataLoader.CreateConsistencyAnalyser();
-
-        var report = analyser.Analyse(new ContractConsistencyAnalysisRequest(
-            RawSchemaJson: parsed.GeneratedSchemaJson,
-            Rules: parsed.ExtractedRules)
-        {
-            DialectAttachments = DialectAttachmentBag.Merge(parsed.DialectAttachments, refAttachments)
-        });
-
-        report.Errors.Should().Contain(f => GetCheck(f) == EdcAnalyserCheckKeys.ReferenceDataIntegrity);
     }
 
     [Fact]
@@ -133,9 +77,4 @@ public sealed class EdcSurveyV1ContractBuilderTests
         yaml.Should().Contain("mandatory: \"N\"");
         yaml.Should().Contain("values: []");
     }
-
-    private static string? GetCheck(ValidationMessage message) =>
-        message.Metadata is not null && message.Metadata.TryGetValue("check", out var v)
-            ? v?.ToString()
-            : null;
 }

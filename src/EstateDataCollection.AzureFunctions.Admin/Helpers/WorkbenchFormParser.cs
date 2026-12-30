@@ -320,6 +320,7 @@ public static class WorkbenchFormParser
         var versionRaw = form["version"].ToString().Trim();
         var fileName = form["fileName"].ToString().Trim();
         var odcsYaml = form["odcsYaml"].ToString();
+        var referenceDataYaml = form["referenceDataYaml"].ToString();
         var schemaJson = form["schemaJson"].ToString();
         var rulesJson = form["rulesJson"].ToString();
         var validFixtureJson = form["validFixtureJson"].ToString();
@@ -382,7 +383,8 @@ public static class WorkbenchFormParser
             RequestedPropertySelection: string.IsNullOrWhiteSpace(requestedProp) ? null : requestedProp,
             RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel,
             FilePolicy: filePolicy,
-            FilePolicyForm: filePolicyForm);
+            FilePolicyForm: filePolicyForm,
+            ReferenceDataYaml: referenceDataYaml);
 
         if (validationErrors.Count > 0)
         {
@@ -423,7 +425,8 @@ public static class WorkbenchFormParser
             RequestedPropertySelection: string.IsNullOrWhiteSpace(requestedProp) ? null : requestedProp,
             RequestedIdentifierLabel: string.IsNullOrWhiteSpace(requestedLabel) ? null : requestedLabel,
             FilePolicy: null,
-            FilePolicyForm: filePolicyForm);
+            FilePolicyForm: filePolicyForm,
+            ReferenceDataYaml: form["referenceDataYaml"].ToString());
     }
 
     public static Result<IReadOnlyList<string>> ParseFixtures(string rawJson, string fieldName)

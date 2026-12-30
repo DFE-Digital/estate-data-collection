@@ -15,7 +15,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Explicitly signs off an Unvalidated schema version (warnings-only) so it transitions to Validated and can be scheduled.
-/// Route: PATCH /api/schemas/{schemaName}/versions/{version:int}/signoff
+/// Route: PATCH /api/contracts/{schemaName}/versions/{version:int}/signoff
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PatchSignOffSchemaEndpoint(

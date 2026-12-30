@@ -91,3 +91,4 @@ Icon?
 # Local External Contract Payloads / Working Copies
 cde-data-contracts/
 /.worktrees/
+/.local/

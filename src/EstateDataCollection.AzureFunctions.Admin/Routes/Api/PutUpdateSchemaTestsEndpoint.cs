@@ -15,7 +15,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// <summary>
 /// Replaces and re-verifies the stored valid/invalid golden regression test fixtures
 /// (.valid.json / .invalid.json) for an existing schema version without mutating the schema contract.
-/// Route: PUT /api/schemas/{schemaName}/versions/{version:int}/tests
+/// Route: PUT /api/contracts/{schemaName}/versions/{version:int}/tests
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PutUpdateSchemaTestsEndpoint(

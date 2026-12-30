@@ -19,7 +19,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 /// Always returns 200 OK with a structured verification report (issues grouped by severity,
 /// contract consistency analyser findings, valid/invalid fixture outcomes, and engine traces),
 /// returning 400 Bad Request only when the HTTP request body is empty or completely unreadable.
-/// Route: POST /api/schemas/verify
+/// Route: POST /api/contracts/verify
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PostVerifySchemaEndpoint(

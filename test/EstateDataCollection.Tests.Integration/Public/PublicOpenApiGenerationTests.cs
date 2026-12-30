@@ -97,12 +97,25 @@ public sealed class PublicOpenApiGenerationTests
         // When WikiBaseUrl is not configured, externalDocs should not be emitted
         root.TryGetProperty("externalDocs", out _).Should().BeFalse();
 
-        // Tags should flow in end-to-end consumer order: Schema Discovery -> Submissions -> Diagnostics
+        // Tags should flow in end-to-end consumer order: Contract Discovery -> Submissions -> Diagnostics
         var tagNames = root.GetProperty("tags")
             .EnumerateArray()
             .Select(t => t.GetProperty("name").GetString())
             .ToList();
-        tagNames.Should().Equal("Schema Discovery", "Submissions", "Diagnostics");
+        tagNames.Should().Equal("Contract Discovery", "Submissions", "Diagnostics");
+
+        // Verify operations themselves carry the matching domain tags (not falling through to Diagnostics)
+        foreach (var contractPath in new[] { "/contracts", "/contracts/{schemaName}", "/contracts/{schemaName}/versions/{version}" })
+        {
+            var opTags = root.GetProperty("paths")
+                .GetProperty(contractPath)
+                .GetProperty("get")
+                .GetProperty("tags")
+                .EnumerateArray()
+                .Select(t => t.GetString())
+                .ToList();
+            opTags.Should().Equal("Contract Discovery");
+        }
 
         var servers = root.GetProperty("servers").EnumerateArray().Select(s => s.GetProperty("url").GetString()).ToList();
         servers.Should().Contain("https://api.education.gov.uk/estate-data-collection/v1");
@@ -136,7 +149,7 @@ public sealed class PublicOpenApiGenerationTests
             "/contracts",
             "/contracts/{schemaName}",
             "/contracts/{schemaName}/versions/{version}",
-            "/submissions/{schemeName}",
+            "/submissions/{schemaName}",
             "/submissions/{submissionId}",
             "/submissions/{submissionId}/check",
             "/submissions/{submissionId}/finalise",
@@ -158,12 +171,19 @@ public sealed class PublicOpenApiGenerationTests
 
         // Endpoint XML summaries, remarks, and responses should populate operation metadata
         var createSubmissionOp = root.GetProperty("paths")
-            .GetProperty("/submissions/{schemeName}")
+            .GetProperty("/submissions/{schemaName}")
             .GetProperty("post");
         createSubmissionOp.GetProperty("summary").GetString().Should().Be("Create a new draft submission session.");
         createSubmissionOp.GetProperty("description").GetString().Should().Contain("pinned schema version");
         createSubmissionOp.GetProperty("responses").GetProperty("201").GetProperty("description").GetString()
             .Should().Contain("submissionId");
+
+        // PUT /submissions/{submissionId} must document 422 for server-managed header anti-spoofing
+        var updateSubmissionOp = root.GetProperty("paths")
+            .GetProperty("/submissions/{submissionId}")
+            .GetProperty("put");
+        updateSubmissionOp.GetProperty("responses").TryGetProperty("422", out var update422).Should().BeTrue();
+        update422.GetProperty("description").GetString().Should().Contain("spoof");
 
         // Multi-assembly XML docs should enrich Common.Web, Application, and Common schemas
         var schemas = root.GetProperty("components").GetProperty("schemas");
@@ -181,6 +201,11 @@ public sealed class PublicOpenApiGenerationTests
         validationErrorSchema.GetProperty("description").GetString().Should().Contain("validation error");
         validationErrorSchema.GetProperty("properties").GetProperty("propertyPath").GetProperty("description").GetString()
             .Should().Contain("JSON Pointer");
+
+        // InitFileUploadBodyDto should document clientFileId (UUIDv7) for payload evidence linking
+        var initFileSchema = schemas.GetProperty("InitFileUploadBodyDto");
+        initFileSchema.GetProperty("properties").GetProperty("clientFileId").GetProperty("description").GetString()
+            .Should().Contain("UUID version 7");
 
         // Internal Azure Function key query param and CancellationToken artifacts must not leak
         json.Should().NotContain("\"name\": \"code\"");
@@ -345,8 +370,12 @@ public sealed class PublicOpenApiGenerationTests
         submissionsTag.GetProperty("externalDocs").GetProperty("url").GetString()
             .Should().Be("https://github.com/DFE-Digital/estate-data-collection/wiki/Submissions-Lifecycle");
 
+        var contractDiscoveryTag = tags.Single(t => t.GetProperty("name").GetString() == "Contract Discovery");
+        contractDiscoveryTag.GetProperty("externalDocs").GetProperty("url").GetString()
+            .Should().Be("https://github.com/DFE-Digital/estate-data-collection/wiki/Contract-Discovery");
+
         var createSubmissionOp = root.GetProperty("paths")
-            .GetProperty("/submissions/{schemeName}")
+            .GetProperty("/submissions/{schemaName}")
             .GetProperty("post");
         createSubmissionOp.GetProperty("externalDocs").GetProperty("url").GetString()
             .Should().Be("https://github.com/DFE-Digital/estate-data-collection/wiki/Submissions-Lifecycle#create-submission");

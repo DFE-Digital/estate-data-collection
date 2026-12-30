@@ -542,89 +542,9 @@ public sealed class EdcSurveyV1ContractBuilder
         return this;
     }
 
-    public EdcSurveyV1ContractBuilder WithName(string name)
-    {
-        _spec.Name = name;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithVersion(string version)
-    {
-        _spec.Version = version;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithTenant(string tenant)
-    {
-        _spec.Tenant = tenant;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithDomain(string domain)
-    {
-        _spec.Domain = domain;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithContractCreatedTs(string? contractCreatedTs)
-    {
-        _spec.ContractCreatedTs = contractCreatedTs;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithSourceWorkbook(SourceWorkbookSpec? workbook)
-    {
-        _spec.SourceWorkbook = workbook;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithCollection(Action<CollectionSpec> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        configure(_spec.Collection);
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithPreSurvey(PreSurveySpec? preSurvey)
-    {
-        _spec.PreSurvey = preSurvey;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithEnvelope(Action<EnvelopeSpec> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        configure(_spec.Envelope);
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithRootLevel(string rootLevel)
-    {
-        _spec.RootLevel = rootLevel;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithEvidenceTags(params string[] tags)
-    {
-        _spec.EvidenceTags = [.. tags];
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithoutEvidenceTags()
-    {
-        _spec.EvidenceTags = null;
-        return this;
-    }
-
     public EdcSurveyV1ContractBuilder WithFilePolicy(bool enabled = true)
     {
         _spec.FilePolicy = new FilePolicySpec { Enabled = enabled };
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithoutFilePolicy()
-    {
-        _spec.FilePolicy = null;
         return this;
     }
 
@@ -643,20 +563,6 @@ public sealed class EdcSurveyV1ContractBuilder
         return this;
     }
 
-    public EdcSurveyV1ContractBuilder WithReferenceDataSha256(string sha256)
-    {
-        _spec.ReferenceDataLink ??= new ReferenceDataLinkSpec();
-        _spec.ReferenceDataLink.Sha256Override = sha256;
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder WithoutReferenceData()
-    {
-        _spec.ReferenceDataLink = null;
-        _spec.ReferenceData = null;
-        return this;
-    }
-
     public EdcSurveyV1ContractBuilder AddLocationLevel(string code, Action<LocationLevelSpecBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
@@ -668,21 +574,6 @@ public sealed class EdcSurveyV1ContractBuilder
         };
         configure(new LocationLevelSpecBuilder(level));
         _spec.LocationLevels.Add(level);
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder UpdateLocationLevel(string code, Action<LocationLevelSpecBuilder> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        var level = _spec.LocationLevels.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"Location level '{code}' was not found in the contract spec.");
-        configure(new LocationLevelSpecBuilder(level));
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder RemoveLocationLevel(string code)
-    {
-        _spec.LocationLevels.RemoveAll(l => string.Equals(l.Code, code, StringComparison.Ordinal));
         return this;
     }
 
@@ -700,21 +591,6 @@ public sealed class EdcSurveyV1ContractBuilder
         return this;
     }
 
-    public EdcSurveyV1ContractBuilder UpdateSection(string id, Action<SectionSpecBuilder> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        var section = _spec.Sections.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"Section '{id}' was not found in the contract spec.");
-        configure(new SectionSpecBuilder(section));
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder RemoveSection(string id)
-    {
-        _spec.Sections.RemoveAll(s => string.Equals(s.Id, id, StringComparison.Ordinal));
-        return this;
-    }
-
     public EdcSurveyV1ContractBuilder AddRefDataList(string id, Action<RefDataListSpecBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
@@ -725,21 +601,6 @@ public sealed class EdcSurveyV1ContractBuilder
         };
         configure(new RefDataListSpecBuilder(list));
         _spec.RefDataLists.Add(list);
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder UpdateRefDataList(string id, Action<RefDataListSpecBuilder> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        var list = _spec.RefDataLists.FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"RefDataList '{id}' was not found in the contract spec.");
-        configure(new RefDataListSpecBuilder(list));
-        return this;
-    }
-
-    public EdcSurveyV1ContractBuilder RemoveRefDataList(string id)
-    {
-        _spec.RefDataLists.RemoveAll(l => string.Equals(l.Id, id, StringComparison.Ordinal));
         return this;
     }
 
@@ -957,12 +818,6 @@ public sealed class RefDataListSpecBuilder(RefDataListSpec spec)
         });
         return this;
     }
-
-    public RefDataListSpecBuilder ClearValues()
-    {
-        spec.Values.Clear();
-        return this;
-    }
 }
 
 public sealed class QuestionSpecBuilder(QuestionSpec spec)
@@ -985,7 +840,6 @@ public sealed class QuestionSpecBuilder(QuestionSpec spec)
         return this;
     }
 
-    public QuestionSpecBuilder ValueField(string? valueField) { spec.ValueField = valueField; return this; }
     public QuestionSpecBuilder AnswerList(string? answerListId) { spec.AnswerListId = answerListId; return this; }
     public QuestionSpecBuilder Format(string? format) { spec.Format = format; return this; }
     public QuestionSpecBuilder AllowMultiple(bool allowMultiple = true) { spec.AllowMultiple = allowMultiple; return this; }
@@ -1012,9 +866,6 @@ public sealed class QuestionSpecBuilder(QuestionSpec spec)
         return this;
     }
 
-    public QuestionSpecBuilder MandatoryFlag(string mandatory) { spec.Mandatory = mandatory; return this; }
-    public QuestionSpecBuilder ConditionCel(string? conditionCel) { spec.ConditionCel = conditionCel; return this; }
-
     public QuestionSpecBuilder AddRule(string id, string ruleId, Action<QuestionRuleSpecBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
@@ -1029,18 +880,6 @@ public sealed class QuestionSpecBuilder(QuestionSpec spec)
         spec.Validation.Add(rule);
         return this;
     }
-
-    public QuestionSpecBuilder RemoveRule(string id)
-    {
-        spec.Validation?.RemoveAll(r => string.Equals(r.Id, id, StringComparison.Ordinal));
-        return this;
-    }
-
-    public QuestionSpecBuilder ClearRules()
-    {
-        spec.Validation = null;
-        return this;
-    }
 }
 
 public sealed class QuestionRuleSpecBuilder(QuestionRuleSpec spec)
@@ -1051,8 +890,6 @@ public sealed class QuestionRuleSpecBuilder(QuestionRuleSpec spec)
     public QuestionRuleSpecBuilder Severity(string severity) { spec.Severity = severity; return this; }
     public QuestionRuleSpecBuilder Cel(string cel) { spec.Cel = cel; return this; }
     public QuestionRuleSpecBuilder Message(string message) { spec.Message = message; return this; }
-    public QuestionRuleSpecBuilder Active(bool active = true) { spec.Active = active; return this; }
-    public QuestionRuleSpecBuilder Inactive() { spec.Active = false; return this; }
 
     public QuestionRuleSpecBuilder Parameter(string key, string value)
     {
@@ -1064,16 +901,9 @@ public sealed class QuestionRuleSpecBuilder(QuestionRuleSpec spec)
 
 public sealed class ReferenceDataSpecBuilder(EdcReferenceDataSpec spec, ReferenceDataLinkSpec link)
 {
-    public ReferenceDataSpecBuilder WithFile(string file) { link.File = file; return this; }
-    public ReferenceDataSpecBuilder WithContains(params string[] contains) { link.Contains = [.. contains]; return this; }
-    public ReferenceDataSpecBuilder WithSha256Override(string? sha256) { link.Sha256Override = sha256; return this; }
-    public ReferenceDataSpecBuilder WithContractId(string contractId) { spec.ContractId = contractId; return this; }
-    public ReferenceDataSpecBuilder WithContractVersion(string contractVersion) { spec.ContractVersion = contractVersion; return this; }
-    public ReferenceDataSpecBuilder WithCollectionId(string collectionId) { spec.CollectionId = collectionId; return this; }
-    public ReferenceDataSpecBuilder WithSourceWorkbook(SourceWorkbookSpec? workbook) { spec.SourceWorkbook = workbook; return this; }
-
     public ReferenceDataSpecBuilder AddScheme(string id, string name)
     {
+        _ = link;
         spec.ElementCatalogue.Schemes.Add(new ElementSchemeSpec { Id = id, Name = name });
         return this;
     }
@@ -1093,15 +923,6 @@ public sealed class ReferenceDataSpecBuilder(EdcReferenceDataSpec spec, Referenc
             Parent = parent,
             InScope = inScope
         });
-        return this;
-    }
-
-    public ReferenceDataSpecBuilder AddRefDataList(string id, Action<RefDataListSpecBuilder> configure)
-    {
-        ArgumentNullException.ThrowIfNull(configure);
-        var list = new RefDataListSpec { Id = id, Name = id };
-        configure(new RefDataListSpecBuilder(list));
-        spec.RefDataLists.Add(list);
         return this;
     }
 }

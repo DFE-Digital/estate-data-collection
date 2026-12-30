@@ -80,6 +80,21 @@
                         </label>
                         <textarea class="govuk-textarea dfe-code-textarea" id="odcsYaml" name="odcsYaml" rows="16">@Model.OdcsYaml</textarea>
                     </div>
+                    <div class="govuk-form-group">
+                        <label class="govuk-label govuk-label--s" for="referenceDataFile">
+                            Load <code class="dfe-code-badge">.reference-data.yaml</code> from disk (optional)
+                        </label>
+                        <input class="govuk-file-upload" id="referenceDataFile" type="file" accept=".yaml,.yml" data-load-target="referenceDataYaml" />
+                    </div>
+                    <div class="govuk-form-group">
+                        <label class="govuk-label govuk-label--s" for="referenceDataYaml">
+                            Companion Reference Data YAML (optional)
+                        </label>
+                        <div class="govuk-hint">
+                            Optional <code class="dfe-code-badge">.reference-data.yaml</code> companion catalogue for contracts using external reference lists.
+                        </div>
+                        <textarea class="govuk-textarea dfe-code-textarea" id="referenceDataYaml" name="referenceDataYaml" rows="6">@Model.ReferenceDataYaml</textarea>
+                    </div>
                 </div>
 
                 <div data-workbench-panel="json" hidden="@Model.IsOdcsMode">

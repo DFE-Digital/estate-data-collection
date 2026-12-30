@@ -8,8 +8,8 @@ The EDC platform operates on **Azure Functions v4 (Isolated Worker Model)** targ
 
 | Deployable Host Project | Responsibility | Artifact Name |
 | :--- | :--- | :--- |
-| `src/EstateDataCollection.AzureFunctions.Public` | Public M2M survey ingestion & active schema discovery API (`/api/schemas*`, `/api/submissions*`, `/api/about`) | `edc-functions-public-linux-x64.zip` |
-| `src/EstateDataCollection.AzureFunctions.Admin` | Unified Admin contract governance API (`/api/schemas*`, `/api/schemas/verify`, `/api/schemas/tests/run`), SSR Admin Portal (`/manage/*`, `/assets/*`), & Event Grid draft ingestion | `edc-functions-admin-linux-x64.zip` |
+| `src/EstateDataCollection.AzureFunctions.Public` | Public M2M survey ingestion & active schema discovery API (`/api/contracts*`, `/api/submissions*`, `/api/about`) | `edc-functions-public-linux-x64.zip` |
+| `src/EstateDataCollection.AzureFunctions.Admin` | Unified Admin contract governance API (`/api/contracts*`, `/api/contracts/verify`, `/api/contracts/tests/run`), SSR Admin Portal (`/manage/*`, `/assets/*`), & Event Grid draft ingestion | `edc-functions-admin-linux-x64.zip` |
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -203,7 +203,7 @@ After deployment, verify health and optionally run all stored schema regression 
 curl -i https://<PUBLIC_FUNCTION_APP_NAME>.azurewebsites.net/api/about
 
 # 2. Post-deploy live schema regression suite (runs all non-retired schema contracts + rules + fixtures)
-curl -i -X POST https://<ADMIN_FUNCTION_APP_NAME>.azurewebsites.net/api/schemas/tests/run \
+curl -i -X POST https://<ADMIN_FUNCTION_APP_NAME>.azurewebsites.net/api/contracts/tests/run \
   -H "x-functions-key: <ADMIN_FUNCTION_KEY>"
 ```
 

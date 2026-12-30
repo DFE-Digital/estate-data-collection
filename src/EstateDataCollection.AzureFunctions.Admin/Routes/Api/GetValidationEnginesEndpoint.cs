@@ -12,7 +12,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Introspection endpoint returning all registered structural, quality rule, and identifier validation engines.
-/// Route: GET /api/schemas/engines
+/// Route: GET /api/contracts/engines
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class GetValidationEnginesEndpoint(

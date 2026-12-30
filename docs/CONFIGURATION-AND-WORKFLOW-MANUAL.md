@@ -379,7 +379,7 @@ Parsed by [`OdcsContractParser`](../src/EstateDataCollection.Infrastructure/Regi
    - Key-value map form: `<key>: <any>`.
 2. **Scope merging inside an ODCS file:** `OdcsContractParser` collects `customProperties` from the **contract root** first and then merges `customProperties` from the **selected `schema[i]` entry**. If both declare the same key, the `schema[i]` entry wins.
 3. **API / Companion File Precedence:**
-   - **Admin API (`POST /api/schemas/verify`, `POST /api/schemas/{name}/versions/{v}`):** Explicit JSON request properties (`validationPolicy`, `filePolicy`, `rulesJson`, `schemaJson`, `semanticVersion`) **always take precedence** over values extracted from `odcsYaml`.
+   - **Admin API (`POST /api/contracts/verify`, `POST /api/contracts/{name}/versions/{v}`):** Explicit JSON request properties (`validationPolicy`, `filePolicy`, `rulesJson`, `schemaJson`, `semanticVersion`) **always take precedence** over values extracted from `odcsYaml`.
    - **Draft Blob Ingestion (`draft-schemas/{group}/[version/]{schemaName}.{ext}`):** Companion `.schema.json` / `.rules.json` take precedence over ODCS-compiled JSON Schema / rules (ADR 0002 JSON-over-YAML precedence), and the folder `{group}` determines the Contract Group.
 4. **Hard Limits:** Maximum YAML/JSON nesting depth is `64`.
 

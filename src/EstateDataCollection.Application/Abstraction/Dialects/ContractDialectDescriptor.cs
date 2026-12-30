@@ -17,7 +17,7 @@ public static class ContractDialectCapabilityNames
 
 /// <summary>
 /// Self-describing metadata for a registered <see cref="IContractDialect"/> plugin,
-/// exposed via engine/workflow introspection APIs (<c>GET /api/schemas/engines</c>, <c>GET /api/workflows</c>).
+/// exposed via engine/workflow introspection APIs (<c>GET /api/contracts/engines</c>, <c>GET /api/workflows</c>).
 /// </summary>
 public sealed record ContractDialectDescriptor(
     string DialectId,

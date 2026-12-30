@@ -359,6 +359,61 @@
             </div>
         }
 
+        <h2 class="govuk-heading-l">Registered Contract Dialects (@Model.TotalDialectCount)</h2>
+        @if (Model.HasDialectRows)
+        {
+            <table class="govuk-table govuk-!-margin-bottom-7" id="workflow-dialects-table">
+                <thead class="govuk-table__head">
+                    <tr class="govuk-table__row">
+                        <th scope="col" class="govuk-table__header">Dialect</th>
+                        <th scope="col" class="govuk-table__header">Version</th>
+                        <th scope="col" class="govuk-table__header">Priority</th>
+                        <th scope="col" class="govuk-table__header">Capabilities</th>
+                        <th scope="col" class="govuk-table__header">Description</th>
+                    </tr>
+                </thead>
+                <tbody class="govuk-table__body">
+                    @foreach (var dialect in Model.DialectRows)
+                    {
+                        <tr class="govuk-table__row">
+                            <td class="govuk-table__cell">
+                                <strong>@dialect.DisplayName</strong>
+                                <div class="govuk-!-margin-top-1">
+                                    <code class="dfe-code-badge">@dialect.DialectId</code>
+                                </div>
+                            </td>
+                            <td class="govuk-table__cell">
+                                <code class="dfe-code-badge">@dialect.Version</code>
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@dialect.Priority</td>
+                            <td class="govuk-table__cell">
+                                @if (dialect.HasCapabilities)
+                                {
+                                    <div class="dfe-actions-inline">
+                                        @foreach (var cap in dialect.Capabilities)
+                                        {
+                                            <strong class="govuk-tag govuk-tag--blue">@cap</strong>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="govuk-body-s">None</span>
+                                }
+                            </td>
+                            <td class="govuk-table__cell govuk-body-s">@dialect.Description</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <div class="govuk-inset-text govuk-!-margin-bottom-7">
+                No contract dialect plugins are registered in this host (running in pure domain-agnostic core mode).
+            </div>
+        }
+
         <h2 class="govuk-heading-l">Schemas with Custom Workflow Overrides</h2>
         @if (Model.HasSchemaOverrideRows)
         {

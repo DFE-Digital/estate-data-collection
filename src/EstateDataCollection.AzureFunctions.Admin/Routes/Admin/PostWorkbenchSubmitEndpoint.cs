@@ -55,7 +55,12 @@ public sealed class PostWorkbenchSubmitEndpoint(
                 OdcsYaml: input.InputMode == "odcs" ? input.OdcsYaml : null,
                 FileName: string.IsNullOrWhiteSpace(input.FileName) ? null : input.FileName,
                 IdentifierConfig: input.IdentifierConfig,
-                FilePolicy: input.FilePolicy),
+                FilePolicy: input.FilePolicy)
+            {
+                ReferenceDataYaml = input.InputMode == "odcs" && !string.IsNullOrWhiteSpace(input.ReferenceDataYaml)
+                    ? input.ReferenceDataYaml
+                    : null
+            },
             cancellationToken);
 
         if (submitResult.IsFailure)

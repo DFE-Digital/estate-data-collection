@@ -5,7 +5,7 @@ This guide documents the Estate Data Collection (EDC) validation pipelines, step
 > **Live Workflow & Engine Discovery:**
 > - **Workflow & Engine Catalog API:** `GET /api/workflows` (optional `?pipelineName=submission-finalise`, `GetWorkflowCatalogEndpoint` → `GetWorkflowCatalogUseCase`) returns all registered pipelines with their execution mode (`Direct` / `Queued`), bound triggers (`on:`), ordered step bindings with `<pipeline>.<step>` runtime addresses, layered activation defaults, live engine statuses, and per-schema step overrides.
 > - **Admin Portal View:** `/manage/workflows` (`GetWorkflowsPage`) renders the same catalog interactively.
-> - **Registered Engines API:** `GET /api/schemas/engines` (`GetValidationEnginesEndpoint` → `PayloadValidationService.GetRegisteredEngines()`) returns flat engine descriptors.
+> - **Registered Engines API:** `GET /api/contracts/engines` (`GetValidationEnginesEndpoint` → `PayloadValidationService.GetRegisteredEngines()`) returns flat engine descriptors.
 
 ---
 
@@ -187,16 +187,16 @@ flowchart TD
 | **Admin UI** | `GET /manage/workflows` | `GetWorkflowCatalogUseCase` | Interactive Workflows & Engines inspector page. |
 | **Admin UI** | `GET /manage/workflow/bookmarks` | `GetWorkflowBookmarksUseCase` | Read-only Async Workflow Bookmarks diagnostics (`Suspended`, overdue, `TimedOut`, `Failed`, `Cancelled`, `Resumed`) with submission links and copyable W3C Trace IDs. |
 | **Admin UI** | `GET /manage/alerts` & `GET /manage/alerts/{orgKey}` | `GetSecurityAlertsUseCase` | Read-only Security Alerts dashboard over Core `organisations/security-flags/**` joined with `OrganisationEnvelope` metadata (zero Landing Storage access). |
-| **Admin API** | `GET /api/schemas/engines` | `GetValidationEnginesUseCase` | Returns flat list of registered validation engine descriptors. |
-| **Admin API** | `POST /api/schemas/verify` | `VerifySchemaUseCase` | Always-200 dry-run verification: schema compile, group-profile identifier alignment, rule syntax, `ContractConsistencyAnalyser`, and unified workflow fixture evaluation (with optional `ambientFixtures`, `validationPolicy`, and `group`). |
+| **Admin API** | `GET /api/contracts/engines` | `GetValidationEnginesUseCase` | Returns flat list of registered validation engine descriptors. |
+| **Admin API** | `POST /api/contracts/verify` | `VerifySchemaUseCase` | Always-200 dry-run verification: schema compile, group-profile identifier alignment, rule syntax, `ContractConsistencyAnalyser`, and unified workflow fixture evaluation (with optional `ambientFixtures`, `validationPolicy`, and `group`). |
 | **Admin UI** | `POST /manage/workbench/verify` | `VerifySchemaUseCase` | Workbench dry-run verification form submission. |
-| **Admin API** | `POST /api/schemas/{schemaName}/versions/{version}` | `SubmitSchemaUseCase` | Full verification before persisting `Validated`, `Unvalidated` (warnings only), or `Invalid` (hard errors) schema metadata and error reports. |
+| **Admin API** | `POST /api/contracts/{schemaName}/versions/{version}` | `SubmitSchemaUseCase` | Full verification before persisting `Validated`, `Unvalidated` (warnings only), or `Invalid` (hard errors) schema metadata and error reports. |
 | **Admin UI** | `POST /manage/workbench/submit` | `SubmitSchemaUseCase` | Workbench contract submission. |
 | **Event Grid / Blob** | Blob created in `draft-schemas/{group}/[version/]{schemaName}.{ext}` (`IngestDraftSchemaEvent`) | `IngestDraftSchemaUseCase` | Event-driven ingestion applying `ContractGroupProfile` SemVer update policies, full verification, and automatic promotion/activation to `schemas/`. |
-| **Admin API** | `PUT /api/schemas/{schemaName}/versions/{version}/tests` | `UpdateSchemaTestsUseCase` | Re-verifies updated `.valid.json` / `.invalid.json` suites against the immutable schema before saving fixtures (with rollback on write failure). |
-| **Admin UI** | `POST /manage/schemas/{schemaName}/{version}/tests` | `UpdateSchemaTestsUseCase` | Regression Test Suite Editor save action. |
-| **Admin API** | `POST /api/schemas/tests/run` | `RunSchemaTestsUseCase` | Executes live regression verification across all non-retired/non-deleted schemas (or a targeted schema version) and persists `LastTestRun*` diagnostics and engine traces onto `SchemaMetadata`. |
-| **Admin UI** | `POST /manage/tests/run` & `POST /manage/schemas/{schemaName}/{version}/tests/run` | `RunSchemaTestsUseCase` | Dashboard "Run All Schema Tests" and per-version "Run Tests" buttons. |
+| **Admin API** | `PUT /api/contracts/{schemaName}/versions/{version}/tests` | `UpdateSchemaTestsUseCase` | Re-verifies updated `.valid.json` / `.invalid.json` suites against the immutable schema before saving fixtures (with rollback on write failure). |
+| **Admin UI** | `POST /manage/contracts/{schemaName}/{version}/tests` | `UpdateSchemaTestsUseCase` | Regression Test Suite Editor save action. |
+| **Admin API** | `POST /api/contracts/tests/run` | `RunSchemaTestsUseCase` | Executes live regression verification across all non-retired/non-deleted schemas (or a targeted schema version) and persists `LastTestRun*` diagnostics and engine traces onto `SchemaMetadata`. |
+| **Admin UI** | `POST /manage/tests/run` & `POST /manage/contracts/{schemaName}/{version}/tests/run` | `RunSchemaTestsUseCase` | Dashboard "Run All Schema Tests" and per-version "Run Tests" buttons. |
 
 ---
 

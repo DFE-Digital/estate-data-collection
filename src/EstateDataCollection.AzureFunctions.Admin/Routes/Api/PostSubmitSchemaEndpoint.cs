@@ -16,7 +16,7 @@ namespace EstateDataCollection.AzureFunctions.Admin.Routes.Api;
 
 /// <summary>
 /// Persists a verified schema version (JSON Schema + Quality Rules or ODCS YAML) as Validated (unscheduled).
-/// Route: POST /api/schemas/{schemaName}/versions/{version:int}
+/// Route: POST /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [RequireRoles(AdminRoleKeys.Automation)]
 public sealed class PostSubmitSchemaEndpoint(
@@ -97,7 +97,10 @@ public sealed class PostSubmitSchemaEndpoint(
             ValidationPolicy: body.ValidationPolicy,
             Group: !string.IsNullOrWhiteSpace(body.Group) ? body.Group : groupHint,
             SemanticVersion: !string.IsNullOrWhiteSpace(body.SemanticVersion) ? body.SemanticVersion : semVerHint,
-            FilePolicy: body.FilePolicy);
+            FilePolicy: body.FilePolicy)
+        {
+            ReferenceDataYaml = body.ReferenceDataYaml
+        };
     }
 
     private static string? TryGetQueryOrHeader(HttpRequest http, string[] queryKeys, string[] headerKeys)

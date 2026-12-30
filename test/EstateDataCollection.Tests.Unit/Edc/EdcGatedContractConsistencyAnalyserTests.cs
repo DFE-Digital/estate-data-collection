@@ -12,7 +12,7 @@ namespace EstateDataCollection.Tests.Unit.Edc;
 public sealed class EdcGatedContractConsistencyAnalyserTests
 {
     [Fact]
-    public void Analyse_Real_NonCcd_Contract_Should_Detect_All_Known_Contract_Defects_With_Zero_False_Positives()
+    public void Analyse_NonCcd_Contract_With_Seeded_Defects_Should_Detect_All_Known_Contract_Defects_With_Zero_False_Positives()
     {
         // Arrange
         var parsed = EdcTestDataLoader.ParsedNonCcdWithDefects;

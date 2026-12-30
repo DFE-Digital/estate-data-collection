@@ -8,7 +8,7 @@ namespace EstateDataCollection.AzureFunctions.Public.OpenApi;
 /// <summary>
 /// Cleans Azure Functions isolated-worker artifacts from generated OpenAPI operations:
 /// - Strips synthetic `CancellationToken` request bodies emitted by `AzureExtensions.Swashbuckle`
-/// - Normalises operation tags into FaUAPI-friendly domains (`Diagnostics`, `Schema Discovery`, `Submissions`)
+/// - Normalises operation tags into FaUAPI-friendly domains (`Contract Discovery`, `Submissions`, `Diagnostics`)
 /// - Populates operation `externalDocs` links from `[OpenApiWiki]` when `OpenApi:Docs:WikiBaseUrl` is configured
 /// </summary>
 public sealed class CleanFunctionsOperationFilter(OpenApiDocsOptions docsOptions) : IOperationFilter
@@ -36,7 +36,7 @@ public sealed class CleanFunctionsOperationFilter(OpenApiDocsOptions docsOptions
         var route = context.ApiDescription.RelativePath ?? string.Empty;
         var tagName = route switch
         {
-            var r when r.Contains("schemas", StringComparison.OrdinalIgnoreCase) => "Schema Discovery",
+            var r when r.Contains("contracts", StringComparison.OrdinalIgnoreCase) => "Contract Discovery",
             var r when r.Contains("submissions", StringComparison.OrdinalIgnoreCase) => "Submissions",
             _ => "Diagnostics"
         };

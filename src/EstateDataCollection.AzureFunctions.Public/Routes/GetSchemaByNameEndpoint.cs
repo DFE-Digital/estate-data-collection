@@ -20,7 +20,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// Route: GET /api/contracts/{schemaName}
 /// </summary>
 [OpenApiOrder(20)]
-[OpenApiWiki("Schema-Discovery#get-schema-by-name", "Retrieving a named schema catalogue entry")]
+[OpenApiWiki("Contract-Discovery#get-contract-by-name", "Retrieving a named contract catalogue entry")]
 public sealed class GetSchemaByNameEndpoint(
     IUseCase<GetSchemasResult, GetSchemasRequest> getSchemasUseCase,
     FunctionEndpointInstrumentation? instrumentation = null

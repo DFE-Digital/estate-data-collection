@@ -20,7 +20,7 @@ namespace EstateDataCollection.AzureFunctions.Public.Routes;
 /// Route: GET /api/contracts/{schemaName}/versions/{version:int}
 /// </summary>
 [OpenApiOrder(30)]
-[OpenApiWiki("Schema-Discovery#get-schema-version-detail", "Inspecting a specific schema version contract")]
+[OpenApiWiki("Contract-Discovery#get-contract-version-detail", "Inspecting a specific contract version")]
 public sealed class GetSchemaVersionDetailEndpoint(
     IUseCase<SchemaVersionDetail, GetSchemaDetailRequest> getSchemaDetailUseCase,
     FunctionEndpointInstrumentation? instrumentation = null

@@ -83,7 +83,7 @@ public sealed class JwtAuthMiddlewareTests
         ]);
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -204,7 +204,7 @@ public sealed class JwtAuthMiddlewareTests
         ]);
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {token}";
         context.Response.Body = new MemoryStream();
 
@@ -243,7 +243,7 @@ public sealed class JwtAuthMiddlewareTests
         foreach (var badToken in new[] { expiredToken, wrongIssuerToken, wrongAudienceToken, badSigToken })
         {
             var context = new DefaultHttpContext();
-            context.Request.Path = "/api/schemas";
+            context.Request.Path = "/api/contracts";
             context.Request.Headers.Authorization = $"Bearer {badToken}";
             context.Response.Body = new MemoryStream();
 
@@ -283,7 +283,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {forgedToken}";
         context.Response.Body = new MemoryStream();
 
@@ -331,7 +331,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {rotatedToken}";
         context.Response.Body = new MemoryStream();
 
@@ -384,7 +384,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {hmacToken}";
         context.Response.Body = new MemoryStream();
 
@@ -415,7 +415,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Optional, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = authHeader;
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = "valid-looking-sub-key";
         context.Response.Body = new MemoryStream();
@@ -444,7 +444,7 @@ public sealed class JwtAuthMiddlewareTests
         var wrongAudienceToken = idp.IssueToken(audience: "api://someone-else");
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {wrongAudienceToken}";
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = "valid-looking-sub-key";
         context.Response.Body = new MemoryStream();
@@ -470,7 +470,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Optional, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers["Ocp-Apim-Subscription-Key"] = "sub-key-123";
 
         var nextCalled = false;
@@ -494,7 +494,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Response.Body = new MemoryStream();
 
         var nextCalled = false;
@@ -644,7 +644,7 @@ public sealed class JwtAuthMiddlewareTests
             new JwtAuthPolicyDecision(JwtRequirementMode.Required, CreateOptions(idp)));
 
         var context = new DefaultHttpContext();
-        context.Request.Path = "/api/schemas";
+        context.Request.Path = "/api/contracts";
         context.Request.Headers.Authorization = $"Bearer {rotatedToken}";
 
         var nextCalled = false;
