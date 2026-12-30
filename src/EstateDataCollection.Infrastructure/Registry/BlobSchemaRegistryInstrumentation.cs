@@ -78,4 +78,10 @@ public sealed partial class BlobSchemaRegistryInstrumentation(
         Message = "Deleted contract blobs for {SchemaName} v{Version} and marked metadata as Deleted tombstone"
     )]
     public partial void SchemaVersionDeleted(string schemaName, int version);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Failed to reload dialect attachments from {ArtifactKind} for schema {SchemaName} v{Version}: {Error}"
+    )]
+    public partial void SchemaDialectReloadFailed(string schemaName, int version, string artifactKind, string error);
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EstateDataCollection.Common.Messages;
@@ -206,25 +207,34 @@ public static class DraftPayloadMerger
     {
         var elementPath = arrayPath + "/*";
         var result = new JsonArray();
-        var indexByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        var primaryIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var fallbackIndex = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        foreach (var item in targetArray)
+        // Detach existing nodes from targetArray instead of deep-cloning every element on every chunk.
+        var existingItems = new JsonNode?[targetArray.Count];
+        for (var i = 0; i < targetArray.Count; i++)
         {
-            var cloned = item?.DeepClone();
-            if (cloned is JsonObject obj && ExtractCompositeKey(obj, rule) is { } key)
+            existingItems[i] = targetArray[i];
+        }
+
+        targetArray.Clear();
+
+        foreach (var item in existingItems)
+        {
+            var idx = result.Count;
+            if (item is JsonObject obj)
             {
-                indexByKey[key] = result.Count;
+                IndexElementKeys(obj, rule, idx, primaryIndex, fallbackIndex);
             }
 
-            result.Add(cloned);
+            result.Add(item);
         }
 
         foreach (var item in patchArray)
         {
             var cloned = item?.DeepClone();
             if (cloned is JsonObject patchObj &&
-                ExtractCompositeKey(patchObj, rule) is { } key &&
-                indexByKey.TryGetValue(key, out var existingIdx) &&
+                TryFindExistingIndex(patchObj, rule, primaryIndex, fallbackIndex, out var existingIdx) &&
                 result[existingIdx] is JsonObject existingObj)
             {
                 var merged = ApplyKeyedMerge(existingObj, patchObj, elementPath, rulesByPath);
@@ -232,12 +242,18 @@ public static class DraftPayloadMerger
                 {
                     result[existingIdx] = merged;
                 }
+
+                if (merged is JsonObject mergedObj)
+                {
+                    IndexElementKeys(mergedObj, rule, existingIdx, primaryIndex, fallbackIndex);
+                }
             }
             else
             {
-                if (cloned is JsonObject newObj && ExtractCompositeKey(newObj, rule) is { } newKey)
+                var idx = result.Count;
+                if (cloned is JsonObject newObj)
                 {
-                    indexByKey[newKey] = result.Count;
+                    IndexElementKeys(newObj, rule, idx, primaryIndex, fallbackIndex);
                 }
 
                 result.Add(cloned);
@@ -247,20 +263,53 @@ public static class DraftPayloadMerger
         return result;
     }
 
-    private static string? ExtractCompositeKey(JsonObject obj, KeyedArrayMergeRule rule)
+    private static void IndexElementKeys(
+        JsonObject obj,
+        KeyedArrayMergeRule rule,
+        int index,
+        Dictionary<string, int> primaryIndex,
+        Dictionary<string, int> fallbackIndex)
     {
         var primary = TryExtractKeyParts(obj, rule.KeyFields);
         if (primary is not null)
         {
-            return primary;
+            primaryIndex[primary] = index;
         }
 
         if (rule.FallbackKeyFields is { Count: > 0 })
         {
-            return TryExtractKeyParts(obj, rule.FallbackKeyFields);
+            var fallback = TryExtractKeyParts(obj, rule.FallbackKeyFields);
+            if (fallback is not null)
+            {
+                fallbackIndex[fallback] = index;
+            }
+        }
+    }
+
+    private static bool TryFindExistingIndex(
+        JsonObject obj,
+        KeyedArrayMergeRule rule,
+        Dictionary<string, int> primaryIndex,
+        Dictionary<string, int> fallbackIndex,
+        out int existingIdx)
+    {
+        var primary = TryExtractKeyParts(obj, rule.KeyFields);
+        if (primary is not null && primaryIndex.TryGetValue(primary, out existingIdx))
+        {
+            return true;
         }
 
-        return null;
+        if (rule.FallbackKeyFields is { Count: > 0 })
+        {
+            var fallback = TryExtractKeyParts(obj, rule.FallbackKeyFields);
+            if (fallback is not null && fallbackIndex.TryGetValue(fallback, out existingIdx))
+            {
+                return true;
+            }
+        }
+
+        existingIdx = -1;
+        return false;
     }
 
     private static string? TryExtractKeyParts(JsonObject obj, IReadOnlyList<string> fields)
@@ -292,13 +341,46 @@ public static class DraftPayloadMerger
             return null;
         }
 
+        if (jv.TryGetValue<JsonElement>(out var el))
+        {
+            return el.ValueKind switch
+            {
+                JsonValueKind.String => string.IsNullOrWhiteSpace(el.GetString()) ? null : "s:" + el.GetString()!.Trim(),
+                JsonValueKind.True => "b:true",
+                JsonValueKind.False => "b:false",
+                JsonValueKind.Number when el.TryGetDecimal(out var dec) => "n:" + (dec / 1.000000000000000000000000000000000m).ToString(CultureInfo.InvariantCulture),
+                JsonValueKind.Number when el.TryGetDouble(out var dbl) => "n:" + dbl.ToString("R", CultureInfo.InvariantCulture),
+                _ => null
+            };
+        }
+
         if (jv.TryGetValue<string>(out var s))
         {
-            return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+            return string.IsNullOrWhiteSpace(s) ? null : "s:" + s.Trim();
+        }
+
+        if (jv.TryGetValue<bool>(out var b))
+        {
+            return b ? "b:true" : "b:false";
+        }
+
+        if (jv.TryGetValue<decimal>(out var decVal))
+        {
+            return "n:" + (decVal / 1.000000000000000000000000000000000m).ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (jv.TryGetValue<long>(out var lVal))
+        {
+            return "n:" + lVal.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (jv.TryGetValue<double>(out var dVal))
+        {
+            return "n:" + dVal.ToString("R", CultureInfo.InvariantCulture);
         }
 
         var raw = jv.ToJsonString();
-        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+        return string.IsNullOrWhiteSpace(raw) ? null : "r:" + raw.Trim();
     }
 
     private static Result<string> ValidateSinglePayload(string rawPayload)

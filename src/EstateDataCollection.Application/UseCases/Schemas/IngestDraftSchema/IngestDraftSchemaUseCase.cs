@@ -748,7 +748,9 @@ public sealed partial class IngestDraftSchemaUseCase(
             defaultPath,
             cancellationToken,
             contractGroup,
-            semanticVersion);
+            semanticVersion,
+            filePolicy: artifact.SidecarFilePolicy,
+            rawReferenceDataYaml: artifact.RawReferenceDataYaml);
 
         if (persist.IsFailure)
         {

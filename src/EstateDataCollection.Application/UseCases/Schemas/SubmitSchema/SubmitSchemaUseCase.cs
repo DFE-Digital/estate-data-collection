@@ -350,7 +350,8 @@ public class SubmitSchemaUseCase(
             cancellationToken,
             group: group,
             semanticVersion: semanticVersion,
-            filePolicy: request.FilePolicy);
+            filePolicy: request.FilePolicy,
+            rawReferenceDataYaml: request.ReferenceDataYaml);
 
         if (persist.IsFailure)
         {

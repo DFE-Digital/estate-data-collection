@@ -66,16 +66,42 @@ public sealed class UpdateSchemaTestsUseCase(
         }
 
         var groupProfile = contractGroupOptions.Value.ResolveProfile(meta.Group);
-        var verification = await schemaVerifier.VerifyCandidateSchemaAsync(
-            meta.RawJsonSchema,
-            rulesJson,
-            validFixtures,
-            invalidFixtures,
-            meta.IdentifierConfig,
-            cancellationToken,
-            meta.ValidationPolicy,
-            ambientFixtures: null,
-            groupProfile: groupProfile);
+        var hasExtras = existing.DialectAttachments is { Count: > 0 };
+        var verification = hasExtras
+            ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                meta.RawJsonSchema,
+                rulesJson,
+                validFixtures,
+                invalidFixtures,
+                meta.IdentifierConfig,
+                cancellationToken,
+                meta.ValidationPolicy,
+                ambientFixtures: null,
+                groupProfile: groupProfile,
+                filePolicy: meta.FilePolicy,
+                extras: new SchemaVerificationExtras(DialectAttachments: existing.DialectAttachments))
+            : meta.FilePolicy is not null
+                ? await schemaVerifier.VerifyCandidateSchemaAsync(
+                    meta.RawJsonSchema,
+                    rulesJson,
+                    validFixtures,
+                    invalidFixtures,
+                    meta.IdentifierConfig,
+                    cancellationToken,
+                    meta.ValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile,
+                    filePolicy: meta.FilePolicy)
+                : await schemaVerifier.VerifyCandidateSchemaAsync(
+                    meta.RawJsonSchema,
+                    rulesJson,
+                    validFixtures,
+                    invalidFixtures,
+                    meta.IdentifierConfig,
+                    cancellationToken,
+                    meta.ValidationPolicy,
+                    ambientFixtures: null,
+                    groupProfile: groupProfile);
 
         if (verification.IsFailure)
         {

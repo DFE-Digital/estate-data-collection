@@ -98,6 +98,122 @@ public sealed class EdcBuiltInRuleFunctionsAndLifecycleTests
     }
 
     [Fact]
+    public void ServerEnvelopeNormaliser_With_EdcDialect_Should_Stamp_Headers_Strip_Unresolved_Spoofs_And_Block_Tampering()
+    {
+        // Arrange
+        var parsed = EdcTestDataLoader.ParsedNonCcd;
+        var edcDialect = new EdcSurveyEnvelopeV1Dialect();
+        var sessionId = Guid.Parse("7a1e5c3b-2d4f-4e6a-8b9c-0d1e2f3a4b5c");
+        var createdAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 10, 20, 16, 45, 0, TimeSpan.Zero);
+        var session = new SubmissionSession
+        {
+            SubmissionId = sessionId,
+            SchemaName = "edc-nonccd",
+            SchemaVersion = 1,
+            CreatedAtUtc = createdAt
+        };
+        var resolved = new ResolvedSchemaBuilder()
+            .WithSchemaJson(parsed.GeneratedSchemaJson)
+            .WithRules(parsed.ExtractedRules)
+            .ConfigureMetadata(m => m.WithName("edc-nonccd").WithSemanticVersion("2.0.0"))
+            .Build() with { DialectAttachments = parsed.DialectAttachments };
+
+        var policy = edcDialect.GetDefaultServerEnvelopePolicy(resolved);
+        var extraTokens = edcDialect.GetServerBindingTokens(resolved);
+
+        var actor = Substitute.For<IActorContext>();
+        actor.IsAuthenticated.Returns(true);
+        actor.ActorId.Returns("entra-user-42");
+        actor.Roles.Returns(["TA_BS"]);
+        actor.OrganisationKey.Returns("ta-org-1");
+
+        // 1. Client payload omitting headers + trying to backdate createdAt & spoof submittedBy
+        var minimalClientPayload = """
+            {
+              "rootEntityId": "est-1",
+              "createdAt": "1999-01-01T00:00:00Z",
+              "submittedBy": { "userId": "spoofed-admin", "role": "DFE" },
+              "entities": [{ "entityId": "est-1", "levelCode": "ESTABLISHMENT", "businessKey": "100000" }],
+              "answerSets": []
+            }
+            """;
+
+        var stamped = ServerEnvelopeNormaliser.Normalise(
+            minimalClientPayload, policy, session, resolved, actor, isFinalise: true, extraTokens, now).ShouldSucceed();
+
+        var doc = JsonNode.Parse(stamped)!.AsObject();
+        doc["submissionId"]!.GetValue<string>().Should().Be(sessionId.ToString("D"));
+        doc["collectionId"]!.GetValue<string>().Should().Be("EDC-NONCCD");
+        doc["contractId"]!.GetValue<string>().Should().Be("edc-nonccd");
+        doc["contractVersion"]!.GetValue<string>().Should().Be("2.0.0");
+        doc["schemaVersion"]!.GetValue<string>().Should().Be("1.1.0");
+        doc["status"]!.GetValue<string>().Should().Be("VALIDATED");
+        doc["createdAt"]!.GetValue<string>().Should().Be("2026-10-01T09:00:00Z");
+        doc["submittedAt"]!.GetValue<string>().Should().Be("2026-10-20T16:45:00Z");
+        doc["submittedBy"]!["userId"]!.GetValue<string>().Should().Be("entra-user-42");
+        doc["submittedBy"]!["role"]!.GetValue<string>().Should().Be("TA_BS");
+        doc["submittedBy"]!["organisation"]!.GetValue<string>().Should().Be("ta-org-1");
+        doc.ContainsKey("validationResults").Should().BeFalse();
+
+        // 2. Spoofed terminal status, mismatched submissionId, and client validationResults are rejected with 422
+        var spoofedPayload = """
+            {
+              "submissionId": "11111111-1111-1111-1111-111111111111",
+              "status": "ACCEPTED",
+              "validationResults": [{ "ruleId": "FAKE", "severity": "WARNING", "targetType": "submission", "targetId": "x", "message": "ok" }],
+              "rootEntityId": "est-1",
+              "entities": [],
+              "answerSets": []
+            }
+            """;
+        var rejected = ServerEnvelopeNormaliser.Normalise(
+            spoofedPayload, policy, session, resolved, actor, isFinalise: false, extraTokens, now);
+        rejected.IsFailure.Should().BeTrue();
+        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/submissionId");
+        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/status");
+        rejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/validationResults");
+
+        // 3. Authenticated actor WITHOUT roles claim must strip spoofed submittedBy.role (never leave client spoof intact)
+        var rolelessActor = Substitute.For<IActorContext>();
+        rolelessActor.IsAuthenticated.Returns(true);
+        rolelessActor.ActorId.Returns("sub-key-actor");
+        rolelessActor.Roles.Returns((IReadOnlyList<string>?)null);
+        rolelessActor.OrganisationKey.Returns("ta-org-1");
+
+        var strippedRole = ServerEnvelopeNormaliser.Normalise(
+            minimalClientPayload, policy, session, resolved, rolelessActor, isFinalise: true, extraTokens, now).ShouldSucceed();
+        var strippedRoleDoc = JsonNode.Parse(strippedRole)!.AsObject();
+        strippedRoleDoc["submittedBy"]!.AsObject().ContainsKey("role").Should().BeFalse();
+
+        // 4. Unauthenticated actor must strip all actor-owned fields rather than leaving spoofed client values
+        var unauthActor = Substitute.For<IActorContext>();
+        unauthActor.IsAuthenticated.Returns(false);
+
+        var strippedUnauth = ServerEnvelopeNormaliser.Normalise(
+            minimalClientPayload, policy, session, resolved, unauthActor, isFinalise: false, extraTokens, now).ShouldSucceed();
+        var strippedUnauthDoc = JsonNode.Parse(strippedUnauth)!.AsObject();
+        strippedUnauthDoc["submittedBy"]!.AsObject().ContainsKey("userId").Should().BeFalse();
+        strippedUnauthDoc["submittedBy"]!.AsObject().ContainsKey("role").Should().BeFalse();
+
+        // 5. Non-string type tampering on RejectMismatch / StatusBinding must be rejected
+        var typeTampered = """
+            {
+              "submissionId": 12345,
+              "status": {},
+              "rootEntityId": "est-1",
+              "entities": [],
+              "answerSets": []
+            }
+            """;
+        var typeRejected = ServerEnvelopeNormaliser.Normalise(
+            typeTampered, policy, session, resolved, actor, isFinalise: false, extraTokens, now);
+        typeRejected.IsFailure.Should().BeTrue();
+        typeRejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/submissionId");
+        typeRejected.Error.ValidationErrors.Should().Contain(e => e.PropertyPath == "/status");
+    }
+
+    [Fact]
     public void IdentifierAlignment_And_Extraction_Should_Extract_Urn_From_Edc_RootEntity_BusinessKey()
     {
         // Arrange

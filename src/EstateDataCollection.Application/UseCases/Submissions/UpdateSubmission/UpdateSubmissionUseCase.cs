@@ -81,9 +81,8 @@ public class UpdateSubmissionUseCase(
         }
 
         var policy = schema.Value.Metadata.EffectiveValidationPolicy;
-        var dialect = _dialectRegistry.ResolveResolvedSchema(schema.Value);
-        var policyProvider = dialect.AsCapability<IDialectPolicyProvider>();
-        var keyedMergeRules = ResolveKeyedMergeRules(policy, policyProvider, schema.Value);
+        var policyProvider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, schema.Value);
+        var keyedMergeRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(policy, policyProvider, schema.Value);
         var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
         var candidateResult = keyedMergeRules is { Count: > 0 }
             ? evaluationService.AssembleCandidateDraft(inventory, request.Payload, keyedMergeRules)
@@ -96,7 +95,8 @@ public class UpdateSubmissionUseCase(
         var draftCountAfterSave = candidateResult.Value.DraftCountAfterSave;
         var payloadToEvaluate = candidateResult.Value.MergedPayloadJson;
 
-        var serverEnvelopePolicy = policy.ServerEnvelope ?? policyProvider?.GetDefaultServerEnvelopePolicy(schema.Value);
+        var serverEnvelopePolicy = SubmissionDraftPolicyHelper.ResolveServerEnvelopePolicy(policy, policyProvider, schema.Value);
+        var extraServerTokens = policyProvider?.GetServerBindingTokens(schema.Value);
         if (serverEnvelopePolicy is not null)
         {
             var normalised = ServerEnvelopeNormaliser.Normalise(
@@ -106,7 +106,7 @@ public class UpdateSubmissionUseCase(
                 schema.Value,
                 actorContext,
                 isFinalise: false,
-                extraTokens: policyProvider?.GetServerBindingTokens(schema.Value));
+                extraTokens: extraServerTokens);
             if (normalised.IsFailure)
             {
                 ExecutionScope.Current?.SetAuditContext(
@@ -137,9 +137,17 @@ public class UpdateSubmissionUseCase(
             identifier: auditIdentifier,
             validationErrors: errors);
 
-        var chunkPayloadToSave = serverEnvelopePolicy is not null && inventory.Count == 0
-            ? payloadToEvaluate
-            : request.Payload;
+        var chunkPayloadToSave = serverEnvelopePolicy is null
+            ? request.Payload
+            : inventory.Count == 0
+                ? payloadToEvaluate
+                : ServerEnvelopeNormaliser.SanitiseChunkForPersistence(
+                    request.Payload,
+                    serverEnvelopePolicy,
+                    session.Value,
+                    schema.Value,
+                    actorContext,
+                    extraTokens: extraServerTokens);
 
         var save = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.SaveDraftPayload,
@@ -164,7 +172,7 @@ public class UpdateSubmissionUseCase(
                 validationPolicy,
                 validationOptions.Value,
                 groupProfile) &&
-            IsOperationPermittedForStep(
+            SubmissionDraftPolicyHelper.IsOperationPermittedForStep(
                 validationPolicy,
                 CrossSubmissionEnrichmentWorkflowStep.Address,
                 WorkflowOperationKind.SubmissionDraft);
@@ -234,42 +242,5 @@ public class UpdateSubmissionUseCase(
             Summary: guidance.Summary,
             Issues: evaluation.Value.EffectiveIssues
         );
-    }
-
-    private static bool IsOperationPermittedForStep(
-        Domain.Schema.SchemaValidationPolicy policy,
-        string stepAddress,
-        WorkflowOperationKind operationKind)
-    {
-        if (!policy.TryGetStepPolicy(stepAddress, out var stepPolicy) ||
-            stepPolicy?.Operations is not { Count: > 0 } allowedOperations)
-        {
-            return true;
-        }
-
-        var operationName = operationKind.ToString();
-        return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static IReadOnlyList<KeyedArrayMergeRule>? ResolveKeyedMergeRules(
-        SchemaValidationPolicy policy,
-        IDialectPolicyProvider? policyProvider,
-        Models.Schemas.ResolvedSchema schema)
-    {
-        if (policy.KeyedArrayMergeRules is { Count: > 0 } explicitRules)
-        {
-            return explicitRules;
-        }
-
-        if (policy.DraftMergeStrategy != DraftMergeStrategy.Rfc7396)
-        {
-            var dialectRules = policyProvider?.GetDefaultKeyedArrayMergeRules(schema);
-            if (dialectRules is { Count: > 0 })
-            {
-                return dialectRules;
-            }
-        }
-
-        return null;
     }
 }

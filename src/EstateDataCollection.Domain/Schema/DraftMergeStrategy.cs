@@ -1,8 +1,11 @@
+using System.Text.Json.Serialization;
+
 namespace EstateDataCollection.Domain.Schema;
 
 /// <summary>
 /// Strategy used by <c>DraftPayloadMerger</c> when combining sequential draft payloads for a submission.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DraftMergeStrategy>))]
 public enum DraftMergeStrategy
 {
     /// <summary>

@@ -106,6 +106,20 @@ public static class JsonNodeClrConverter
                 return JsonValue.Create(i);
             case long l:
                 return JsonValue.Create(l);
+            case uint ui:
+                return JsonValue.Create(ui);
+            case ulong ul:
+                return JsonValue.Create(ul);
+            case short sh:
+                return JsonValue.Create(sh);
+            case ushort ush:
+                return JsonValue.Create(ush);
+            case byte by:
+                return JsonValue.Create(by);
+            case sbyte sby:
+                return JsonValue.Create(sby);
+            case float f:
+                return JsonValue.Create(f);
             case double d:
                 return JsonValue.Create(d);
             case decimal dec:
@@ -118,6 +132,20 @@ public static class JsonNodeClrConverter
                 foreach (var (k, v) in dict)
                 {
                     obj[k] = FromClr(v);
+                }
+
+                return obj;
+            }
+            case System.Collections.IDictionary nonGenDict:
+            {
+                var obj = new JsonObject();
+                foreach (System.Collections.DictionaryEntry entry in nonGenDict)
+                {
+                    var key = entry.Key?.ToString();
+                    if (key is not null)
+                    {
+                        obj[key] = FromClr(entry.Value);
+                    }
                 }
 
                 return obj;

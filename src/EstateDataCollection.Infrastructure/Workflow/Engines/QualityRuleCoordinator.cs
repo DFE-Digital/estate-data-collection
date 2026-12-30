@@ -333,6 +333,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 }
             }
 
+            int? haltedAfterStage = null;
+
             if (resolvedRules.Count > 0)
             {
                 // Step 2: Topological & runbook sort by (Stage, Order) honoring DependsOn
@@ -340,7 +342,6 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 var rawTargetCache = new Dictionary<string, IReadOnlyList<RuleTargetResolver.ResolvedRuleTarget>>(StringComparer.Ordinal);
                 var enrichedTargetCache = new Dictionary<string, IReadOnlyList<(RuleTargetResolver.ResolvedRuleTarget Target, JsonNode EnrichedNode)>>(StringComparer.Ordinal);
                 var failedRuleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int? haltedAfterStage = null;
 
                 IReadOnlyList<RuleTargetResolver.ResolvedRuleTarget> GetOrResolveRawTargets(string path)
                 {
@@ -526,15 +527,15 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
 
                             if (!evalOutcome.Value)
                             {
-                                var effectiveSeverity = dialectRuleEvaluator is not null &&
-                                                        dialectRuleEvaluator.TryDowngradeRuleViolation(
-                                                            rule,
-                                                            target.ContextNode,
-                                                            fnContext,
-                                                            validationOptions.ValidationPolicy,
-                                                            out var downgradedSeverity)
-                                    ? downgradedSeverity
-                                    : rule.Severity;
+                                var downgradedSeverity = rule.Severity;
+                                var wasDowngraded = dialectRuleEvaluator is not null &&
+                                                    dialectRuleEvaluator.TryDowngradeRuleViolation(
+                                                        rule,
+                                                        target.ContextNode,
+                                                        fnContext,
+                                                        validationOptions.ValidationPolicy,
+                                                        out downgradedSeverity);
+                                var effectiveSeverity = wasDowngraded ? downgradedSeverity : rule.Severity;
                                 var effectiveAction = effectiveSeverity == RuleSeverity.Warning
                                     ? "highlight_issue"
                                     : rule.EffectiveAction;
@@ -553,7 +554,11 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                                     Action: effectiveAction,
                                     EngineId: engine.EngineName));
                                 acc.ViolationCount++;
-                                ruleFailed = true;
+                                var failMinSeverity = validationOptions.ValidationPolicy?.FailOnMinimumSeverity ?? RuleSeverity.Error;
+                                if (!wasDowngraded || effectiveSeverity.IsAtOrAbove(failMinSeverity))
+                                {
+                                    ruleFailed = true;
+                                }
                             }
                         }
 
@@ -576,8 +581,9 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                 }
             }
 
-            // Pass B: Dialect-specific additional executable rules (e.g. entity-scoped survey question rules)
-            if (hasDialectRules && dialectRuleEvaluator is not null)
+            // Pass B: Dialect-specific additional executable rules (e.g. entity-scoped survey question rules).
+            // Respect StopOnFailure stage halting from Pass A so critical structural failures short-circuit Pass B.
+            if (hasDialectRules && dialectRuleEvaluator is not null && !haltedAfterStage.HasValue)
             {
                 dialectRuleEvaluator.EvaluateAdditionalRules(new ContractDialectRuleEvaluationContext(
                     rootNode,
@@ -609,7 +615,8 @@ public partial class QualityRuleCoordinator : IBusinessLogicValidator
                     ambientContext,
                     manifestBinding,
                     validationOptions,
-                    violations);
+                    violations,
+                    GetOrCreateAccumulator);
             }
 
             var engineTraces = traceAccumulators.Values

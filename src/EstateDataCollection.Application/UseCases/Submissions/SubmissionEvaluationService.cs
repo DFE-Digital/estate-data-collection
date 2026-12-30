@@ -69,15 +69,6 @@ public sealed class SubmissionEvaluationService(
     public Task<Result<string>> AssembleStoredDraftAsync(
         Guid submissionId,
         SubmissionDraftInventory inventory,
-        DraftMergeStrategy mergeStrategy,
-        CancellationToken cancellationToken = default)
-    {
-        return AssembleStoredDraftAsync(submissionId, inventory, keyedArrayRules: null, cancellationToken);
-    }
-
-    public Task<Result<string>> AssembleStoredDraftAsync(
-        Guid submissionId,
-        SubmissionDraftInventory inventory,
         IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
         CancellationToken cancellationToken = default)
     {
@@ -111,14 +102,23 @@ public sealed class SubmissionEvaluationService(
                 : new ProcessStepDetails(SubmissionProcessOutcome.Failed, Summary: err.Description ?? err.Code));
     }
 
-    public async Task<string?> TryAssembleDraftForDetailAsync(
+    public Task<string?> TryAssembleDraftForDetailAsync(
         SubmissionSession session,
         SubmissionDraftInventory inventory,
         CancellationToken cancellationToken = default)
     {
+        return TryAssembleDraftForDetailAsync(session, inventory, keyedArrayRules: null, cancellationToken);
+    }
+
+    public async Task<string?> TryAssembleDraftForDetailAsync(
+        SubmissionSession session,
+        SubmissionDraftInventory inventory,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
+        CancellationToken cancellationToken = default)
+    {
         if (inventory.Count > 0)
         {
-            var merged = DraftPayloadMerger.Merge(inventory.Items);
+            var merged = DraftPayloadMerger.Merge(inventory.Items, keyedArrayRules);
             return merged.IsSuccess ? merged.Value : inventory.Items[^1].PayloadJson;
         }
 
@@ -137,14 +137,6 @@ public sealed class SubmissionEvaluationService(
     public Result<SubmissionCandidateDraft> AssembleCandidateDraft(
         SubmissionDraftInventory existingDrafts,
         string incomingPayload)
-    {
-        return AssembleCandidateDraft(existingDrafts, incomingPayload, keyedArrayRules: null);
-    }
-
-    public Result<SubmissionCandidateDraft> AssembleCandidateDraft(
-        SubmissionDraftInventory existingDrafts,
-        string incomingPayload,
-        DraftMergeStrategy mergeStrategy)
     {
         return AssembleCandidateDraft(existingDrafts, incomingPayload, keyedArrayRules: null);
     }

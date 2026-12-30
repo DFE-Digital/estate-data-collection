@@ -20,6 +20,7 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
     private const int MaxAstDepth = 64;
 
     private static readonly object RegistryLock = new();
+    private static readonly AsyncLocal<IRuleFunctionRegistry?> ActiveFunctionRegistry = new();
     private static bool _toleranceHandlersInstalled;
 
     public static readonly WorkflowEngineDescriptor EngineDescriptor = new(
@@ -29,6 +30,7 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
         Description: WorkflowMessages.JsonLogicDescription);
 
     private readonly ValidationOptions _options;
+    private readonly IRuleFunctionRegistry _functionRegistry;
     private readonly ConcurrentDictionary<string, JsonNode> _normalizedAstCache = new(StringComparer.Ordinal);
 
     static JsonLogicQualityEngine()
@@ -43,7 +45,8 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options.Value;
-        EnsureRegisteredBuiltInFunctions(functionRegistry ?? RuleFunctionRegistry.Default);
+        _functionRegistry = functionRegistry ?? RuleFunctionRegistry.Default;
+        EnsureRegisteredBuiltInFunctions(_functionRegistry);
     }
 
     public string EngineName => EngineDescriptor.EngineId;
@@ -103,8 +106,17 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
                                        : _options.FloatArtifactEpsilon);
 
             using var _ = NumericToleranceScope.Push(effectiveEpsilon);
-            var evalResult = Json.Logic.JsonLogic.Apply(boundAst, enrichedContextNode);
-            return IsTruthy(evalResult);
+            var previousRegistry = ActiveFunctionRegistry.Value;
+            ActiveFunctionRegistry.Value = _functionRegistry;
+            try
+            {
+                var evalResult = Json.Logic.JsonLogic.Apply(boundAst, enrichedContextNode);
+                return IsTruthy(evalResult);
+            }
+            finally
+            {
+                ActiveFunctionRegistry.Value = previousRegistry;
+            }
         }
         catch (Exception ex)
         {
@@ -156,15 +168,25 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
                     continue;
                 }
 
-                RuleRegistry.AddRule(fn.Descriptor.Name, new RuleFunctionJsonLogicAdapter(fn));
+                // Register a stateless dispatcher keyed by name that resolves against the current
+                // engine instance's IRuleFunctionRegistry (avoiding cross-container/test registry leakage).
+                RuleRegistry.AddRule(fn.Descriptor.Name, new RuleFunctionJsonLogicAdapter(fn.Descriptor.Name));
             }
         }
     }
 
-    private sealed class RuleFunctionJsonLogicAdapter(IBuiltInRuleFunction function) : IRule
+    private sealed class RuleFunctionJsonLogicAdapter(string functionName) : IRule
     {
         public JsonNode? Apply(JsonNode? args, EvaluationContext context)
         {
+            var activeRegistry = ActiveFunctionRegistry.Value ?? RuleFunctionRegistry.Default;
+            if (!activeRegistry.TryGetFunction(EngineDescriptor.EngineId, functionName, out var function) ||
+                function is null)
+            {
+                throw new InvalidOperationException(
+                    $"Function '{functionName}' is not registered for engine '{EngineDescriptor.EngineId}' in the active registry.");
+            }
+
             var evaluatedArgs = new List<object?>();
             if (args is JsonArray arr)
             {
@@ -178,6 +200,14 @@ public sealed class JsonLogicQualityEngine : IQualityRuleEngine
             {
                 var evalNode = Json.Logic.JsonLogic.Apply(args, context);
                 evaluatedArgs.Add(JsonNodeClrConverter.ToClr(evalNode));
+            }
+
+            var desc = function.Descriptor;
+            if (evaluatedArgs.Count < desc.MinArity ||
+                (desc.MaxArity >= 0 && evaluatedArgs.Count > desc.MaxArity))
+            {
+                throw new ArgumentException(
+                    $"Function '{functionName}' expects between {desc.MinArity} and {(desc.MaxArity < 0 ? "unbounded" : desc.MaxArity)} argument(s), but received {evaluatedArgs.Count}.");
             }
 
             var result = function.Invoke(evaluatedArgs, RuleFunctionScope.Current);

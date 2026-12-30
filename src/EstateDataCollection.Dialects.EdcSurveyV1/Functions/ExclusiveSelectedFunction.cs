@@ -16,8 +16,20 @@ public sealed class ExclusiveSelectedFunction : IBuiltInRuleFunction
             return false;
         }
 
-        var exclusiveSet = EdcEnvelopeFunctions.TryGetIndex(context)?.ExclusiveCodes
-                           ?? EdcSubmissionIndex.DefaultExclusiveCodes;
+        var idx = EdcEnvelopeFunctions.TryGetIndex(context);
+        IReadOnlySet<string> exclusiveSet;
+        if (idx is not null &&
+            !string.IsNullOrWhiteSpace(context?.CurrentQuestionId) &&
+            idx.AnswerListIdByQuestionId.TryGetValue(context.CurrentQuestionId, out var listId))
+        {
+            exclusiveSet = idx.ExclusiveCodesByListId.TryGetValue(listId, out var listExclusive)
+                ? listExclusive
+                : EdcSubmissionIndex.DefaultExclusiveCodes;
+        }
+        else
+        {
+            exclusiveSet = idx?.ExclusiveCodes ?? EdcSubmissionIndex.DefaultExclusiveCodes;
+        }
 
         foreach (var item in StdCoreFunctions.CoerceToCodesList(args[0]))
         {

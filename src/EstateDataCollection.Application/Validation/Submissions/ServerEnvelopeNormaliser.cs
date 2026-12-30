@@ -88,6 +88,8 @@ public static class ServerEnvelopeNormaliser
 
             if (binding.RequireAuthenticatedActor && actorContext is not { IsAuthenticated: true })
             {
+                // Fail closed: never allow unauthenticated callers to smuggle values at actor-owned paths.
+                pendingWrites.Add((segments, null, RemoveIfNull: true));
                 continue;
             }
 
@@ -100,6 +102,14 @@ public static class ServerEnvelopeNormaliser
             if (!tokens.TryGetValue(binding.SourceToken, out var resolvedValue) ||
                 string.IsNullOrWhiteSpace(resolvedValue))
             {
+                // Fail closed: when the platform has no authoritative value for a server-owned field
+                // (e.g. ActorPrimaryRole absent on subscription-key auth), strip any client-supplied value
+                // so callers cannot spoof server-owned fields.
+                if (binding.ConflictMode == ServerFieldConflictMode.Overwrite || binding.RequireAuthenticatedActor)
+                {
+                    pendingWrites.Add((segments, null, RemoveIfNull: true));
+                }
+
                 continue;
             }
 
@@ -109,8 +119,17 @@ public static class ServerEnvelopeNormaliser
             }
 
             if (binding.ConflictMode == ServerFieldConflictMode.RejectMismatch &&
-                TryReadStringAtPath(rootObj, segments, out var clientValue))
+                TryGetNodeAtPath(rootObj, segments, out var existingNode) &&
+                existingNode is not null)
             {
+                if (!TryReadStringFromNode(existingNode, out var clientValue))
+                {
+                    errors.Add(new ValidationError(
+                        binding.TargetPointer,
+                        $"Payload value at '{binding.TargetPointer}' must match authoritative string value '{resolvedValue}'."));
+                    continue;
+                }
+
                 var comparison = binding.CaseInsensitiveComparison
                     ? StringComparison.OrdinalIgnoreCase
                     : StringComparison.Ordinal;
@@ -131,13 +150,27 @@ public static class ServerEnvelopeNormaliser
             SchemaIdentifierConfig.TryParsePointerSegments(statusBinding.TargetPointer, out var statusSegments) &&
             (declaredTopLevel is null || declaredTopLevel.Contains(statusSegments[0])))
         {
-            if (TryReadStringAtPath(rootObj, statusSegments, out var clientStatus) &&
-                statusBinding.ForbiddenClientValues is { Count: > 0 } forbidden &&
-                forbidden.Any(f => string.Equals(f, clientStatus, StringComparison.OrdinalIgnoreCase)))
+            if (TryGetNodeAtPath(rootObj, statusSegments, out var existingStatusNode) &&
+                existingStatusNode is not null)
             {
-                errors.Add(new ValidationError(
-                    statusBinding.TargetPointer,
-                    $"Client cannot assert platform-controlled status '{clientStatus}' at '{statusBinding.TargetPointer}'."));
+                if (!TryReadStringFromNode(existingStatusNode, out var clientStatus))
+                {
+                    errors.Add(new ValidationError(
+                        statusBinding.TargetPointer,
+                        $"Client cannot assert non-string or blank platform-controlled status at '{statusBinding.TargetPointer}'."));
+                }
+                else if (statusBinding.ForbiddenClientValues is { Count: > 0 } forbidden &&
+                         forbidden.Any(f => string.Equals(f, clientStatus, StringComparison.OrdinalIgnoreCase)))
+                {
+                    errors.Add(new ValidationError(
+                        statusBinding.TargetPointer,
+                        $"Client cannot assert platform-controlled status '{clientStatus}' at '{statusBinding.TargetPointer}'."));
+                }
+                else
+                {
+                    var targetStatus = isFinalise ? statusBinding.FinaliseValue : statusBinding.DraftValue;
+                    pendingWrites.Add((statusSegments, targetStatus, RemoveIfNull: false));
+                }
             }
             else
             {
@@ -176,6 +209,93 @@ public static class ServerEnvelopeNormaliser
         }
 
         return rootObj.ToJsonString();
+    }
+
+    /// <summary>
+    /// Sanitises an incremental draft chunk (#2+) before persistence so client-spoofed values at
+    /// server-owned paths (<see cref="ServerEnvelopePolicy.ForbiddenClientPaths"/>,
+    /// <see cref="ServerEnvelopePolicy.FieldBindings"/>, and <see cref="ServerEnvelopePolicy.StatusBinding"/>)
+    /// are never stored in <c>drafts/*.json</c> or <c>draft.json</c>, while leaving unrelated partial chunks compact.
+    /// </summary>
+    public static string SanitiseChunkForPersistence(
+        string rawChunkJson,
+        ServerEnvelopePolicy? policy,
+        SubmissionSession session,
+        ResolvedSchema schema,
+        IActorContext? actorContext,
+        IReadOnlyDictionary<string, string?>? extraTokens = null,
+        DateTimeOffset? utcNow = null)
+    {
+        if (policy is null || string.IsNullOrWhiteSpace(rawChunkJson))
+        {
+            return rawChunkJson;
+        }
+
+        JsonObject rootObj;
+        try
+        {
+            if (JsonNode.Parse(rawChunkJson) is not JsonObject parsed)
+            {
+                return rawChunkJson;
+            }
+
+            rootObj = parsed;
+        }
+        catch (JsonException)
+        {
+            return rawChunkJson;
+        }
+
+        var modified = false;
+        var now = (utcNow ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var tokens = BuildTokenMap(session, schema, actorContext, now, extraTokens);
+
+        foreach (var forbiddenPath in policy.ForbiddenClientPaths)
+        {
+            if (SchemaIdentifierConfig.TryParsePointerSegments(forbiddenPath, out var segments) &&
+                TryGetNodeAtPath(rootObj, segments, out _))
+            {
+                RemoveAtPath(rootObj, segments);
+                modified = true;
+            }
+        }
+
+        foreach (var binding in policy.FieldBindings)
+        {
+            if (!SchemaIdentifierConfig.TryParsePointerSegments(binding.TargetPointer, out var segments) ||
+                !TryGetNodeAtPath(rootObj, segments, out _))
+            {
+                continue;
+            }
+
+            if (binding.FinaliseOnly ||
+                (binding.RequireAuthenticatedActor && actorContext is not { IsAuthenticated: true }) ||
+                !tokens.TryGetValue(binding.SourceToken, out var resolvedValue) ||
+                string.IsNullOrWhiteSpace(resolvedValue))
+            {
+                RemoveAtPath(rootObj, segments);
+                modified = true;
+                continue;
+            }
+
+            if (binding.MaxLength.HasValue && resolvedValue.Length > binding.MaxLength.Value)
+            {
+                resolvedValue = resolvedValue[..binding.MaxLength.Value];
+            }
+
+            SetStringAtPath(rootObj, segments, resolvedValue);
+            modified = true;
+        }
+
+        if (policy.StatusBinding is { } statusBinding &&
+            SchemaIdentifierConfig.TryParsePointerSegments(statusBinding.TargetPointer, out var statusSegments) &&
+            TryGetNodeAtPath(rootObj, statusSegments, out _))
+        {
+            SetStringAtPath(rootObj, statusSegments, statusBinding.DraftValue);
+            modified = true;
+        }
+
+        return modified ? rootObj.ToJsonString() : rawChunkJson;
     }
 
     private static Dictionary<string, string?> BuildTokenMap(
@@ -280,11 +400,10 @@ public static class ServerEnvelopeNormaliser
         return true;
     }
 
-    private static bool TryReadStringAtPath(JsonObject root, IReadOnlyList<string> segments, out string value)
+    private static bool TryReadStringFromNode(JsonNode? node, out string value)
     {
         value = string.Empty;
-        if (!TryGetNodeAtPath(root, segments, out var node) ||
-            node is not JsonValue jv ||
+        if (node is not JsonValue jv ||
             !jv.TryGetValue<string>(out var s) ||
             string.IsNullOrWhiteSpace(s))
         {

@@ -65,6 +65,15 @@ public sealed record IndirectIdentifierLookup
                 [new ValidationError($"{prefix}.matchValuePointer", $"Invalid matchValuePointer '{MatchValuePointer}'.")]);
         }
 
+        var hasFallback = !string.IsNullOrWhiteSpace(FallbackMatchProperty) && !string.IsNullOrWhiteSpace(FallbackMatchValue);
+        if (string.IsNullOrWhiteSpace(MatchValuePointer) && !hasFallback)
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaInvalidIdentifierConfig,
+                new { Message = "Indirect identifier lookup must specify either matchValuePointer or both fallbackMatchProperty and fallbackMatchValue." },
+                [new ValidationError(prefix, "Either matchValuePointer or fallbackMatchProperty + fallbackMatchValue is required.")]);
+        }
+
         return Result.Success();
     }
 

@@ -1,5 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace EstateDataCollection.Domain.Schema;
 
+[JsonConverter(typeof(JsonStringEnumConverter<SchemaLifecycleState>))]
 public enum SchemaLifecycleState
 {
     Unassigned = 0,

@@ -383,7 +383,8 @@ public sealed partial class SchemaVerificationService(
                 rawJsonSchema: rawSchemaJson!,
                 identifierConfig: effectiveIdForWorkflow,
                 validationPolicy: effectivePolicy,
-                group: groupProfile?.Name);
+                group: groupProfile?.Name,
+                filePolicy: effectiveFilePolicy);
             candidateResolvedSchema = new ResolvedSchema(
                 Metadata: transientMeta,
                 Schema: candidateSchema,

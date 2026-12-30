@@ -101,14 +101,14 @@ The collection is organized into ten logical folders reflecting the EDC Public, 
 - **`2.26 Disable File Policy on Schema (filePolicy.enabled = false)`** (`PATCH {{adminBaseUrl}}/contracts/{{schemaName}}/versions/1/schedule`):
   - Disables binary file attachments on `{{schemaName}}` v1 without changing lifecycle state.
 
-### `3. Public Schema Discovery & Catalogue (Public API)`
-- **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/schemas?includeFields=true`):
+### `3. Public Contract Discovery & Catalogue (Public API)`
+- **`3.1 List Publicly Visible Schemas`** (`GET {{baseUrl}}/contracts?includeFields=true`):
   - Returns only publicly visible schemas (`Active`, `Scheduled`, `Deprecated`; hides `Invalid`, `Unvalidated`, `Deleted`) with their `activeVersion`, version summaries, and extracted `activeVersionFields`.
-- **`3.2 Get Public Schema Catalogue Entry by Name`** (`GET {{baseUrl}}/schemas/{{schemaName}}?includeFields=true`):
+- **`3.2 Get Public Schema Catalogue Entry by Name`** (`GET {{baseUrl}}/contracts/{{schemaName}}?includeFields=true`):
   - Retrieves a single schema's public catalogue entry and active version field tree.
-- **`3.3 Get Public Schema Version Detail (Fields, Constraints & Quality Rules)`** (`GET {{baseUrl}}/schemas/{{schemaName}}/versions/1?includeRawJsonSchema=true`):
+- **`3.3 Get Public Schema Version Detail (Fields, Constraints & Quality Rules)`** (`GET {{baseUrl}}/contracts/{{schemaName}}/versions/1?includeRawJsonSchema=true`):
   - Retrieves extracted field descriptors, validation constraints, quality rule summaries, and optional `rawJsonSchema` for a publicly visible schema version.
-- **`3.4 Get Public ODCS Schema Version Detail (edc-survey-sites v1)`** (`GET {{baseUrl}}/schemas/{{odcsSiteSchemaName}}/versions/1?includeRawJsonSchema=true`):
+- **`3.4 Get Public ODCS Schema Version Detail (edc-survey-sites v1)`** (`GET {{baseUrl}}/contracts/{{odcsSiteSchemaName}}/versions/1?includeRawJsonSchema=true`):
   - Retrieves the compiled ODCS schema fields and extracted `CDC-DQ1-JSONLogic` quality rule summary.
 
 ### `4. Submission Lifecycle - CDC Survey (Public API)`
@@ -171,17 +171,17 @@ Dedicated step-by-step requests for testing every authentication and hardening c
   - Exchanges `publicOAuthClientId` / `publicOAuthClientSecret` / `publicOAuthScope` for a Bearer JWT and stores it in `publicAccessToken` (automatically picked up by Folders 3–7 and Steps 8.5–8.6).
 - **`8.2 Acquire Admin Automation OAuth 2.0 Token (Entra client_credentials)`** (`POST https://login.microsoftonline.com/{{entraTenantId}}/oauth2/v2.0/token`):
   - Exchanges `adminOAuthClientId` / `adminOAuthClientSecret` / `adminOAuthScope` for an Entra Bearer JWT holding `Edc.Admin.Automation` (or mapped Entra Group GUID) and stores it in `adminAccessToken` (automatically picked up by Folders 1–2, 6–7, and Step 8.10).
-- **`8.3 Public API — Unauthenticated Request Rejected (401)`** (`GET {{baseUrl}}/schemas`):
+- **`8.3 Public API — Unauthenticated Request Rejected (401)`** (`GET {{baseUrl}}/contracts`):
   - Verifies HTTP `401` (`application/problem+json`) when no Bearer JWT or subscription key is supplied.
-- **`8.4 Public API — Subscription Key Authentication (FaUAPI)`** (`GET {{baseUrl}}/schemas`):
+- **`8.4 Public API — Subscription Key Authentication (FaUAPI)`** (`GET {{baseUrl}}/contracts`):
   - Authenticates with `Ocp-Apim-Subscription-Key` (and optional `X-FaUAPI-Subscription-Id` / `X-FaUAPI-Subscription-Name` when simulating APIM locally).
-- **`8.5 Public API — OAuth 2.0 Bearer JWT Authentication`** (`GET {{baseUrl}}/schemas`):
+- **`8.5 Public API — OAuth 2.0 Bearer JWT Authentication`** (`GET {{baseUrl}}/contracts`):
   - Authenticates with `Authorization: Bearer {{publicAccessToken}}` (`authMechanic = OAuth2`).
-- **`8.6 Public API — Dual Mode (OAuth 2.0 + Subscription Key, OAuth Prioritised)`** (`GET {{baseUrl}}/schemas`):
+- **`8.6 Public API — Dual Mode (OAuth 2.0 + Subscription Key, OAuth Prioritised)`** (`GET {{baseUrl}}/contracts`):
   - Sends both credentials together; verifies OAuth-first priority (`FaUApiOAuth2+SubscriptionKey`, `authMechanic = OAuth2`).
-- **`8.7 Public API — Invalid Bearer Token + Valid Subscription Key Rejected (401, No Fallback)`** (`GET {{baseUrl}}/schemas`):
+- **`8.7 Public API — Invalid Bearer Token + Valid Subscription Key Rejected (401, No Fallback)`** (`GET {{baseUrl}}/contracts`):
   - Verifies a forged/expired Bearer token fails closed (`401`, `WWW-Authenticate: Bearer error="invalid_token"`) and never falls back to subscription keys.
-- **`8.8 Public API — Spoofed X-FaUAPI-Client-Id Alone Rejected (401)`** (`GET {{baseUrl}}/schemas`):
+- **`8.8 Public API — Spoofed X-FaUAPI-Client-Id Alone Rejected (401)`** (`GET {{baseUrl}}/contracts`):
   - Verifies `X-FaUAPI-Client-Id` is never trusted as a credential.
 - **`8.9 Admin API — Missing Bearer Token Rejected (401)`** (`GET {{adminBaseUrl}}/contracts`):
   - Verifies `/api/*` requires a Bearer JWT even when `x-functions-key` is supplied, and returns `Cache-Control: no-store`.

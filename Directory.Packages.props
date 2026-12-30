@@ -39,6 +39,7 @@
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.ApplicationInsights" Version="2.51.0" />
     <!-- OpenAPI & API Docs -->
     <PackageVersion Include="AzureExtensions.Swashbuckle" Version="5.0.5" />
+    <!-- Transitive security pin for GHSA-ffhp-5cmr-mj35 (pulled by AzureExtensions.Swashbuckle) -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
     <PackageVersion Include="Microsoft.OpenApi" Version="2.7.5" />
     <PackageVersion Include="Scalar.Azure.Functions" Version="1.2.1" />

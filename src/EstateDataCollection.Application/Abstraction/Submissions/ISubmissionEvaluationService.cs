@@ -23,27 +23,25 @@ public interface ISubmissionEvaluationService : IApplication
     Task<Result<string>> AssembleStoredDraftAsync(
         Guid submissionId,
         SubmissionDraftInventory inventory,
-        DraftMergeStrategy mergeStrategy,
-        CancellationToken cancellationToken = default)
-    {
-        return AssembleStoredDraftAsync(submissionId, inventory, cancellationToken);
-    }
-
-    Task<Result<string>> AssembleStoredDraftAsync(
-        Guid submissionId,
-        SubmissionDraftInventory inventory,
         IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
         CancellationToken cancellationToken = default)
     {
-        return keyedArrayRules is { Count: > 0 }
-            ? AssembleStoredDraftAsync(submissionId, inventory, DraftMergeStrategy.KeyedArray, cancellationToken)
-            : AssembleStoredDraftAsync(submissionId, inventory, cancellationToken);
+        return AssembleStoredDraftAsync(submissionId, inventory, cancellationToken);
     }
 
     Task<string?> TryAssembleDraftForDetailAsync(
         SubmissionSession session,
         SubmissionDraftInventory inventory,
         CancellationToken cancellationToken = default);
+
+    Task<string?> TryAssembleDraftForDetailAsync(
+        SubmissionSession session,
+        SubmissionDraftInventory inventory,
+        IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
+        CancellationToken cancellationToken = default)
+    {
+        return TryAssembleDraftForDetailAsync(session, inventory, cancellationToken);
+    }
 
     Result<SubmissionCandidateDraft> AssembleCandidateDraft(
         SubmissionDraftInventory existingDrafts,
@@ -52,19 +50,9 @@ public interface ISubmissionEvaluationService : IApplication
     Result<SubmissionCandidateDraft> AssembleCandidateDraft(
         SubmissionDraftInventory existingDrafts,
         string incomingPayload,
-        DraftMergeStrategy mergeStrategy)
-    {
-        return AssembleCandidateDraft(existingDrafts, incomingPayload);
-    }
-
-    Result<SubmissionCandidateDraft> AssembleCandidateDraft(
-        SubmissionDraftInventory existingDrafts,
-        string incomingPayload,
         IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules)
     {
-        return keyedArrayRules is { Count: > 0 }
-            ? AssembleCandidateDraft(existingDrafts, incomingPayload, DraftMergeStrategy.KeyedArray)
-            : AssembleCandidateDraft(existingDrafts, incomingPayload);
+        return AssembleCandidateDraft(existingDrafts, incomingPayload);
     }
 
     Task<Result<ResolvedSchema>> ResolveSchemaAsync(

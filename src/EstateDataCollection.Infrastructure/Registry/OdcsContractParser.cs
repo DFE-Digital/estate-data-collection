@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using EstateDataCollection.Application.Abstraction.Dialects;
 using EstateDataCollection.Application.Abstraction.Dialects.Capabilities;
 using EstateDataCollection.Application.Abstraction.Schemas;
@@ -41,6 +42,12 @@ public sealed class OdcsContractParser(
     private static readonly JsonSerializerOptions IndentedJsonOptions = new()
     {
         WriteIndented = true
+    };
+
+    private static readonly JsonSerializerOptions PolicyDeserializeOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
     };
 
     public bool IsOdcsYaml(string? content, string? fileName = null, string? contentType = null)
@@ -131,7 +138,13 @@ public sealed class OdcsContractParser(
         var matchedDialect = _dialectRegistry.MatchOdcsContract(contractObj, topCustomProps);
         var dialectParser = matchedDialect.AsCapability<IDialectSchemaParser>();
 
-        var validationPolicy = ExtractValidationPolicy(contractObj, selectedSchemaObj);
+        var validationPolicyResult = ExtractValidationPolicy(contractObj, selectedSchemaObj);
+        if (validationPolicyResult.IsFailure)
+        {
+            return validationPolicyResult.Error;
+        }
+
+        var validationPolicy = validationPolicyResult.Value;
         var filePolicy = ExtractFilePolicy(contractObj, selectedSchemaObj);
 
         var extractedRules = new List<BusinessRule>();
@@ -242,7 +255,7 @@ public sealed class OdcsContractParser(
         public List<KeyedArrayMergeRule> InferredKeyedMergeRules { get; } = [];
     }
 
-    private static SchemaValidationPolicy? ExtractValidationPolicy(JsonObject contractObj, JsonObject schemaObj)
+    private static Result<SchemaValidationPolicy?> ExtractValidationPolicy(JsonObject contractObj, JsonObject schemaObj)
     {
         var props = new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
         CollectCustomProperties(contractObj, props);
@@ -250,7 +263,7 @@ public sealed class OdcsContractParser(
 
         if (props.Count == 0)
         {
-            return null;
+            return Result<SchemaValidationPolicy?>.Success(null);
         }
 
         var hasAny = false;
@@ -305,12 +318,21 @@ public sealed class OdcsContractParser(
         ServerEnvelopePolicy? serverEnvelope = null;
         if (TryGetCustomObject(props, ["serverEnvelope", "validation.serverEnvelope"], out var serverEnvObj) && serverEnvObj is not null)
         {
-            serverEnvelope = JsonSerializer.Deserialize<ServerEnvelopePolicy>(
-                serverEnvObj.ToJsonString(),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (serverEnvelope is not null)
+            try
             {
-                hasAny = true;
+                serverEnvelope = JsonSerializer.Deserialize<ServerEnvelopePolicy>(
+                    serverEnvObj.ToJsonString(),
+                    PolicyDeserializeOptions);
+                if (serverEnvelope is not null)
+                {
+                    hasAny = true;
+                }
+            }
+            catch (JsonException ex)
+            {
+                return Error.Validation(
+                    ErrorCodes.SchemaVerificationFailed,
+                    $"Invalid ODCS 'serverEnvelope' customProperty: {ex.Message}");
             }
         }
 
@@ -340,10 +362,10 @@ public sealed class OdcsContractParser(
 
         if (!hasAny)
         {
-            return null;
+            return Result<SchemaValidationPolicy?>.Success(null);
         }
 
-        return new SchemaValidationPolicy
+        var policy = new SchemaValidationPolicy
         {
             FailOnMinimumSeverity = failOn,
             CrossSubmissionDraftPolicy = draftPolicy,
@@ -354,6 +376,8 @@ public sealed class OdcsContractParser(
             DialectOptions = dialectOptions is { Count: > 0 } ? dialectOptions : null,
             Steps = steps
         }.Normalise();
+
+        return Result<SchemaValidationPolicy?>.Success(policy);
     }
 
     private static IReadOnlyList<KeyedArrayMergeRule> ParseKeyedArrayMergeRules(JsonArray arr)

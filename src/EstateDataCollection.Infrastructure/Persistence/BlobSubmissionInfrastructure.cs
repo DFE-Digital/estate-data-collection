@@ -100,15 +100,6 @@ public class BlobSubmissionInfrastructure(
         return SaveDraftPayloadAsync(submissionId, rawPayloadJson, keyedArrayRules: null, cancellationToken);
     }
 
-    public Task<Result> SaveDraftPayloadAsync(
-        Guid submissionId,
-        string rawPayloadJson,
-        DraftMergeStrategy mergeStrategy,
-        CancellationToken cancellationToken = default)
-    {
-        return SaveDraftPayloadAsync(submissionId, rawPayloadJson, keyedArrayRules: null, cancellationToken);
-    }
-
     public async Task<Result> SaveDraftPayloadAsync(
         Guid submissionId,
         string rawPayloadJson,
@@ -209,6 +200,16 @@ public class BlobSubmissionInfrastructure(
                 return Error.Failure(ErrorCodes.SubmissionNotFound, new { submissionId });
             }
 
+            // Read the merged draft.json snapshot directly so keyed-array merges written by SaveDraftPayloadAsync
+            // are preserved rather than clobbered by RFC 7396 chunk re-merging.
+            var response = await client.DownloadContentAsync(cancellationToken);
+            var snapshot = response.Value.Content.ToString();
+            if (!string.IsNullOrWhiteSpace(snapshot))
+            {
+                instrumentation.DraftPayloadRetrieved(submissionId);
+                return snapshot;
+            }
+
             var chunks = await GetDraftChunkItemsSafeAsync(container, submissionId, cancellationToken);
             if (chunks.Count > 0)
             {
@@ -220,9 +221,8 @@ public class BlobSubmissionInfrastructure(
                 }
             }
 
-            var response = await client.DownloadContentAsync(cancellationToken);
             instrumentation.DraftPayloadRetrieved(submissionId);
-            return response.Value.Content.ToString();
+            return snapshot;
         }
         catch (Exception ex)
         {

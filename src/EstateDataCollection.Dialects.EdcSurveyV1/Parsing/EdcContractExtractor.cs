@@ -713,9 +713,20 @@ internal static class EdcContractExtractor
             return dec;
         }
 
-        if (val.TryGetValue<double>(out var dbl) && !double.IsNaN(dbl) && !double.IsInfinity(dbl))
+        if (val.TryGetValue<double>(out var dbl) &&
+            !double.IsNaN(dbl) &&
+            !double.IsInfinity(dbl) &&
+            dbl >= (double)decimal.MinValue &&
+            dbl <= (double)decimal.MaxValue)
         {
-            return (decimal)dbl;
+            try
+            {
+                return (decimal)dbl;
+            }
+            catch (OverflowException)
+            {
+                return null;
+            }
         }
 
         if (val.TryGetValue<long>(out var l))

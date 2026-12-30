@@ -14,21 +14,10 @@ public interface ISubmissionInfrastructure : IInfrastructure
     Task<Result> SaveDraftPayloadAsync(
         Guid submissionId,
         string rawPayloadJson,
-        DraftMergeStrategy mergeStrategy,
-        CancellationToken cancellationToken = default)
-    {
-        return SaveDraftPayloadAsync(submissionId, rawPayloadJson, cancellationToken);
-    }
-
-    Task<Result> SaveDraftPayloadAsync(
-        Guid submissionId,
-        string rawPayloadJson,
         IReadOnlyList<KeyedArrayMergeRule>? keyedArrayRules,
         CancellationToken cancellationToken = default)
     {
-        return keyedArrayRules is { Count: > 0 }
-            ? SaveDraftPayloadAsync(submissionId, rawPayloadJson, DraftMergeStrategy.KeyedArray, cancellationToken)
-            : SaveDraftPayloadAsync(submissionId, rawPayloadJson, cancellationToken);
+        return SaveDraftPayloadAsync(submissionId, rawPayloadJson, cancellationToken);
     }
     Task<Result<string>> GetDraftPayloadAsync(Guid submissionId, CancellationToken cancellationToken = default);
 

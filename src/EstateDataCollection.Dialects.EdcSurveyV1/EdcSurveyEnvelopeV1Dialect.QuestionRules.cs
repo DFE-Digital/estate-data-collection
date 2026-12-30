@@ -166,6 +166,26 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                 context.FunctionContext.CurrentTargetNode = entityNode;
                 context.FunctionContext.CurrentEnclosingParent = null;
 
+                // Evaluate placement-level conditionCel gate when present (skip placement rules when condition is false).
+                if (!string.IsNullOrWhiteSpace(placement.ConditionCel))
+                {
+                    var condRule = new BusinessRule
+                    {
+                        Id = $"{placement.Id}.conditionCel",
+                        Type = "custom",
+                        Engine = contract.Envelope.RuleEngine,
+                        Description = $"Placement condition for {placement.Id}",
+                        Severity = RuleSeverity.Error,
+                        Path = $"/entities/{entity.EntityId}/{placement.Id}",
+                        Implementation = JsonValue.Create(placement.ConditionCel)
+                    };
+                    var condOutcome = engine.Evaluate(condRule, entityNode, context.RootNode);
+                    if (condOutcome.IsSuccess && !condOutcome.Value)
+                    {
+                        continue;
+                    }
+                }
+
                 foreach (var rule in placement.Validation)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();

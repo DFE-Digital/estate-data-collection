@@ -12,8 +12,7 @@ namespace EstateDataCollection.Dialects.EdcSurveyV1;
 
 public sealed partial class EdcSurveyEnvelopeV1Dialect
 {
-    //private const string DefaultEdcCodePattern = @"^[A-Za-z0-9_\-][A-Za-z0-9_.\-/&+ ]{0,63}$";
-    private const string DefaultEdcCodePattern = @"^[A-Za-z0-9_\-][A-Za-z0-9_.\-/&+ ]{0,120}$";
+    private const string DefaultEdcCodePattern = @"^[A-Za-z0-9_\-][A-Za-z0-9_.\-/&+ ]{0,63}$";
 
     public void AnalyseContract(ContractDialectAnalysisContext context)
     {
@@ -278,7 +277,7 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
         IReadOnlyList<BusinessRule>? structuralRules,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
-        var listById = contract.RefDataLists.ToDictionary(l => l.Id, StringComparer.OrdinalIgnoreCase);
+        var listById = BuildRefDataListLookup(contract.RefDataLists, addFinding);
         var hasStrictTagRule = structuralRules?.Any(r =>
             string.Equals(r.Id, "STR-ENTITY-TAGS", StringComparison.OrdinalIgnoreCase) &&
             r.Severity.IsAtOrAbove(RuleSeverity.Error)) ?? false;
@@ -548,7 +547,7 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
         EdcCollectionContract contract,
         Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?> addFinding)
     {
-        var listById = contract.RefDataLists.ToDictionary(l => l.Id, StringComparer.OrdinalIgnoreCase);
+        var listById = BuildRefDataListLookup(contract.RefDataLists, addFinding: null);
         var reportedLists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var q in contract.Questions)
@@ -708,6 +707,36 @@ public sealed partial class EdcSurveyEnvelopeV1Dialect
                     ["detail"] = "missing_answer_oneof"
                 });
         }
+    }
+
+    private static Dictionary<string, EdcRefDataList> BuildRefDataListLookup(
+        IReadOnlyList<EdcRefDataList> lists,
+        Action<RuleSeverity, string, string, string?, IReadOnlyDictionary<string, object?>?>? addFinding)
+    {
+        var map = new Dictionary<string, EdcRefDataList>(StringComparer.OrdinalIgnoreCase);
+        foreach (var list in lists)
+        {
+            if (string.IsNullOrWhiteSpace(list.Id))
+            {
+                continue;
+            }
+
+            if (!map.TryAdd(list.Id, list))
+            {
+                addFinding?.Invoke(
+                    RuleSeverity.Error,
+                    $"/customProperties/refDataLists/{list.Id}",
+                    $"Duplicate refDataLists entry '{list.Id}' declared in contract.",
+                    "EDC-REFDATA-DUPLICATE-LIST",
+                    new Dictionary<string, object?>
+                    {
+                        ["check"] = EdcAnalyserCheckKeys.ReferenceDataIntegrity,
+                        ["listId"] = list.Id
+                    });
+            }
+        }
+
+        return map;
     }
 
     [GeneratedRegex(@"(?:answer|answers|refs|answeredCount|unit|countEvidence)\(\s*'(?<qid>Q-[A-Z0-9]+)'|answerAt\([^,]+,\s*'(?<qid>Q-[A-Z0-9]+)'", RegexOptions.CultureInvariant)]

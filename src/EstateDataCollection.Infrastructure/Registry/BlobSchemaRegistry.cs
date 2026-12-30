@@ -317,6 +317,12 @@ public sealed partial class BlobSchemaRegistry(
             {
                 dialectAttachments = parsedOdcs.Value.DialectAttachments;
             }
+            else
+            {
+                var errMsg = parsedOdcs.Error.Description ?? parsedOdcs.Error.Code;
+                instrumentation.SchemaDialectReloadFailed(schemaName, version, "odcs.yaml", errMsg);
+                return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted ODCS contract for '{schemaName}' v{version}: {errMsg}" });
+            }
         }
 
         var refDataBlob = schemasContainer.GetBlobClient(options.Value.ReferenceDataBlobDirectory.FormatWith(namespacing));
@@ -327,6 +333,12 @@ public sealed partial class BlobSchemaRegistry(
             if (parsedRefData.IsSuccess)
             {
                 dialectAttachments = _dialectRegistry.MergeCompanionAttachments(dialectAttachments, parsedRefData.Value);
+            }
+            else
+            {
+                var errMsg = parsedRefData.Error.Description ?? parsedRefData.Error.Code;
+                instrumentation.SchemaDialectReloadFailed(schemaName, version, "reference-data.yaml", errMsg);
+                return Error.Failure(ErrorCodes.StorageReadFailed, new { Message = $"Failed to reload persisted reference-data YAML for '{schemaName}' v{version}: {errMsg}" });
             }
         }
 

@@ -60,12 +60,18 @@ public class FinaliseSubmissionUseCase(
         }
 
         var inventory = await evaluationService.LoadDraftInventoryAsync(request.SubmissionId, cancellationToken);
-        var draftPayload = await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken);
 
-        if (draftPayload.IsFailure)
+        // When no timestamped draft chunks exist, verify the legacy/single draft.json exists before schema resolution
+        // (preserving missing-draft behaviour when a session has no draft yet).
+        Result<string>? preloadedSingleDraft = null;
+        if (inventory.Count == 0)
         {
-            instrumentation.DraftPayloadMissing(request.SubmissionId);
-            return draftPayload.Error;
+            preloadedSingleDraft = await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken);
+            if (preloadedSingleDraft.IsFailure)
+            {
+                instrumentation.DraftPayloadMissing(request.SubmissionId);
+                return preloadedSingleDraft.Error;
+            }
         }
 
         var resolvedSchema = await evaluationService.ResolveSchemaForSessionAsync(
@@ -120,28 +126,25 @@ public class FinaliseSubmissionUseCase(
         }
 
         var policy = resolvedSchemaMeta.EffectiveValidationPolicy;
-        var dialect = _dialectRegistry.ResolveResolvedSchema(resolvedSchema.Value);
-        var policyProvider = dialect.AsCapability<IDialectPolicyProvider>();
-        var keyedMergeRules = ResolveKeyedMergeRules(policy, policyProvider, resolvedSchema.Value);
+        var policyProvider = SubmissionDraftPolicyHelper.ResolvePolicyProvider(_dialectRegistry, resolvedSchema.Value);
+        var keyedMergeRules = SubmissionDraftPolicyHelper.ResolveKeyedMergeRules(policy, policyProvider, resolvedSchema.Value);
 
-        var effectiveDraftPayload = draftPayload.Value;
-        if (keyedMergeRules is { Count: > 0 } && inventory.Count > 1)
+        // Assemble stored draft ONCE with the resolved schema's merge strategy (eliminates double merge).
+        var assembledDraft = preloadedSingleDraft
+            ?? (keyedMergeRules is { Count: > 0 }
+                ? await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, keyedMergeRules, cancellationToken)
+                : await evaluationService.AssembleStoredDraftAsync(request.SubmissionId, inventory, cancellationToken));
+
+        if (assembledDraft.IsFailure)
         {
-            var reassembled = await evaluationService.AssembleStoredDraftAsync(
-                request.SubmissionId,
-                inventory,
-                keyedMergeRules,
-                cancellationToken);
-            if (reassembled.IsFailure)
-            {
-                return reassembled.Error;
-            }
-
-            effectiveDraftPayload = reassembled.Value;
+            instrumentation.DraftPayloadMissing(request.SubmissionId);
+            return assembledDraft.Error;
         }
 
-        string? stampedCanonicalPayload = null;
-        var serverEnvelopePolicy = policy.ServerEnvelope ?? policyProvider?.GetDefaultServerEnvelopePolicy(resolvedSchema.Value);
+        var effectiveDraftPayload = assembledDraft.Value;
+
+        string? canonicalPayloadOverride = keyedMergeRules is { Count: > 0 } ? effectiveDraftPayload : null;
+        var serverEnvelopePolicy = SubmissionDraftPolicyHelper.ResolveServerEnvelopePolicy(policy, policyProvider, resolvedSchema.Value);
         if (serverEnvelopePolicy is not null)
         {
             var normalised = ServerEnvelopeNormaliser.Normalise(
@@ -161,7 +164,7 @@ public class FinaliseSubmissionUseCase(
             }
 
             effectiveDraftPayload = normalised.Value;
-            stampedCanonicalPayload = normalised.Value;
+            canonicalPayloadOverride = normalised.Value;
         }
 
         var evaluation = await evaluationService.EvaluateResolvedPayloadAsync(
@@ -220,14 +223,14 @@ public class FinaliseSubmissionUseCase(
                 validationPolicy,
                 validationOptions.Value,
                 groupProfile) &&
-            IsOperationPermittedForStep(
+            SubmissionDraftPolicyHelper.IsOperationPermittedForStep(
                 validationPolicy,
                 CrossSubmissionEnrichmentWorkflowStep.Address,
                 WorkflowOperationKind.SubmissionFinalise);
 
         var promotion = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.PromoteToProcessed,
-            () => stampedCanonicalPayload is not null
+            () => canonicalPayloadOverride is not null
                 ? infrastructure.PromoteToProcessedAsync(
                     session.Value.SubmissionId,
                     extractedIdentifier?.Type,
@@ -236,7 +239,7 @@ public class FinaliseSubmissionUseCase(
                     effectiveVersion,
                     isCrossSubmissionEnabled,
                     effectiveSemVer,
-                    stampedCanonicalPayload,
+                    canonicalPayloadOverride,
                     cancellationToken)
                 : !string.IsNullOrWhiteSpace(effectiveSemVer)
                     ? infrastructure.PromoteToProcessedAsync(
@@ -340,42 +343,5 @@ public class FinaliseSubmissionUseCase(
             IdentifierType: extractedIdentifier?.Type,
             Issues: evaluation.Value.EffectiveIssues
         );
-    }
-
-    private static bool IsOperationPermittedForStep(
-        Domain.Schema.SchemaValidationPolicy policy,
-        string stepAddress,
-        WorkflowOperationKind operationKind)
-    {
-        if (!policy.TryGetStepPolicy(stepAddress, out var stepPolicy) ||
-            stepPolicy?.Operations is not { Count: > 0 } allowedOperations)
-        {
-            return true;
-        }
-
-        var operationName = operationKind.ToString();
-        return allowedOperations.Any(op => string.Equals(op, operationName, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static IReadOnlyList<KeyedArrayMergeRule>? ResolveKeyedMergeRules(
-        SchemaValidationPolicy policy,
-        IDialectPolicyProvider? policyProvider,
-        Models.Schemas.ResolvedSchema schema)
-    {
-        if (policy.KeyedArrayMergeRules is { Count: > 0 } explicitRules)
-        {
-            return explicitRules;
-        }
-
-        if (policy.DraftMergeStrategy != DraftMergeStrategy.Rfc7396)
-        {
-            var dialectRules = policyProvider?.GetDefaultKeyedArrayMergeRules(schema);
-            if (dialectRules is { Count: > 0 })
-            {
-                return dialectRules;
-            }
-        }
-
-        return null;
     }
 }

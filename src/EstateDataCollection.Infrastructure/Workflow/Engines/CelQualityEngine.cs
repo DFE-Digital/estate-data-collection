@@ -275,18 +275,13 @@ public sealed class CelQualityEngine : IQualityRuleEngine
                 return original(args);
             }
 
-            var eps = NumericToleranceScope.Current
+            var eps = Math.Max(0d, NumericToleranceScope.Current
                       ?? (_options.CurrencyRoundingTolerance is { } currency
                           ? (double)currency
-                          : _options.FloatArtifactEpsilon);
+                          : _options.FloatArtifactEpsilon));
 
-            if (eps <= 0)
-            {
-                return original(args);
-            }
-
-            // Apply automatic epsilon tolerance whenever at least one operand is a floating-point DoubleValue
-            // and both operands are numeric (so integer == integer stays exact).
+            // Always handle mixed IntValue/DoubleValue numeric comparisons (even when eps == 0)
+            // so strict-tolerance schemas do not crash Celly on mixed int/double operands (e.g. 10 == 10.0).
             if ((args[0] is DoubleValue || args[1] is DoubleValue) &&
                 TryGetDouble(args[0], out var left) &&
                 TryGetDouble(args[1], out var right) &&
@@ -614,80 +609,6 @@ public sealed class CelQualityEngine : IQualityRuleEngine
 
     private static object? ConvertJsonNodeToClr(JsonNode? node)
     {
-        if (node is null)
-        {
-            return null;
-        }
-
-        if (node is JsonValue val)
-        {
-            if (val.TryGetValue<JsonElement>(out var element))
-            {
-                return element.ValueKind switch
-                {
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    JsonValueKind.Null or JsonValueKind.Undefined => null,
-                    JsonValueKind.Number when element.TryGetInt64(out var l) => l,
-                    JsonValueKind.Number when element.TryGetDouble(out var d) => d,
-                    JsonValueKind.String => element.GetString(),
-                    _ => val.ToString()
-                };
-            }
-
-            if (val.TryGetValue<bool>(out var b))
-            {
-                return b;
-            }
-
-            if (val.TryGetValue<long>(out var lVal))
-            {
-                return lVal;
-            }
-
-            if (val.TryGetValue<int>(out var iVal))
-            {
-                return (long)iVal;
-            }
-
-            if (val.TryGetValue<double>(out var dVal))
-            {
-                return dVal;
-            }
-
-            if (val.TryGetValue<decimal>(out var decVal))
-            {
-                return (double)decVal;
-            }
-
-            if (val.TryGetValue<string>(out var sVal))
-            {
-                return sVal;
-            }
-
-            return val.ToString();
-        }
-
-        if (node is JsonArray arr)
-        {
-            var list = new List<object?>(arr.Count);
-            foreach (var item in arr)
-            {
-                list.Add(ConvertJsonNodeToClr(item));
-            }
-            return list;
-        }
-
-        if (node is JsonObject obj)
-        {
-            var map = new Dictionary<string, object?>(obj.Count, StringComparer.Ordinal);
-            foreach (var (k, v) in obj)
-            {
-                map[MapBindingKey(k)] = ConvertJsonNodeToClr(v);
-            }
-            return map;
-        }
-
-        return null;
+        return JsonNodeClrConverter.ToClr(node, MapBindingKey);
     }
 }

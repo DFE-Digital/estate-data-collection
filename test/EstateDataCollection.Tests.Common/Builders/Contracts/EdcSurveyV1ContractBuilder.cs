@@ -563,6 +563,13 @@ public sealed class EdcSurveyV1ContractBuilder
         return this;
     }
 
+    public EdcSurveyV1ContractBuilder WithReferenceDataSha256(string sha256)
+    {
+        _spec.ReferenceDataLink ??= new ReferenceDataLinkSpec();
+        _spec.ReferenceDataLink.Sha256Override = sha256;
+        return this;
+    }
+
     public EdcSurveyV1ContractBuilder AddLocationLevel(string code, Action<LocationLevelSpecBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

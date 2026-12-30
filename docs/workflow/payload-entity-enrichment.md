@@ -57,7 +57,7 @@ When disabled, `WorkflowStepBase.CanRun(...)` returns `StepRunDecision.Disabled(
 ## Pipelines & Current Triggers
 
 - **Runtime Payload Pipeline (`WorkflowRunner` → `SubmissionDraft` & `SubmissionFinalise`):** Runs on draft saves (`PUT /api/submissions/{id}`), status/readiness checks (`GET /api/submissions/{id}` & `/check`), finalisation (`POST /api/submissions/{id}/finalise`), and Admin Submission Inspector (`GET /manage/submissions/{id}`) when enabled.
-- **Contract Verification Pipeline (`SchemaVerificationService` → `SchemaVerify`):** Runs identically during fixture verification (`POST /api/schemas/verify`, workbench verify, schema submit, draft drop, and `POST /api/schemas/tests/run`) when enabled.
+- **Contract Verification Pipeline (`SchemaVerificationService` → `SchemaVerify`):** Runs identically during fixture verification (`POST /api/contracts/verify`, workbench verify, schema submit, draft drop, and `POST /api/contracts/tests/run`) when enabled.
 
 ---
 

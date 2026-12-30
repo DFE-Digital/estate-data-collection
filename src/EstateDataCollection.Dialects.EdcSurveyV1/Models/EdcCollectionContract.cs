@@ -60,9 +60,14 @@ public sealed record EdcCollectionContract
             return this;
         }
 
-        var externalById = referenceData.RefDataLists
-            .Where(l => !string.IsNullOrWhiteSpace(l.Id))
-            .ToDictionary(l => l.Id, StringComparer.OrdinalIgnoreCase);
+        var externalById = new Dictionary<string, EdcRefDataList>(StringComparer.OrdinalIgnoreCase);
+        foreach (var extList in referenceData.RefDataLists)
+        {
+            if (!string.IsNullOrWhiteSpace(extList.Id))
+            {
+                externalById[extList.Id] = extList;
+            }
+        }
 
         var mergedLists = new List<EdcRefDataList>(RefDataLists.Count);
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -96,11 +101,96 @@ public sealed record EdcCollectionContract
             ? referenceData.ElementCatalogueElements
             : ElementCatalogue;
 
+        var updatedRawMap = UpdateRawContractMap(RawContractMap, mergedLists, mergedElements);
+
         return this with
         {
             RefDataLists = mergedLists,
-            ElementCatalogue = mergedElements
+            ElementCatalogue = mergedElements,
+            RawContractMap = updatedRawMap
         };
+    }
+
+    private static JsonObject UpdateRawContractMap(
+        JsonObject sourceMap,
+        IReadOnlyList<EdcRefDataList> mergedLists,
+        IReadOnlyList<EdcElementCatalogueEntry> mergedElements)
+    {
+        var cloned = sourceMap.DeepClone() as JsonObject ?? new JsonObject();
+
+        var listsArr = new JsonArray();
+        foreach (var list in mergedLists)
+        {
+            var valuesArr = new JsonArray();
+            foreach (var v in list.Values)
+            {
+                var valObj = new JsonObject
+                {
+                    ["code"] = v.Code,
+                    ["label"] = v.Label ?? v.Code,
+                    ["active"] = v.Active,
+                    ["exclusive"] = v.Exclusive ?? false
+                };
+                if (v.ParentList is not null)
+                {
+                    valObj["parentList"] = v.ParentList;
+                }
+
+                if (v.ParentCode is not null)
+                {
+                    valObj["parentCode"] = v.ParentCode;
+                }
+
+                valuesArr.Add(valObj);
+            }
+
+            listsArr.Add(new JsonObject
+            {
+                ["id"] = list.Id,
+                ["name"] = list.Name ?? list.Id,
+                ["category"] = list.Category ?? string.Empty,
+                ["valuesIn"] = list.ValuesIn ?? string.Empty,
+                ["valueCount"] = list.Values.Count,
+                ["values"] = valuesArr
+            });
+        }
+
+        cloned["refDataLists"] = listsArr;
+
+        var elementsArr = new JsonArray();
+        foreach (var el in mergedElements)
+        {
+            var elObj = el.RawNode is not null
+                ? el.RawNode.DeepClone() as JsonObject ?? new JsonObject()
+                : new JsonObject
+                {
+                    ["code"] = el.Code,
+                    ["name"] = el.Name ?? el.Code,
+                    ["inScope"] = el.InScope
+                };
+            if (el.RawNode is null)
+            {
+                if (el.Scheme is not null)
+                {
+                    elObj["scheme"] = el.Scheme;
+                }
+
+                if (el.Parent is not null)
+                {
+                    elObj["parent"] = el.Parent;
+                }
+            }
+
+            elementsArr.Add(elObj);
+        }
+
+        var catalogueObj = cloned["elementCatalogue"] is JsonObject existingCat
+            ? existingCat.DeepClone() as JsonObject ?? new JsonObject()
+            : new JsonObject();
+        catalogueObj["elements"] = elementsArr;
+        cloned["elementCatalogue"] = catalogueObj;
+
+        return cloned;
     }
 
     public EdcLocationLevel? FindLocationLevel(string? code)

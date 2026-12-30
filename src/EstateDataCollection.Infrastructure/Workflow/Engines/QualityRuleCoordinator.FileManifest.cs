@@ -8,6 +8,12 @@ namespace EstateDataCollection.Infrastructure.Workflow.Engines;
 
 public partial class QualityRuleCoordinator
 {
+    private static readonly WorkflowEngineDescriptor FileManifestEngineDescriptor = new(
+        EngineId: "file-manifest",
+        DisplayName: "File Manifest Cross-Verification",
+        Kind: ValidationEngineKinds.QualityRule,
+        Description: "Cross-verifies embedded payload file/evidence manifests against uploaded scanned file envelopes.");
+
     /// <summary>
     /// Generic, schema-agnostic cross-verification between an embedded payload attachment manifest array
     /// (declared via <see cref="FileManifestBinding"/>) and the platform's scanned uploaded file envelopes
@@ -18,7 +24,8 @@ public partial class QualityRuleCoordinator
         IReadOnlyDictionary<string, JsonNode?> ambientContext,
         FileManifestBinding binding,
         BusinessRuleValidationOptions validationOptions,
-        List<ValidationError> violations)
+        List<ValidationError> violations,
+        Func<WorkflowEngineDescriptor, EngineTraceAccumulator> getOrCreateAccumulator)
     {
         var norm = binding.Normalise();
         if (!SchemaIdentifierConfig.TryParsePointerSegments(norm.ArrayPointer, out var arraySegments))
@@ -31,6 +38,8 @@ public partial class QualityRuleCoordinator
             return;
         }
 
+        var acc = getOrCreateAccumulator(FileManifestEngineDescriptor);
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         var filesById = ExtractAmbientFilesById(ambientContext);
         var requireReadyStatus = norm.RequireReadyOnFinalise &&
                                  validationOptions.OperationKind != WorkflowOperationKind.SubmissionDraft;
@@ -50,6 +59,7 @@ public partial class QualityRuleCoordinator
                 continue;
             }
 
+            acc.RulesEvaluatedCount++;
             var idPath = $"{norm.ArrayPointer}/{i}/{norm.FileIdProperty}";
 
             if (!filesById.TryGetValue(fileId, out var uploadedFileObj))
@@ -63,6 +73,7 @@ public partial class QualityRuleCoordinator
                     Severity: RuleSeverity.Error,
                     Action: "reject_submission",
                     EngineId: "file-manifest"));
+                acc.ViolationCount++;
                 continue;
             }
 
@@ -80,6 +91,34 @@ public partial class QualityRuleCoordinator
                     Severity: RuleSeverity.Error,
                     Action: "reject_submission",
                     EngineId: "file-manifest"));
+                acc.ViolationCount++;
+            }
+
+            if (!string.IsNullOrWhiteSpace(norm.CategoryProperty))
+            {
+                var manifestCategory = itemObj[norm.CategoryProperty] is JsonValue mCatVal && mCatVal.TryGetValue<string>(out var mCatStr)
+                    ? mCatStr?.Trim()
+                    : null;
+                var uploadedCategory = uploadedFileObj["category"] is JsonValue uCatVal && uCatVal.TryGetValue<string>(out var uCatStr)
+                    ? uCatStr?.Trim()
+                    : null;
+
+                if (!string.IsNullOrWhiteSpace(manifestCategory) &&
+                    !string.IsNullOrWhiteSpace(uploadedCategory) &&
+                    !string.Equals(manifestCategory, uploadedCategory, StringComparison.OrdinalIgnoreCase))
+                {
+                    var catPath = $"{norm.ArrayPointer}/{i}/{norm.CategoryProperty}";
+                    var msg = $"Manifest item '{fileId}' {norm.CategoryProperty} '{manifestCategory}' does not match uploaded file category '{uploadedCategory}'.";
+                    _instrumentation.RuleViolation("FILE-MANIFEST-CATEGORY-MISMATCH", "file-manifest", "error", catPath, msg);
+                    violations.Add(new ValidationError(
+                        PropertyPath: catPath,
+                        Message: msg,
+                        RuleId: "FILE-MANIFEST-CATEGORY-MISMATCH",
+                        Severity: RuleSeverity.Error,
+                        Action: "reject_submission",
+                        EngineId: "file-manifest"));
+                    acc.ViolationCount++;
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(norm.Sha256Property))
@@ -105,9 +144,12 @@ public partial class QualityRuleCoordinator
                         Severity: RuleSeverity.Error,
                         Action: "reject_submission",
                         EngineId: "file-manifest"));
+                    acc.ViolationCount++;
                 }
             }
         }
+
+        acc.ElapsedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - startTicks;
     }
 
     private static JsonNode? TryNavigateJsonNode(JsonNode root, IReadOnlyList<string> segments)

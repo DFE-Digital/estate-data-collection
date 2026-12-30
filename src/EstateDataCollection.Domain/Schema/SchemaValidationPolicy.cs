@@ -181,6 +181,13 @@ public sealed record SchemaValidationPolicy
                 errors: [new ValidationError("validationPolicy.crossSubmissionDraftPolicy", DomainMessages.UnsupportedCrossSubmissionDraftPolicy(CrossSubmissionDraftPolicy))]);
         }
 
+        if (!Enum.IsDefined(DraftMergeStrategy))
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaVerificationFailed,
+                errors: [new ValidationError("validationPolicy.draftMergeStrategy", $"Unsupported draftMergeStrategy '{DraftMergeStrategy}'.")]);
+        }
+
         if (NumericToleranceOverride.HasValue && NumericToleranceOverride.Value < 0m)
         {
             return Error.Validation(

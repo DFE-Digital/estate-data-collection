@@ -42,7 +42,8 @@ internal static class SchemaCandidatePersistence
         CancellationToken cancellationToken,
         string? group = null,
         string? semanticVersion = null,
-        SchemaFilePolicy? filePolicy = null)
+        SchemaFilePolicy? filePolicy = null,
+        string? rawReferenceDataYaml = null)
     {
         var normalised = NormaliseError(error, defaultPath);
 
@@ -64,7 +65,8 @@ internal static class SchemaCandidatePersistence
             rawOdcsYaml,
             validFixtures,
             invalidFixtures,
-            cancellationToken);
+            cancellationToken,
+            rawReferenceDataYaml);
 
         if (saveResult.IsFailure)
         {

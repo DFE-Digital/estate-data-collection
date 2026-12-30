@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using EstateDataCollection.Common.Results;
 
 namespace EstateDataCollection.Domain.Schema;
@@ -5,6 +6,7 @@ namespace EstateDataCollection.Domain.Schema;
 /// <summary>
 /// Controls how a server-owned field binding behaves when the client already supplied a value.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ServerFieldConflictMode>))]
 public enum ServerFieldConflictMode
 {
     /// <summary>
@@ -83,6 +85,13 @@ public sealed record ServerFieldBinding(
             return Error.Validation(
                 ErrorCodes.SchemaVerificationFailed,
                 errors: [new ValidationError($"{prefix}.sourceToken", $"ServerFieldBinding for '{TargetPointer}' must specify a sourceToken.")]);
+        }
+
+        if (!Enum.IsDefined(ConflictMode))
+        {
+            return Error.Validation(
+                ErrorCodes.SchemaVerificationFailed,
+                errors: [new ValidationError($"{prefix}.conflictMode", $"ServerFieldBinding conflictMode '{ConflictMode}' is not supported.")]);
         }
 
         if (MaxLength.HasValue && MaxLength.Value <= 0)

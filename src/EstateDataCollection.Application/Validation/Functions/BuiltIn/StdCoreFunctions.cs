@@ -163,21 +163,52 @@ public sealed class AllOrNonePartsFunction : IBuiltInRuleFunction
 
     public object Invoke(IReadOnlyList<object?> args, RuleFunctionExecutionContext? context)
     {
-        if (args.Count == 0 || args[0] is not IDictionary<string, object?> map || map.Count == 0)
+        if (args.Count == 0 || args[0] is null)
         {
             return true;
         }
 
+        var totalCount = 0;
         var nonBlankCount = 0;
-        foreach (var value in map.Values)
+
+        if (args[0] is IDictionary<string, object?> map)
         {
-            if (StdCoreFunctions.IsNonBlank(value))
+            if (map.Count == 0)
             {
-                nonBlankCount++;
+                return true;
+            }
+
+            foreach (var value in map.Values)
+            {
+                totalCount++;
+                if (StdCoreFunctions.IsNonBlank(value))
+                {
+                    nonBlankCount++;
+                }
             }
         }
+        else if (args[0] is IDictionary nonGen)
+        {
+            if (nonGen.Count == 0)
+            {
+                return true;
+            }
 
-        return nonBlankCount == 0 || nonBlankCount == map.Count;
+            foreach (DictionaryEntry entry in nonGen)
+            {
+                totalCount++;
+                if (StdCoreFunctions.IsNonBlank(entry.Value))
+                {
+                    nonBlankCount++;
+                }
+            }
+        }
+        else
+        {
+            return true;
+        }
+
+        return nonBlankCount == 0 || nonBlankCount == totalCount;
     }
 }
 
@@ -265,7 +296,17 @@ public sealed class DecimalPlacesFunction : IBuiltInRuleFunction
                     return 0L;
                 }
                 break;
-            case string s when decimal.TryParse(s.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed):
+            case float f when float.IsFinite(f):
+                try
+                {
+                    decValue = Convert.ToDecimal(f, CultureInfo.InvariantCulture);
+                }
+                catch (OverflowException)
+                {
+                    return 0L;
+                }
+                break;
+            case string s when decimal.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
                 decValue = parsed;
                 break;
             default:
@@ -322,13 +363,32 @@ public sealed class IsUniqueFunction : IBuiltInRuleFunction
                 continue;
             }
 
-            if (!seen.Add(item!.ToString()!))
+            var canonical = CanonicalKey(item!);
+            if (!seen.Add(canonical))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    private static string CanonicalKey(object item)
+    {
+        return item switch
+        {
+            string s => "s:" + s.Trim(),
+            bool b => b ? "b:true" : "b:false",
+            long l => "n:" + l.ToString(CultureInfo.InvariantCulture),
+            int i => "n:" + i.ToString(CultureInfo.InvariantCulture),
+            ulong ul => "n:" + ul.ToString(CultureInfo.InvariantCulture),
+            uint ui => "n:" + ui.ToString(CultureInfo.InvariantCulture),
+            decimal dec => "n:" + (dec / 1.000000000000000000000000000000000m).ToString(CultureInfo.InvariantCulture),
+            double d => "n:" + d.ToString("R", CultureInfo.InvariantCulture),
+            float f => "n:" + f.ToString("R", CultureInfo.InvariantCulture),
+            IDictionary or IEnumerable => "j:" + (JsonNodeClrConverter.FromClr(item)?.ToJsonString() ?? string.Empty),
+            _ => "o:" + Convert.ToString(item, CultureInfo.InvariantCulture)
+        };
     }
 }
 
@@ -398,6 +458,9 @@ public sealed class YearsAgoFunction : IBuiltInRuleFunction
             }
             : 0;
 
-        return baseDate.AddYears(-years).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var minYearsOffset = 1 - baseDate.Year;
+        var maxYearsOffset = 9999 - baseDate.Year;
+        var clampedDelta = Math.Clamp(-years, minYearsOffset, maxYearsOffset);
+        return baseDate.AddYears(clampedDelta).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 }
