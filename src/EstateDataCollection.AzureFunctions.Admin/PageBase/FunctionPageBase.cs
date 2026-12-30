@@ -55,13 +55,30 @@ public abstract class FunctionPageBase(
             signOutUrl = (authOptions ?? new AdminAuthOptions()).BuildLogoutUrl();
         }
 
+        string? csrfToken = null;
+        if (http.HttpContext is { } ctx)
+        {
+            if (ctx.Items.TryGetValue(AdminCsrfTokenService.TokenItemKey, out var rawToken) &&
+                rawToken is string existingToken &&
+                !string.IsNullOrWhiteSpace(existingToken))
+            {
+                csrfToken = existingToken;
+            }
+            else if (ctx.RequestServices?.GetService<AdminCsrfTokenService>() is { } csrfService)
+            {
+                var authOpts = ctx.RequestServices.GetService<IOptions<AdminAuthOptions>>()?.Value;
+                csrfToken = csrfService.EnsureCookieAndGetToken(ctx, authOpts?.TrustedProxyAddresses);
+            }
+        }
+
         return new AdminPageMeta(
             Title: title,
             ActiveNav: activeNav,
             SignedInUser: signedInUser,
             AppVersion: AppVersionProvider.Version,
             SignOutUrl: signOutUrl,
-            ShowServiceNav: showServiceNav);
+            ShowServiceNav: showServiceNav,
+            CsrfToken: csrfToken);
     }
 
     protected async Task<IActionResult> RenderPageAsync<TComponent, TViewModel>(

@@ -2,12 +2,14 @@ using EstateDataCollection.Application.Abstraction;
 using EstateDataCollection.Application.Abstraction.Security;
 using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Extensions;
+using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Security.Context;
 using EstateDataCollection.Common.Extensions;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Organisations;
 using EstateDataCollection.Domain.Submission;
+using Microsoft.Extensions.Options;
 
 namespace EstateDataCollection.Application.Security.Policies;
 
@@ -17,8 +19,10 @@ namespace EstateDataCollection.Application.Security.Policies;
 /// resource authorisation (<see cref="SecurityResource.OwnerOrgKey"/>, <see cref="SecurityResource.ContractGroup"/>,
 /// <see cref="SecurityResource.SchemaName"/>), and consistent audit rejection recording.
 /// </summary>
-public abstract class ActorPolicyBase : IActorPolicy
+public abstract class ActorPolicyBase(IOptions<ActorPolicyOptions>? policyOptions = null) : IActorPolicy
 {
+    private readonly bool _allowLegacyUnownedSubmissions =
+        policyOptions?.Value?.AllowLegacyUnownedSubmissions ?? true;
     public abstract int Priority { get; }
 
     public abstract ActorType ActorType { get; }
@@ -80,7 +84,7 @@ public abstract class ActorPolicyBase : IActorPolicy
         SecurityResource resource,
         CancellationToken cancellationToken)
     {
-        if (!IsSameOrganisationOrLegacy(resource.OwnerOrgKey, actor))
+        if (!IsSameOrganisationOrLegacy(resource.OwnerOrgKey, actor, _allowLegacyUnownedSubmissions))
         {
             return Task.FromResult(RejectSubmissionAccess());
         }
@@ -100,11 +104,14 @@ public abstract class ActorPolicyBase : IActorPolicy
         return Task.FromResult(Result.Success());
     }
 
-    protected static bool IsSameOrganisationOrLegacy(string? ownerOrgKey, IActorContext actor)
+    protected static bool IsSameOrganisationOrLegacy(
+        string? ownerOrgKey,
+        IActorContext actor,
+        bool allowLegacyUnownedSubmissions = true)
     {
         if (string.IsNullOrWhiteSpace(ownerOrgKey))
         {
-            return true;
+            return allowLegacyUnownedSubmissions;
         }
 
         if (!actor.IsAuthenticated)

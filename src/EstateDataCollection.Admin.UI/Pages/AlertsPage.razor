@@ -11,7 +11,7 @@
                 Read-only operator view of Microsoft Defender malware detections and organisation security flags recorded in Core Storage.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
             <a href="@AppRoutes.AdminUi.Submissions" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                 Browse Submissions
             </a>
@@ -59,7 +59,7 @@
                 <div class="govuk-grid-column-one-third">
                     <div class="govuk-form-group">
                         <label class="govuk-label" for="orgKey">Organisation</label>
-                        <select class="govuk-select" id="orgKey" name="orgKey" style="width: 100%;">
+                        <select class="govuk-select dfe-select-full" id="orgKey" name="orgKey">
                             <option value="">All flagged organisations</option>
                             @foreach (var opt in Model.OrganisationOptions)
                             {

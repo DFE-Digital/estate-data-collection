@@ -1,5 +1,7 @@
 using EstateDataCollection.AzureFunctions.Admin.Options;
+using EstateDataCollection.AzureFunctions.Admin.Security;
 using EstateDataCollection.Common.Routing;
+using EstateDataCollection.Common.Web.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
@@ -10,18 +12,20 @@ namespace EstateDataCollection.AzureFunctions.Admin.Middleware;
 
 /// <summary>
 /// Adds defensive browser security headers across the Admin Function App and enforces
-/// Same-Origin CSRF protection (<c>Origin</c> / <c>Referer</c> / <c>Sec-Fetch-Site</c>) on
-/// state-changing <c>/manage/*</c> UI requests when authentication is active.
+/// Same-Origin CSRF protection (<c>Origin</c> / <c>Referer</c> / <c>Sec-Fetch-Site</c>) plus
+/// double-submit cryptographic anti-forgery tokens on state-changing <c>/manage/*</c> UI requests
+/// when authentication is active.
 /// </summary>
 public sealed class AdminSecurityHeadersMiddleware(
     IOptions<AdminAuthOptions> options,
-    ILogger<AdminSecurityHeadersMiddleware> logger
+    ILogger<AdminSecurityHeadersMiddleware> logger,
+    AdminCsrfTokenService? csrfTokenService = null
 ) : IFunctionsWorkerMiddleware
 {
     public const string BaselineContentSecurityPolicy =
         "default-src 'self'; " +
         "script-src 'self'; " +
-        "style-src 'self' 'unsafe-inline'; " +
+        "style-src 'self'; " +
         "img-src 'self' data:; " +
         "font-src 'self' data:; " +
         "connect-src 'self'; " +
@@ -47,42 +51,73 @@ public sealed class AdminSecurityHeadersMiddleware(
         var path = httpContext.Request.Path.Value ?? string.Empty;
         var isManageRoute = IsManagePath(path);
         var isAssetsRoute = IsAssetsPath(path);
-
-        ApplySecurityHeaders(httpContext, isManageRoute, isAssetsRoute);
-
         var authOptions = options.Value;
+        var trustedProxies = authOptions.TrustedProxyAddresses;
+
+        ApplySecurityHeaders(httpContext, isManageRoute, isAssetsRoute, trustedProxies);
+
+        if (isManageRoute &&
+            (HttpMethods.IsGet(httpContext.Request.Method) || HttpMethods.IsHead(httpContext.Request.Method)))
+        {
+            csrfTokenService?.EnsureCookieAndGetToken(httpContext, trustedProxies);
+        }
+
         if (isManageRoute &&
             authOptions.Mode != AdminAuthMode.Disabled &&
             authOptions.EnforceUiSameOriginCsrf &&
-            IsUnsafeMethod(httpContext.Request.Method) &&
-            !IsSameOriginRequest(httpContext.Request, out var rejectionReason))
+            IsUnsafeMethod(httpContext.Request.Method))
         {
-            logger.LogWarning(
-                "Rejected cross-origin or missing-origin {Method} request to {Path}: {Reason}",
-                httpContext.Request.Method,
-                httpContext.Request.Path,
-                rejectionReason);
+            if (!IsSameOriginRequest(httpContext.Request, trustedProxies, out var rejectionReason))
+            {
+                logger.LogWarning(
+                    "Rejected cross-origin or missing-origin {Method} request to {Path}: {Reason}",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path,
+                    rejectionReason);
 
-            httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await httpContext.Response.WriteAsync(
-                "Cross-site request blocked.",
-                httpContext.RequestAborted);
-            return;
+                httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await httpContext.Response.WriteAsync(
+                    "Cross-site request blocked.",
+                    httpContext.RequestAborted);
+                return;
+            }
+
+            if (csrfTokenService is not null)
+            {
+                var (isValid, tokenOrCookiePresent, failureReason) =
+                    await csrfTokenService.ValidateRequestAsync(httpContext, httpContext.RequestAborted);
+                if ((authOptions.EnforceAntiForgeryToken || tokenOrCookiePresent) && !isValid)
+                {
+                    logger.LogWarning(
+                        "Rejected Admin UI {Method} request to {Path} due to anti-forgery token validation failure: {Reason}",
+                        httpContext.Request.Method,
+                        httpContext.Request.Path,
+                        failureReason);
+
+                    httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await httpContext.Response.WriteAsync(
+                        "Invalid or missing anti-forgery token.",
+                        httpContext.RequestAborted);
+                    return;
+                }
+            }
         }
 
         await next();
     }
 
-    private static void ApplySecurityHeaders(HttpContext httpContext, bool isManageRoute, bool isAssetsRoute)
+    private static void ApplySecurityHeaders(
+        HttpContext httpContext,
+        bool isManageRoute,
+        bool isAssetsRoute,
+        IReadOnlyList<string>? trustedProxies)
     {
         var headers = httpContext.Response.Headers;
         headers["X-Content-Type-Options"] = "nosniff";
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
         headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
 
-        var isHttps = httpContext.Request.IsHttps ||
-                      string.Equals(ResolveEffectiveScheme(httpContext.Request), Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
-        if (isHttps)
+        if (ForwardedProtoResolver.IsEffectiveHttps(httpContext.Request, trustedProxies))
         {
             headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
         }
@@ -100,7 +135,10 @@ public sealed class AdminSecurityHeadersMiddleware(
         }
     }
 
-    private static bool IsSameOriginRequest(HttpRequest request, out string rejectionReason)
+    private static bool IsSameOriginRequest(
+        HttpRequest request,
+        IReadOnlyList<string>? trustedProxies,
+        out string rejectionReason)
     {
         var secFetchSite = request.Headers["Sec-Fetch-Site"].ToString().Trim();
         if (string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase) ||
@@ -116,7 +154,7 @@ public sealed class AdminSecurityHeadersMiddleware(
             return false;
         }
 
-        var expectedScheme = ResolveEffectiveScheme(request);
+        var expectedScheme = ForwardedProtoResolver.ResolveEffectiveScheme(request, trustedProxies);
         var expectedHost = request.Host.Host;
         var expectedPort = request.Host.Port ?? GetDefaultPort(expectedScheme);
 
@@ -180,24 +218,6 @@ public sealed class AdminSecurityHeadersMiddleware(
         }
 
         return uri.Port == expectedPort;
-    }
-
-    private static string ResolveEffectiveScheme(HttpRequest request)
-    {
-        var forwardedProto = request.Headers["X-Forwarded-Proto"].ToString();
-        if (!string.IsNullOrWhiteSpace(forwardedProto))
-        {
-            var first = forwardedProto.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .FirstOrDefault();
-            if (first is not null &&
-                (string.Equals(first, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(first, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)))
-            {
-                return first;
-            }
-        }
-
-        return string.IsNullOrWhiteSpace(request.Scheme) ? Uri.UriSchemeHttps : request.Scheme;
     }
 
     private static int GetDefaultPort(string scheme)

@@ -11,7 +11,7 @@
                 Inspect suspended, overdue, failed, cancelled, and resumed asynchronous workflow bookmarks with W3C Trace IDs for Application Insights correlation.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
             <a href="@AppRoutes.AdminUi.Workflows" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                 Workflows &amp; Engines
             </a>
@@ -71,7 +71,7 @@
                 <div class="govuk-grid-column-one-third">
                     <div class="govuk-form-group">
                         <label class="govuk-label" for="pipelineName">Pipeline</label>
-                        <select class="govuk-select" id="pipelineName" name="pipelineName" style="width: 100%;">
+                        <select class="govuk-select dfe-select-full" id="pipelineName" name="pipelineName">
                             <option value="">All pipelines</option>
                             @foreach (var opt in Model.PipelineOptions)
                             {
@@ -83,7 +83,7 @@
                 <div class="govuk-grid-column-one-third">
                     <div class="govuk-form-group">
                         <label class="govuk-label" for="status">Bookmark state</label>
-                        <select class="govuk-select" id="status" name="status" style="width: 100%;">
+                        <select class="govuk-select dfe-select-full" id="status" name="status">
                             @foreach (var opt in Model.StatusOptions)
                             {
                                 <option value="@opt.Value" selected="@opt.IsSelected">@opt.Label</option>

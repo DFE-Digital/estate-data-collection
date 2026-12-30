@@ -222,6 +222,8 @@ public abstract class FunctionEndpointBase(
         var (stream, contentType, fileName, contentLength, etag) = extractStream(result.Value);
         var response = http.HttpContext.Response;
         response.Headers["X-Content-Type-Options"] = "nosniff";
+        response.Headers["X-Download-Options"] = "noopen";
+        response.Headers["Content-Security-Policy"] = "sandbox";
         response.Headers["Cache-Control"] = "no-store";
         if (!string.IsNullOrWhiteSpace(etag))
         {

@@ -22,6 +22,7 @@ var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
 builder.UseMiddleware<PublicSecurityHeadersMiddleware>();
+builder.UseMiddleware<RateLimitingMiddleware>();
 builder.UseFunctionsMiddleware();
 builder.UseMiddleware<JwtAuthMiddleware>();
 builder.UseMiddleware<ActorContextMiddleware>();

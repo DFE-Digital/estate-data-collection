@@ -13,6 +13,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Models;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Routing;
@@ -35,7 +36,8 @@ public sealed class InitFileUploadUseCase(
     IOptions<ValidationOptions> validationOptions,
     IOptions<FileManagementOptions> fileOptions,
     InitFileUploadUseCaseInstrumentation instrumentation,
-    IActorContext? actorContext = null
+    IActorContext? actorContext = null,
+    ISubmissionLeaseProvider? leaseProvider = null
 ) : IUseCase<InitFileUploadResult, InitFileUploadRequest>
 {
     public const int DefaultRetryAfterSeconds = 5;
@@ -91,6 +93,23 @@ public sealed class InitFileUploadUseCase(
                     schemaMeta.Version
                 });
         }
+
+        IAsyncDisposable? submissionLease = null;
+        if (leaseProvider is not null)
+        {
+            var leaseResult = await leaseProvider.TryAcquireLeaseAsync(
+                session.SubmissionId,
+                TimeSpan.FromSeconds(15),
+                cancellationToken);
+            if (leaseResult.IsFailure)
+            {
+                return leaseResult.Error;
+            }
+
+            submissionLease = leaseResult.Value;
+        }
+
+        await using var _ = submissionLease;
 
         var existingListResult = await ExecutionScope.StepAsync(
             SubmissionProcessCatalog.ListFileEnvelopes,
@@ -209,7 +228,7 @@ public sealed class InitFileUploadUseCase(
 
         if (sasResult.IsFailure)
         {
-            await TryCancelBookmarkAsync(fileId, $"SAS mint failed: {sasResult.Error.Code}", cancellationToken);
+            await TryCancelBookmarkAsync(session.SubmissionId, fileId, $"SAS mint failed: {sasResult.Error.Code}", cancellationToken);
             return sasResult.Error;
         }
 
@@ -241,7 +260,7 @@ public sealed class InitFileUploadUseCase(
 
         if (saveResult.IsFailure)
         {
-            await TryCancelBookmarkAsync(fileId, $"Envelope save failed: {saveResult.Error.Code}", cancellationToken);
+            await TryCancelBookmarkAsync(session.SubmissionId, fileId, $"Envelope save failed: {saveResult.Error.Code}", cancellationToken);
             return saveResult.Error;
         }
 
@@ -299,15 +318,33 @@ public sealed class InitFileUploadUseCase(
             ETag: etag);
     }
 
-    private async Task TryCancelBookmarkAsync(Guid fileId, string reason, CancellationToken cancellationToken)
+    private async Task TryCancelBookmarkAsync(Guid submissionId, Guid fileId, string reason, CancellationToken cancellationToken)
     {
         try
         {
+            var scopedKey = FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(submissionId, fileId);
             var existing = await bookmarkStore.GetAsync(
                 PipelineNames.FileUploadPreflight,
-                fileId.ToString(),
+                scopedKey,
                 cancellationToken);
-            if (existing.IsSuccess && existing.Value is { Bookmark.Status: WorkflowBookmarkStatus.Suspended } record)
+            var record = existing is { IsSuccess: true } ? existing.Value : null;
+
+            if (record is null)
+            {
+                var legacy = await bookmarkStore.GetAsync(
+                    PipelineNames.FileUploadPreflight,
+                    fileId.ToString(),
+                    cancellationToken);
+                if (legacy is { IsSuccess: true, Value: { } legacyRec } &&
+                    legacyRec.Bookmark.EntityRef is not null &&
+                    legacyRec.Bookmark.EntityRef.TryGetValue("submissionId", out var subRef) &&
+                    string.Equals(subRef, submissionId.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    record = legacyRec;
+                }
+            }
+
+            if (record is { Bookmark.Status: WorkflowBookmarkStatus.Suspended })
             {
                 var now = DateTimeOffset.UtcNow;
                 var cancelled = record.Bookmark with

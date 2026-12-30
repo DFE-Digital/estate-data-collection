@@ -26,6 +26,12 @@ public sealed class FileAwaitExternalScanWorkflowStep(
     public const string WaitingEventName = "FileScanVerdictReceived";
     public const string BookmarkEntityType = "SubmissionFile";
 
+    /// <summary>
+    /// Scopes <c>file-upload-preflight</c> bookmark correlation keys to both submission and file IDs
+    /// so caller-supplied UUIDv7 <c>clientFileId</c> values can never collide across submissions or tenants.
+    /// </summary>
+    public static string BuildCorrelationKey(Guid submissionId, Guid fileId) => $"{submissionId:D}_{fileId:D}";
+
     private static readonly IReadOnlySet<WorkflowOperationKind> SupportedOps =
         new HashSet<WorkflowOperationKind> { WorkflowOperationKind.FileUploadPreflight };
 
@@ -76,7 +82,7 @@ public sealed class FileAwaitExternalScanWorkflowStep(
         return Task.FromResult(Result<WorkflowStepOutcome>.Success(
             WorkflowStepOutcome.Suspend(
                 waitingForEvent: WaitingEventName,
-                correlationKey: preflight.FileId.ToString(),
+                correlationKey: BuildCorrelationKey(preflight.SubmissionId, preflight.FileId),
                 resumeAtStepId: null,
                 entityType: BookmarkEntityType,
                 entityRef: entityRef,

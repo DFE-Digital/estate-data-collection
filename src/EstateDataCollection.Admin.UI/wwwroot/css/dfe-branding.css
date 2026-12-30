@@ -290,6 +290,75 @@
   align-items: center;
 }
 
+.dfe-actions-inline--end {
+  justify-content: flex-end;
+}
+
+.dfe-align-right {
+  text-align: right;
+}
+
+.dfe-form-inline {
+  display: inline-block;
+  margin: 0;
+}
+
+.dfe-row-align-end {
+  align-items: end;
+}
+
+.dfe-select-full {
+  width: 100%;
+}
+
+.dfe-text-danger {
+  color: #d4351c;
+}
+
+.dfe-code-badge--xl {
+  font-size: 1.5rem;
+}
+
+.dfe-schema-col-field {
+  width: 600px;
+}
+
+.dfe-schema-col-field--depth-1 {
+  width: calc(600px - 21px);
+}
+
+.dfe-schema-col-field--depth-2 {
+  width: calc(600px - 42px);
+}
+
+.dfe-schema-col-field--depth-3 {
+  width: calc(600px - 63px);
+}
+
+.dfe-schema-col-field--depth-4 {
+  width: calc(600px - 84px);
+}
+
+.dfe-schema-col-field--depth-5 {
+  width: calc(600px - 105px);
+}
+
+.dfe-schema-col-field--depth-deep {
+  width: calc(600px - 126px);
+}
+
+.dfe-schema-col-type {
+  width: 200px;
+}
+
+.dfe-schema-col-required {
+  width: 70px;
+}
+
+.dfe-schema-col-constraints {
+  width: 200px;
+}
+
 .govuk-tabs__panel > h2:first-child,
 .govuk-tabs__panel > h3:first-child,
 .govuk-tabs__panel > section:first-child {

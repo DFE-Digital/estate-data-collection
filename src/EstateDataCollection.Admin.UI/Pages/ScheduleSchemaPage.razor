@@ -43,6 +43,10 @@
             }
 
             <form method="post" action="@Model.FormActionUrl">
+                @if (Model.Page.HasCsrfToken)
+                {
+                    <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                }
                 @if (Model.HasActivationConfirmation)
                 {
                     <div class="govuk-notification-banner" role="region" aria-labelledby="activation-confirmation-title" data-module="govuk-notification-banner">

@@ -11,8 +11,8 @@
                 Inspect registered validation pipelines, ordered step bindings, default activation states, and active quality rule engines in this host.
             </p>
         </div>
-        <div class="govuk-grid-column-one-third" style="text-align: right;">
-            <div class="dfe-actions-inline" style="justify-content: flex-end;">
+        <div class="govuk-grid-column-one-third dfe-align-right">
+            <div class="dfe-actions-inline dfe-actions-inline--end">
                 <a href="@AppRoutes.AdminUi.WorkflowBookmarks" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                     Workflow Bookmarks
                 </a>
@@ -26,11 +26,11 @@
     @if (Model.HasCatalog)
     {
         <form method="get" action="@AppRoutes.AdminUi.Workflows" class="dfe-pane govuk-!-margin-bottom-6">
-            <div class="govuk-grid-row" style="align-items: end;">
+            <div class="govuk-grid-row dfe-row-align-end">
                 <div class="govuk-grid-column-two-thirds">
                     <div class="govuk-form-group govuk-!-margin-bottom-0">
                         <label class="govuk-label" for="pipelineName">Filter pipelines by name</label>
-                        <select class="govuk-select" id="pipelineName" name="pipelineName" style="width: 100%;">
+                        <select class="govuk-select dfe-select-full" id="pipelineName" name="pipelineName">
                             <option value="">All pipelines</option>
                             @foreach (var opt in Model.PipelineOptions)
                             {

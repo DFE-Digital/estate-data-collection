@@ -351,7 +351,7 @@ public sealed class BlobSubmissionQueryRepository(
 
         return new SubmissionProcessedArtifact(
             BlobName: blobClient.Name,
-            BlobUri: blobClient.Uri.ToString(),
+            BlobUri: blobClient.Uri.AbsolutePath,
             PayloadJson: content,
             Sha256Hash: sha256,
             SizeBytes: props.Value.ContentLength,

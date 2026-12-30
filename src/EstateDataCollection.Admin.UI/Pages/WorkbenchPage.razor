@@ -18,6 +18,10 @@
     <VerifyResultPanel Model="Model.Verification" />
 
     <form id="workbench-form" method="post" action="@AppRoutes.AdminUi.WorkbenchSubmit">
+        @if (Model.Page.HasCsrfToken)
+        {
+            <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+        }
         <div class="govuk-grid-row">
             <div class="govuk-grid-column-two-thirds">
                 <div class="govuk-form-group">

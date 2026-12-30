@@ -5,6 +5,7 @@ using EstateDataCollection.Application.Execution;
 using EstateDataCollection.Application.Models.Files;
 using EstateDataCollection.Application.Models.Options;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain.Files;
@@ -155,7 +156,7 @@ public sealed class DeleteSubmissionFileUseCase(
             }
         }
 
-        await TryCancelBookmarkAsync(request.FileId, now, cancellationToken);
+        await TryCancelBookmarkAsync(request.SubmissionId, request.FileId, now, cancellationToken);
 
         var finalEnvelope = savedRecord!.Envelope;
         var dto = SubmissionFilePublicMapper.FromEnvelope(finalEnvelope, now, fileOptions.Value.ScanTimeoutMinutes);
@@ -180,15 +181,33 @@ public sealed class DeleteSubmissionFileUseCase(
         return new DeleteSubmissionFileResult(dto, binaryDeleted);
     }
 
-    private async Task TryCancelBookmarkAsync(Guid fileId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    private async Task TryCancelBookmarkAsync(Guid submissionId, Guid fileId, DateTimeOffset utcNow, CancellationToken cancellationToken)
     {
         try
         {
+            var scopedKey = FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(submissionId, fileId);
             var existing = await bookmarkStore.GetAsync(
                 PipelineNames.FileUploadPreflight,
-                fileId.ToString(),
+                scopedKey,
                 cancellationToken);
-            if (existing.IsSuccess && existing.Value is { Bookmark.Status: WorkflowBookmarkStatus.Suspended } record)
+            var record = existing is { IsSuccess: true } ? existing.Value : null;
+
+            if (record is null)
+            {
+                var legacy = await bookmarkStore.GetAsync(
+                    PipelineNames.FileUploadPreflight,
+                    fileId.ToString(),
+                    cancellationToken);
+                if (legacy is { IsSuccess: true, Value: { } legacyRec } &&
+                    legacyRec.Bookmark.EntityRef is not null &&
+                    legacyRec.Bookmark.EntityRef.TryGetValue("submissionId", out var subRef) &&
+                    string.Equals(subRef, submissionId.ToString(), StringComparison.OrdinalIgnoreCase))
+                {
+                    record = legacyRec;
+                }
+            }
+
+            if (record is { Bookmark.Status: WorkflowBookmarkStatus.Suspended })
             {
                 var cancelled = record.Bookmark with
                 {

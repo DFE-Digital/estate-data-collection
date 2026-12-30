@@ -12,6 +12,7 @@ using EstateDataCollection.Application.UseCases.Files.GetSubmissionFile;
 using EstateDataCollection.Application.UseCases.Files.InitFileUpload;
 using EstateDataCollection.Application.UseCases.Files.ListSubmissionFiles;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Domain;
 using EstateDataCollection.Domain.Files;
@@ -204,7 +205,8 @@ public sealed class BlobFileManagementIntegrationTests(AzuriteFixture fixture) :
         initResult.Value.UploadHttpMethod.Should().Be("PUT");
 
         // Verify durable workflow suspension bookmark exists in Azurite
-        var bookmark = await bookmarkStore.GetAsync(PipelineNames.FileUploadPreflight, fileId.ToString());
+        var expectedBookmarkKey = FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(session.SubmissionId, fileId);
+        var bookmark = await bookmarkStore.GetAsync(PipelineNames.FileUploadPreflight, expectedBookmarkKey);
         bookmark.IsSuccess.Should().BeTrue();
         bookmark.Value.Should().NotBeNull();
         bookmark.Value!.Bookmark.Status.Should().Be(WorkflowBookmarkStatus.Suspended);
@@ -252,7 +254,7 @@ public sealed class BlobFileManagementIntegrationTests(AzuriteFixture fixture) :
 
         (await landingStore.LandingBlobExistsAsync(landingBlobName)).Value.Should().BeFalse();
 
-        var cancelledBookmark = await bookmarkStore.GetAsync(PipelineNames.FileUploadPreflight, fileId.ToString());
+        var cancelledBookmark = await bookmarkStore.GetAsync(PipelineNames.FileUploadPreflight, expectedBookmarkKey);
         cancelledBookmark.IsSuccess.Should().BeTrue();
         cancelledBookmark.Value!.Bookmark.Status.Should().Be(WorkflowBookmarkStatus.Cancelled);
     }

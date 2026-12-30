@@ -124,7 +124,7 @@ public sealed class CleanupExpiredFileUploadsUseCase(
             {
                 var timedOut = record.Bookmark.MarkTimedOut(
                     now,
-                    reason: "Upload or Defender scan window elapsed without completion.");
+                    failureSummary: "Upload or Defender scan window elapsed without completion.");
 
                 var saveBookmark = await bookmarkStore.SaveAsync(timedOut, record.ETag, cancellationToken);
                 if (saveBookmark.IsSuccess)

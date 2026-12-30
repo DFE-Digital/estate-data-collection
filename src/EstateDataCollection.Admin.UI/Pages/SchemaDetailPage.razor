@@ -43,7 +43,11 @@
                    class="govuk-button govuk-button--secondary" data-module="govuk-button">
                     View Stored Tests (@Model.StoredTestsCount)
                 </a>
-                <form method="post" action="@Model.RunTestsActionUrl" style="display: inline-block; margin: 0;">
+                <form method="post" action="@Model.RunTestsActionUrl" class="dfe-form-inline">
+                    @if (Model.Page.HasCsrfToken)
+                    {
+                        <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                    }
                     <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">
                         Run Tests
                     </button>
@@ -59,6 +63,10 @@
                     This schema version completed ingestion with non-blocking warnings and requires administrator sign-off before it can be promoted to <code class="dfe-code-badge">Validated</code> and scheduled.
                 </p>
                 <form method="post" action="@Model.SignOffActionUrl">
+                    @if (Model.Page.HasCsrfToken)
+                    {
+                        <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                    }
                     <div class="govuk-form-group">
                         <label class="govuk-label govuk-label--s" for="signedOffBy">
                             Signed off by (optional reviewer name or email)
@@ -271,6 +279,10 @@
                             Deletes contract and fixture files for <code class="dfe-code-badge">@Model.SchemaName @Model.VersionDisplay</code> while keeping <code class="dfe-code-badge">.meta.json</code> and <code class="dfe-code-badge">.error.json</code> tombstones so this version key cannot be overwritten; fixes must be pushed to <code class="dfe-code-badge">@Model.NextVersionDisplay</code>.
                         </p>
                         <form method="post" action="@Model.DeleteActionUrl">
+                            @if (Model.Page.HasCsrfToken)
+                            {
+                                <input type="hidden" name="__RequestVerificationToken" value="@Model.Page.CsrfToken" />
+                            }
                             <button type="submit" id="delete-schema-button" class="govuk-button govuk-button--warning govuk-!-margin-bottom-0" data-module="govuk-button">
                                 Delete Schema Version
                             </button>

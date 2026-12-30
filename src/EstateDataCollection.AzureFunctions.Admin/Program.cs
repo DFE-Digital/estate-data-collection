@@ -22,14 +22,15 @@ AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromMill
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
-builder.UseFunctionsMiddleware();
-
 builder.UseMiddleware<AdminSecurityHeadersMiddleware>();
+builder.UseMiddleware<RateLimitingMiddleware>();
+builder.UseFunctionsMiddleware();
 builder.UseMiddleware<JwtAuthMiddleware>();
 builder.UseMiddleware<AdminAuthMiddleware>();
 
 builder.Services.AddLogging(builder.Configuration, builder.Logging);
 builder.Services.AddFunctions(typeof(Program).Assembly);
+builder.Services.TryAddSingleton<AdminCsrfTokenService>();
 builder.Services.TryAddSingleton<IJwtAuthPolicy, AdminJwtAuthPolicy>();
 builder.Services.AddApplication();
 builder.Services.AddContractDialect<EdcSurveyEnvelopeV1Dialect>();

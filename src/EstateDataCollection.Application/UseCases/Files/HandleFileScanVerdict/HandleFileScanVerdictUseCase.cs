@@ -11,6 +11,7 @@ using EstateDataCollection.Application.Workflow.Dispatch.Models;
 using EstateDataCollection.Application.Workflow.Engine.Models;
 using EstateDataCollection.Application.Workflow.Events;
 using EstateDataCollection.Application.Workflow.Pipelines.Models;
+using EstateDataCollection.Application.Workflow.Steps;
 using EstateDataCollection.Common.Messages;
 using EstateDataCollection.Common.Results;
 using EstateDataCollection.Common.Telemetry;
@@ -77,11 +78,7 @@ public sealed class HandleFileScanVerdictUseCase(
         }
 
         var record = envelopeResult.Value;
-        var bookmarkLookup = await bookmarkStore.GetAsync(
-            PipelineNames.FileUploadPreflight,
-            request.FileId.ToString(),
-            cancellationToken);
-        var bookmarkRecord = bookmarkLookup.IsSuccess ? bookmarkLookup.Value : null;
+        var bookmarkRecord = await LookupPreflightBookmarkAsync(request.SubmissionId, request.FileId, cancellationToken);
 
         if (record is null)
         {
@@ -666,6 +663,37 @@ public sealed class HandleFileScanVerdictUseCase(
                 : bookmarkRecord.Bookmark.MarkFailed(execId, traceId, utcNow, failureSummary: summary);
 
         await bookmarkStore.SaveAsync(updated, expectedETag: bookmarkRecord.ETag, cancellationToken);
+    }
+
+    private async Task<WorkflowBookmarkRecord?> LookupPreflightBookmarkAsync(
+        Guid submissionId,
+        Guid fileId,
+        CancellationToken cancellationToken)
+    {
+        var scopedKey = FileAwaitExternalScanWorkflowStep.BuildCorrelationKey(submissionId, fileId);
+        var scopedLookup = await bookmarkStore.GetAsync(
+            PipelineNames.FileUploadPreflight,
+            scopedKey,
+            cancellationToken);
+        if (scopedLookup is { IsSuccess: true, Value: not null })
+        {
+            return scopedLookup.Value;
+        }
+
+        // Backwards-compatible fallback for legacy fileId-only bookmarks, strictly pinned to matching submissionId.
+        var legacyLookup = await bookmarkStore.GetAsync(
+            PipelineNames.FileUploadPreflight,
+            fileId.ToString(),
+            cancellationToken);
+        if (legacyLookup is { IsSuccess: true, Value: { } legacyRecord } &&
+            (legacyRecord.Bookmark.EntityRef is null ||
+             !legacyRecord.Bookmark.EntityRef.TryGetValue("submissionId", out var refSubmissionId) ||
+             string.Equals(refSubmissionId, submissionId.ToString(), StringComparison.OrdinalIgnoreCase)))
+        {
+            return legacyRecord;
+        }
+
+        return null;
     }
 
     private Result<HandleFileScanVerdictResult> TransientFailure(HandleFileScanVerdictRequest request, Error error)
